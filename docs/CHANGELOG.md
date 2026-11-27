@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-27 — Fase 03
+
+- Dois Edges Nginx locais em Compose separado, com volumes independentes e modo sem cache.
+- Política explícita para frescor, revalidação, lock, stale, HTTP parcial/condicional, CORS e TLS.
+- Logs JSON de cache e upstream, scripts de aquecimento/limpeza e laboratório reproduzível. [Manual dos Edges](edges.md)
+
 ## 2026-11-27 — Acesso direto ao Media Manager
 
 - O operador abriu o Admin por HTTPS com Basic Auth e conta única compartilhada. Acrescentou limites por IP e virtual host com HTTP 429, logs dedicados e backup para retornar ao acesso por túnel.

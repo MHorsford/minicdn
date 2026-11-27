@@ -1,0 +1,12 @@
+# Acrescentar depois de compose.edges.yml, somente no laboratório.
+services:
+  fixture:
+    image: python:3.13.11-slim-trixie@sha256:2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e
+    command: ['python', '/fixture/edge_fixture.py']
+    ports:
+      - '127.0.0.1:${FIXTURE_PORT:?Informe FIXTURE_PORT}:9000'
+    volumes:
+      - ${FIXTURE_DIR:?Informe FIXTURE_DIR}:/fixture
+    networks:
+      default:
+        aliases: [wrong-fixture]

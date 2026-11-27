@@ -101,3 +101,18 @@ flowchart LR
 ~~~
 
 O Admin é acessível por HTTPS. O proxy do host aplica limites e encaminha pelo loopback ao Manager, que autentica o painel e as operações. O Origin recebe requisições públicas sem cache de proxy. O Nginx do host mantém ACME em HTTP e redireciona as demais rotas para HTTPS. O catálogo e a área de trabalho permanecem fora da árvore servida. O acesso do player ao Origin atravessa dois nomes DNS, com CORS limitado ao hostname do Admin. [Manual de implantação](deployment-vps.md) · [Segurança](security.md)
+
+## Edges locais — Fase 03
+
+~~~mermaid
+flowchart LR
+    A[Cliente local] -->|HTTP 8081| E1[Edge 01]
+    A -->|HTTP 8082| E2[Edge 02]
+    E1 --- V1[(Volume cache 01)]
+    E2 --- V2[(Volume cache 02)]
+    E1 -->|GET/HEAD em HTTPS| O[Origin remoto]
+    E2 -->|GET/HEAD em HTTPS| O
+    A -. referência direta .-> O
+~~~
+
+Cada Edge é um Nginx separado com volume próprio e rede Compose dos Edges. O Media Manager publica no Origin e fica fora do caminho de distribuição. A mesma configuração admite um Origin local de teste, por HTTP ou HTTPS. Os dois Edges compartilham a máquina física. [Configuração, estados e sequência](edges.md)

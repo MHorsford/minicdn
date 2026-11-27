@@ -111,3 +111,7 @@ sudo docker compose --env-file /srv/minicdn/.env ps
 ~~~
 
 Confirme o login em uma janela privada do navegador para evitar credenciais Basic Auth em cache. O operador relatou que o Manager voltou saudável após a troca e o Origin permaneceu ativo. Um GET sem credencial no Admin deve receber 401 em condições normais. Se receber 429, aguarde e reduza a concorrência. Consulte os logs `/var/log/nginx/minicdn-admin-access.log` e `/var/log/nginx/minicdn-admin-error.log` na VPS. [Acesso e rollback](security.md)
+
+## Operação dos Edges
+
+Use o Compose separado e um arquivo de ambiente próprio. Ajuste a origem autorizada do player e selecione o upstream antes de iniciar. Use a fixture local para falhas, expiração, invalidação e concorrência. Confirme `X-Edge-ID` e `X-Cache-Status` em cada modo. Para expulsar objetos antigos de um nó, use a limpeza confirmada daquele cache. [Comandos](edges.md)

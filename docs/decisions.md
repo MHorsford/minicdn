@@ -53,3 +53,7 @@
 ## ADR — Separação entre proxy TLS, Origin e painel
 
 O operador já tinha Nginx e Certbot funcionais no Debian. Reaproveitamos o proxy do host e o webroot ACME. Um proxy adicional em Docker exigiria outra fronteira operacional. O proxy sem cache mantém o caminho direto para o Origin como referência dos experimentos. A primeira implantação exigiu túnel SSH e credencial. Em 27/11/2026, o responsável aprovou HTTPS direto com Basic Auth para facilitar o uso pela equipe e a defesa. A decisão mantém os serviços em loopback e acrescenta limites e logs no Nginx. O painel passa a receber tentativas externas e mantém uma única conta compartilhada. A configuração de acesso exclusivo por túnel foi guardada para rollback. [Implantação](deployment-vps.md)
+
+## ADR — Dois Edge caches Nginx por demanda
+
+Dois contêineres locais, template compartilhado, volumes independentes e política estrita por padrão. Um proxy sem cache separa o custo do salto adicional do efeito do reuso. A política resiliente é configurável para comparar disponibilidade sob falha. Range e condicionais contornam o cache, preservando o corpo integral como unidade de armazenamento. O TLS do Origin é verificado por CA e hostname. Como a autorização remota é de leitura, a correlação com logs do Origin é feita na fixture. [Fundamentos operacionais](edges.md)

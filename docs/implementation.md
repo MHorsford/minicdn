@@ -74,3 +74,16 @@ minicdn/
 ~~~
 
 A recuperação ampliada, as transições, o protocolo de restauração e os ensaios estão em [Implementação da Fase 01.1](robustness-implementation.md).
+
+## Implementação dos Edges — Fase 03
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `compose.edges.yml` | Instâncias, rede, volumes, portas locais, health e limites. |
+| `edges/15-edge.envsh` | Valida configuração e traduz os modos em valores Nginx antes do envsubst oficial. |
+| `edges/nginx.conf.template` | Seleciona rotas HLS, filtra HTTP, configura upstream/TLS, cache, CORS e logs JSON. |
+| `scripts/warm-edge.py` e `scripts/reset-edge-cache.sh` | Aquecem objetos por manifesto e limpam exclusivamente um volume Edge confirmado. |
+| `tests/edges.py`, `tests/edge_fixture.py` e `tests/compose.edges-test.yml` | Geram um corpus HLS local, controlam TTL/falhas/atraso, validam cache/TLS e gravam evidência. |
+| `tests/browser-edges.cjs` | Exercita HLS no navegador por meio de uma página descartável de teste. |
+
+A composição de publicação continua independente. [Guia das diretivas e fluxo HTTP](edges.md)

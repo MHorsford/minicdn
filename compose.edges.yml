@@ -1,0 +1,55 @@
+name: minicdn-edges
+
+x-edge-environment: &edge-environment
+  EDGE_UPSTREAM: ${EDGE_UPSTREAM:?Configure EDGE_UPSTREAM no arquivo de ambiente dos Edges}
+  EDGE_PLAYER_ORIGIN: ${EDGE_PLAYER_ORIGIN:-http://127.0.0.1:8090}
+  EDGE_CACHE_MODE: ${EDGE_CACHE_MODE:-enabled}
+  EDGE_CACHE_LOCK: ${EDGE_CACHE_LOCK:-on}
+  EDGE_CACHE_STALE: ${EDGE_CACHE_STALE:-strict}
+  EDGE_CACHE_SIZE: ${EDGE_CACHE_SIZE:-1g}
+  EDGE_CACHE_INACTIVE: ${EDGE_CACHE_INACTIVE:-24h}
+  NGINX_ENVSUBST_FILTER: '^EDGE_'
+
+x-edge: &edge
+  image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+  restart: unless-stopped
+  cpus: 0.5
+  mem_limit: 128m
+  pids_limit: 32
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: local
+    options: {max-size: '10m', max-file: '3'}
+  healthcheck:
+    test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/healthz']
+    interval: 3s
+    timeout: 2s
+    retries: 12
+
+services:
+  edge1:
+    <<: *edge
+    environment:
+      <<: *edge-environment
+      EDGE_ID: edge-01
+    ports:
+      - '127.0.0.1:${EDGE1_PORT:-8081}:80'
+    volumes:
+      - ./edges/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./edges/15-edge.envsh:/docker-entrypoint.d/15-edge.envsh:ro
+      - edge1_cache:/var/cache/nginx
+  edge2:
+    <<: *edge
+    environment:
+      <<: *edge-environment
+      EDGE_ID: edge-02
+    ports:
+      - '127.0.0.1:${EDGE2_PORT:-8082}:80'
+    volumes:
+      - ./edges/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./edges/15-edge.envsh:/docker-entrypoint.d/15-edge.envsh:ro
+      - edge2_cache:/var/cache/nginx
+
+volumes:
+  edge1_cache:
+  edge2_cache:

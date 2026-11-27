@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+!.env.edges.example
 **/*:Zone.Identifier
 /references/
 __pycache__/

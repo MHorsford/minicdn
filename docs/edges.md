@@ -1,0 +1,107 @@
+# Operar e estudar os Edges
+
+## Subir os dois Edges no Debian WSL2
+
+O Compose dos Edges tem projeto, rede e dois volumes próprios. O Compose de publicação continua separado. Copie o exemplo e indique o Origin HTTPS autorizado e a origem web exata do player. A URL do upstream consiste em esquema, hostname e porta opcional. Use HTTP somente em uma rede local controlada.
+
+~~~bash
+cp -n .env.edges.example .env.edges
+nano .env.edges
+docker compose --env-file .env.edges -f compose.edges.yml config --quiet
+docker compose --env-file .env.edges -f compose.edges.yml up -d --wait
+curl -fsS http://127.0.0.1:8081/healthz
+curl -fsS http://127.0.0.1:8082/healthz
+docker compose --env-file .env.edges -f compose.edges.yml logs -f edge1 edge2
+~~~
+
+Repita um GET do mesmo manifesto ou segmento, sem cabeçalhos condicionais, via `127.0.0.1:8081`. Preserve o caminho `/videos/ID/VERSAO/index.m3u8` da mídia. Teste o mesmo caminho em 8082. Manifestos VOD usam nomes relativos de segmentos, então o player continua encaminhando objetos ao mesmo Edge. O cache do manifesto é independente do cache de cada segmento.
+
+`EDGE_CACHE_MODE=disabled` deixa o proxy ativo e desliga o cache. `EDGE_CACHE_LOCK=off` expõe preenchimentos concorrentes em laboratório. `EDGE_CACHE_STALE=resilient` permite usar uma entrada expirada em falhas selecionadas. O padrão `strict` prioriza a validade. Aplique mudanças com `up -d --wait`. Use `stop` para parar mantendo volumes. Os limites são 0,5 CPU, 128 MiB e 32 PIDs por Edge. Os containers locais compartilham o mesmo host e a mesma rede física.
+
+## Aquecer e limpar um cache
+
+~~~bash
+python3 scripts/warm-edge.py http://127.0.0.1:8081/videos/ID/VERSAO/index.m3u8
+bash scripts/reset-edge-cache.sh edge1 .env.edges --confirm
+~~~
+
+Substitua ID e VERSAO pelo caminho autorizado. O aquecimento lê o manifesto e os segmentos relativos sequencialmente, com intervalo, exibindo estado e hash por objeto. O script de limpeza verifica o volume montado e as etiquetas do Compose, para apenas o Edge escolhido, limpa a sua árvore HLS em contêiner auxiliar com rede desligada e volta a subir esse Edge. A autorização explícita está no `--confirm`. Execute em janela sem requisições ao alvo. O cache do outro Edge e a publicação ficam em volumes diferentes.
+
+## Da requisição aos bytes
+
+~~~mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant E as Edge 01
+    participant O as Origin
+    C->>E: GET segmento
+    E->>O: GET mesmo caminho com X-Request-ID
+    O-->>E: 200 + Cache-Control
+    E-->>C: 200 + MISS
+    C->>E: GET mesmo segmento
+    E-->>C: 200 + HIT
+~~~
+
+| Diretiva ou grupo | Efeito verificável |
+|---|---|
+| `proxy_cache_path` | Disco em `/var/cache/nginx/hls`, dois níveis de diretórios, 10 MiB de índice em memória, `max_size=1g`, `inactive=24h` por padrão. O gerenciador verifica o tamanho periodicamente. Pode haver excesso transitório. |
+| `proxy_cache` e `proxy_cache_key` | Zona `hls` por processo ou `off`. Chave é upstream literal, incluindo esquema e porta, mais URI canônica versionada. Os dois contêineres têm discos separados mesmo com o mesmo nome de zona. |
+| Frescor | Vem dos cabeçalhos do Origin. Sem `proxy_cache_valid` subsidiário. `Cache-Control`, `Set-Cookie` e `Vary` continuam processados pelo Nginx. Apenas 200 e validações 304 ficam elegíveis à gravação. 404 e 5xx transitam para o cliente. |
+| `proxy_cache_convert_head on` | HEAD compartilha a entrada de GET e retorna sem corpo. Use GET completo quando a evidência exigir os bytes. |
+| `proxy_cache_bypass` e `proxy_no_cache` | Range, condicionais ou diretivas de cache do cliente saltam a leitura e a gravação. Assim, 206 não contamina um objeto completo e uma resposta 304 pedida pelo cliente se distingue da revalidação automática. |
+| `proxy_cache_revalidate` | Envia ETag ou Last-Modified da entrada vencida quando disponíveis. Um upstream 304 pode produzir 200 com corpo no cliente, rotulado REVALIDATED. Isso ainda consulta o upstream. |
+| `proxy_cache_lock` | Coordena preenchimentos concorrentes da mesma chave no mesmo nó. Espera e idade têm 20 s. Exceder a janela admite nova consulta. Os processos dos dois Edges não dividem o lock. |
+| `proxy_cache_use_stale` | Referência estrita usa `off`. Modo resiliente admite erro de conexão, timeout e 500/502/503/504. 403 e 404 ficam fora. Esse modo pode ampliar a janela de dados antigos e não define um limite máximo de stale. Uma falha de resolução DNS pode impedir o fallback, como observado ao parar a fixture. A política estrita pressupõe o contrato atual do Origin, sem extensões de stale no Cache-Control. |
+| `resolver` e `proxy_ssl_*` | DNS interno do Docker, Host e SNI do destino fixado pelo operador, validação obrigatória do certificado e da cadeia com as CAs da imagem. O proxy não segue redirecionamentos upstream. |
+
+A validade HTTP, a inatividade do objeto e a capacidade do cache são controles distintos. O cache em disco sobrevive ao contêiner. O page cache do SO guarda páginas do disco em memória de acordo com a política do kernel. Para comparar cenários, registre o estado do cache HTTP e as condições do host.
+
+Uma URL versionada permanece estável para aquele conteúdo. Depois da exclusão no Origin, o Edge pode servir uma cópia ainda fresca. A remoção converge com expiração e consulta, ou com limpeza explícita do Edge. A presença de um manifesto em cache não garante segmentos disponíveis nem revogação imediata.
+
+## HTTP, CORS e segurança
+
+Somente GET/HEAD em `/healthz` e nos nomes canônicos de HLS são aceitos. Métodos mutáveis, query strings e, na distribuição, cookies, credenciais e caminhos não canônicos são recusados. O Edge envia uma lista explícita de cabeçalhos e um ID próprio. O upstream vem de configuração do operador. O Edge não publica painel, volumes, arquivos de cache nem endpoint de purge.
+
+O Edge omite o `Origin` no upstream e calcula o CORS para uma origem autorizada no navegador. Preserva as demais variantes no `Vary`, inclui `Origin` quando necessário e evita cabeçalhos CORS duplicados. O Nginx ainda pode separar entradas pela variante recebida. CORS regula leituras do navegador. A mídia distribuída é pública.
+
+## Cabeçalhos e logs
+
+`X-Edge-ID` identifica o nó, `X-Cache-Status` expõe o estado do Nginx e `X-Request-ID` é gerado no Edge e encaminhado para correlação. DISABLED identifica o proxy sem cache, NONE indica ausência de estado de cache e BYPASS identifica reuso contornado. O health indica disponibilidade do Edge, sem consulta upstream e sem evento de mídia.
+
+Cada evento JSON de mídia tem `timestamp_utc_epoch` e `request_time_s` numéricos em segundos, `status` e `body_bytes_sent` numéricos e método, URI, identificadores e estado de cache como texto. Campos upstream são texto com segundos, bytes, códigos ou textos vazios ou `-` quando ausentes. `upstream_bytes_received` inclui dados de transporte HTTP recebidos do upstream, enquanto `upstream_response_length` registra o comprimento da resposta upstream. `body_bytes_sent` exclui os cabeçalhos enviados ao cliente. IDs do Edge e do Origin coincidem somente quando o Origin registrar o cabeçalho propagado. A fixture faz essa correlação. O Origin de produção não é administrado nesta fase. Logs têm driver `local`, 3 arquivos de 10 MiB, sem query ou credenciais no formato.
+
+[Cache HTTP, RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.html) · [HLS, RFC 8216](https://www.rfc-editor.org/rfc/rfc8216.html) · [Módulo proxy do Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) · [Variáveis upstream do Nginx](https://nginx.org/en/docs/http/ngx_http_upstream_module.html)
+
+## Reproduzir a validação
+
+No Debian WSL2, confirme que o contexto de Docker aponta para o engine local, que o FFmpeg e o OpenSSL estão disponíveis e que as portas 38080–38083 estão livres. Para usar outra faixa, defina `MINICDN_EDGE_TEST_PORT_BASE` com a primeira de quatro portas consecutivas. O laboratório cria projetos Compose novos, um Origin de teste com HTTP/TLS, um par de chaves TLS descartáveis e um VOD sintético de 8 s. O código da fixture usa atraso por objeto para testar o lock. Nenhuma das falhas depende do estado de um serviço da VPS.
+
+~~~bash
+scratch=$(mktemp -d)
+python3 -u tests/edges.py "$scratch/labrun"
+~~~
+
+O diretório temporário contém chaves TLS descartáveis, mídia e configuração da fixture. Exporte apenas os resultados revisados. Por padrão o laboratório para seus serviços e preserva os volumes. Para repetir, escolha outro diretório de execução com um nome curto em minúsculas e deixe as portas em repouso.
+
+Para revisão de navegador, disponibilize o HLS.js fixado pela imagem do Manager e mantenha a fixture ativa até acabar o teste:
+
+~~~bash
+scratch=$(mktemp -d)
+docker build -t minicdn-edge-player:local media-manager
+docker run --rm --network none --entrypoint cat minicdn-edge-player:local /opt/minicdn/static/hls.min.js > "$scratch/hls.min.js"
+python3 -u tests/edges.py "$scratch/browserrun" --hls-js "$scratch/hls.min.js" --leave-running
+~~~
+
+No computador onde Playwright e um navegador compatível já estiverem disponíveis, execute `node tests/browser-edges.cjs` com os cinco argumentos impressos na linha `Browser:`. A página da fixture serve apenas ao ensaio funcional. O caminho inclui Origin direto, Edge sem cache e ambos os Edges com cache. Feche a fixture e os Edges após a verificação:
+
+~~~bash
+docker compose -p minicdn-e3-browserrun-off -f compose.edges.yml -f "$scratch/browserrun/fixture-network.yml" --env-file "$scratch/browserrun/off.env" stop
+docker compose -p minicdn-e3-browserrun-lab -f compose.edges.yml -f tests/compose.edges-test.yml --env-file "$scratch/browserrun/lab.env" stop
+~~~
+
+Para o ensaio HTTPS remoto, informe explicitamente um manifesto HLS de teste já autorizado, com até oito segmentos. O programa usa projetos separados, portas 38181/38182, sequência de GET/HEAD e intervalo entre misses. Ele confere hashes e estados e para os Edges quando termina. O servidor remoto permanece fora do controle do teste.
+
+~~~bash
+scratch=$(mktemp -d)
+python3 -u tests/edges.py "$scratch/httpsrun" --remote-manifest "$MANIFESTO_AUTORIZADO"
+~~~

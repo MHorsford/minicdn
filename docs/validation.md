@@ -119,3 +119,24 @@ O tempo TCP é acumulado até a conexão, incluindo a resolução local. As amos
 | Rollback para túnel | Backup funcional anterior relatado. Reversão após a abertura do Admin não executada. |
 
 Resultados provenientes do runbook do operador. A persistência desse teste se refere ao recarregamento da página. O restart e a restauração isolada pertencem à implantação inicial. O operador confirmou a exclusão no catálogo, sem inspeção física de cada objeto HLS. [Manual de implantação](deployment-vps.md)
+
+## Fase 03 — Edges, 27/11/2026
+
+| Critério | Execução e evidência |
+|---|---|
+| A01 / E01 | PASSOU. Dois serviços saudáveis e `nginx -t` local aprovado. Stack HTTPS iniciada apenas com Edges. |
+| A02–A04 / E02–E04 | PASSOU. Fixture com manifesto e quatro segmentos iguais por SHA-256, MISS → HIT em cada Edge e MISS inicial independente no segundo. Nos HITs, a fixture não recebeu outro GET. Os IDs de logs do Edge e da fixture coincidiram nos fetches observados. |
+| A05 | PASSOU. O manifesto retornou HIT após reinício e após recriação do Edge 1 no mesmo volume. |
+| A06 / E06 | PASSOU. Após limpeza explícita do volume de Edge 1, esse nó voltou a MISS e o Edge 2 manteve HIT. Bytes do Origin intactos. Aquecimento por manifesto e leitura do último segmento em HIT. |
+| A07 / E05 | PASSOU. Dois GETs em modo DISABLED chegaram à fixture, com corpos iguais aos da referência. |
+| A08 | PASSOU. Dez clientes locais sincronizados em um segmento frio, fixture com 0,65 s de atraso. Lock ligado gerou 1 consulta upstream e 9 HITs. Desligado gerou 10 consultas. |
+| A09 / E06 | PASSOU. TTL curto, 304 no upstream e 200 REVALIDATED no Edge. |
+| A10 | PASSOU. Entrada expirada com 503 no Origin resultou em 503 no modo estrito e 200 STALE no resiliente. Entrada fresca continuou HIT e ausência resultou em falha. Parar a fixture demonstrou que perda de resolução DNS pode impedir STALE. Prova de recuperação com fixture local retomada. |
+| A11 / E06 | PASSOU. 404 não foi armazenado. Após exclusão simulada houve HIT até expiração e depois 404. Range 206 preservou bytes, Range inválido retornou 416, HEAD sem corpo e ambos os validadores produziram 304. GET inteiro manteve a integridade. |
+| A12 | PASSOU. Origin HTTPS real validado. Fixture TLS respondeu 502 com CA não confiável, 200 com cadeia confiável e 502 por hostname errado. Rotas, métodos, cookies, credenciais, query, CORS permitido e CORS recusado verificados. |
+| A13 | PASSOU. Rebuild local do Manager, 15 testes de módulo e suíte de integração da Fase 01.1 com saída zero. O ensaio preservou publicação, HTTP/HLS, persistência, restauração, recuperação e limites nos projetos descartáveis. |
+| A14 | PASSOU. Logs JSON interpretados, upstream ausente em HIT, volumes e portas de loopback inspecionados. Driver local com limite de três arquivos de 10 MiB, 0,5 CPU, 128 MiB e 32 PIDs por Edge. |
+| E07 | PASSOU. Chrome 158.0.8127.37 com HLS.js 1.7.4 reproduziu a mesma mídia no acesso direto, no Edge sem cache e nos dois Edges com cache. Cada caminho fez cinco requisições HLS, passou de um segundo e apresentou 28–30 quadros na amostra. |
+| E08 | PASSOU no escopo de leitura autorizado. No HTTPS remoto, manifesto e cinco segmentos coincidiram por SHA-256. Edge 1 fez seis MISS e seis HIT, Edge 2 apresentou independência e dois GETs em DISABLED. Evidência do upstream vem dos logs dos Edges. Consultas ao Origin foram contadas diretamente na fixture. |
+
+A implementação foi verificada em Docker Desktop e Debian WSL2, x86_64, Engine 29.9.3 e Compose 5.7.1. O início exigiu recuperar a disponibilidade do Docker Desktop local. O primeiro ensaio de limpeza demorou além do TTL de 120 s e o Edge 2 revalidou. A repetição usou frescor longo, mantendo TTL curto apenas na expiração. Os códigos 502/504 de indisponibilidade dependem da falha e do DNS. Esses ensaios demonstram mecanismos sob cenários específicos. A comparação quantitativa de desempenho e QoE permanece para a fase prevista. [Comandos, contratos e limitações](edges.md)

@@ -1,0 +1,31 @@
+# Carregado pelo entrypoint oficial do Nginx antes do envsubst.
+edge_config_error() {
+    printf 'Configuração inválida para %s\n' "$1" >&2
+    exit 1
+}
+
+edge_matches() {
+    test "$(printf '%s' "$1" | tr -d '\r\n')" = "$1" &&
+        printf '%s\n' "$1" | grep -Eq "$2"
+}
+
+edge_http_origin() {
+    edge_matches "$1" '^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$'
+}
+
+edge_http_origin "$EDGE_UPSTREAM" || edge_config_error EDGE_UPSTREAM
+edge_http_origin "$EDGE_PLAYER_ORIGIN" || edge_config_error EDGE_PLAYER_ORIGIN
+case "$EDGE_ID" in edge-01|edge-02) ;; *) edge_config_error EDGE_ID ;; esac
+case "$EDGE_CACHE_MODE" in
+    enabled) export EDGE_NGINX_CACHE=hls ;;
+    disabled) export EDGE_NGINX_CACHE=off ;;
+    *) edge_config_error EDGE_CACHE_MODE ;;
+esac
+case "$EDGE_CACHE_LOCK" in on|off) ;; *) edge_config_error EDGE_CACHE_LOCK ;; esac
+case "$EDGE_CACHE_STALE" in
+    strict) export EDGE_NGINX_STALE=off ;;
+    resilient) export EDGE_NGINX_STALE='error timeout http_500 http_502 http_503 http_504' ;;
+    *) edge_config_error EDGE_CACHE_STALE ;;
+esac
+edge_matches "$EDGE_CACHE_SIZE" '^[1-9][0-9]*[kmg]$' || edge_config_error EDGE_CACHE_SIZE
+edge_matches "$EDGE_CACHE_INACTIVE" '^[1-9][0-9]*[smhd]$' || edge_config_error EDGE_CACHE_INACTIVE

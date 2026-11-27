@@ -55,6 +55,10 @@ Se surgir `Cannot connect to the Docker daemon`, confira o Docker Desktop, a int
 
 Para a topologia HTTPS, as variáveis de produção, a recuperação e o acesso direto por HTTPS ao painel com Basic Auth, consulte o [manual de implantação](docs/deployment-vps.md) e o [guia de segurança e acesso SSH](docs/security.md).
 
+## Edges locais
+
+Dois Edges Nginx independentes podem distribuir a mídia de um Origin autorizado. Defina o upstream em `.env.edges`, a partir de `.env.edges.example`, e use `docker compose --env-file .env.edges -f compose.edges.yml up -d --wait`. As portas padrão em loopback são 8081 e 8082. [Manual dos Edges](docs/edges.md)
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)
