@@ -53,7 +53,7 @@ Se surgir `Cannot connect to the Docker daemon`, confira o Docker Desktop, a int
 
 ## Implantação na VPS
 
-Para a topologia HTTPS, as variáveis de produção, a recuperação e o acesso privado ao painel, consulte o [manual de implantação](docs/deployment-vps.md) e o [guia de segurança e acesso SSH](docs/security.md).
+Para a topologia HTTPS, as variáveis de produção, a recuperação e o acesso direto por HTTPS ao painel com Basic Auth, consulte o [manual de implantação](docs/deployment-vps.md) e o [guia de segurança e acesso SSH](docs/security.md).
 
 ## Documentação técnica
 

@@ -2,18 +2,18 @@
 
 ## Estado de 27/11/2026
 
-A revisão de aplicação implantada é `dfca774a2ae54c422f683bc32cf726c04022014b`, conferida na `main` do repositório de produção antes da transferência. A produção usa dois contêineres Compose, com o Nginx do Debian terminando TLS e o Origin em Docker entregando HLS. O painel só aceita conexões que chegam ao Nginx pelo loopback da VPS. Use `VPS`, `origin.example.invalid` e `admin.example.invalid` como placeholders neste documento.
+A revisão de aplicação implantada é `dfca774a2ae54c422f683bc32cf726c04022014b`, conferida na `main` do repositório de produção antes da transferência. A produção usa dois contêineres Compose, com o Nginx do Debian terminando TLS e o Origin em Docker entregando HLS. O painel está acessível diretamente por HTTPS com Basic Auth desde a mudança manual de 27/11/2026. O proxy aplica limites de requisições e conexões. Use `VPS`, `origin.example.invalid` e `admin.example.invalid` como placeholders neste documento.
 
 ### Preparação informada pelo operador
 
 - Hostinger KVM 1 na localização planejada Boston, 1 vCPU e 50 GB. Preparados Debian 13.8, Docker 29.10.1, Compose 5.8.1, Nginx 1.26.3 e Certbot 4.0.0. O operador aplicou atualização APT e reiniciou a VPS para validar persistência de SSH, Docker, swap e swappiness. O `fstab` anterior está em `/etc/fstab.minicdn.bak`.
-- Chave ED25519 por conta pessoal, login direto de root e senhas desabilitados. Grupo do provedor preparado com TCP 22/80/443 e política de descarte. O vínculo ativo no painel segue pendente de confirmação visual.
+- Chave ED25519 por conta pessoal, login direto de root e senhas desabilitados. Grupo do provedor preparado com TCP 22/80/443 e política de descarte. O operador confirmou a associação ativa do grupo no hPanel e validou login no console web de recuperação.
 - DNS A com TTL 300 para Origin e Admin. Nginx do host responde 301 em HTTP e preserva webroot ACME. Certificados independentes com renovação automática, TLS 1.2/1.3, rejeição de SNI desconhecido. Expiração inicial informada em 25/02/2027. O operador executou `certbot renew --dry-run --run-deploy-hooks` e testou o hook de recarga. Backups anteriores em `/root/nginx-minicdn-baseline` e `/root/minicdn-http.bak`.
 - Franquia anunciada de 4 TB e prazo histórico até 26/12/2026. Vigência, cobrança, renovação e política de excedentes precisam de confirmação no painel antes de experimentos longos.
 
 ### Inventário conferido durante a implantação
 
-SSH com `StrictHostKeyChecking=yes`, fingerprint ED25519 comparado com o valor verificado pelo operador e `sudo -n` funcional. Confirmados Debian 13.8, kernel 6.12.118+deb13-amd64, x86_64, 1 vCPU, 3,8 GiB RAM, EXT4 de 50 GB, swap 2 GiB, swappiness 10 e as versões de Docker, Compose, Nginx e Certbot acima. O timer Certbot estava ativo. A inspeção de `ss` encontrou 22, 80 e 443 e um listener do resolvedor em 5355. Do WSL, 5355, 8080 e 8083 ficaram inacessíveis por TCP. Isso mede o caminho externo amostrado. A política completa do provedor exige inspeção própria.
+SSH com `StrictHostKeyChecking=yes`, fingerprint ED25519 comparado com o valor verificado pelo operador e `sudo -n` funcional durante a autorização temporária. Confirmados Debian 13.8, kernel 6.12.118+deb13-amd64, x86_64, 1 vCPU, 3,8 GiB RAM, EXT4 de 50 GB, swap 2 GiB, swappiness 10 e as versões de Docker, Compose, Nginx e Certbot acima. O timer Certbot estava ativo. A inspeção de `ss` encontrou 22, 80 e 443 e um listener do resolvedor em 5355. Do WSL, 5355, 8080 e 8083 ficaram inacessíveis por TCP. Isso mede o caminho externo amostrado. A política completa do provedor exige inspeção própria.
 
 ## Transferir e executar uma revisão
 
@@ -28,7 +28,7 @@ scp release.tar.gz minicdn-deploy@VPS:~/release.tar.gz
 Primeira instalação na VPS. Para atualizar uma coleção em uso, faça a cópia verificada antes de trocar `current`. A pasta `releases/REVISAO` recebe somente o arquivo verificado.
 
 ~~~sh
-sudo -n install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/minicdn
+sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/minicdn
 cd /srv/minicdn
 umask 077
 mkdir -p releases/REVISAO backups
@@ -44,9 +44,9 @@ Edite `/srv/minicdn/.env` na VPS. Use senha exclusiva com pelo menos 16 caracter
 
 ~~~sh
 cd /srv/minicdn/current
-sudo -n docker compose --env-file /srv/minicdn/.env config --quiet
-sudo -n docker compose --env-file /srv/minicdn/.env up -d --build --wait
-sudo -n docker compose --env-file /srv/minicdn/.env ps
+sudo docker compose --env-file /srv/minicdn/.env config --quiet
+sudo docker compose --env-file /srv/minicdn/.env up -d --build --wait
+sudo docker compose --env-file /srv/minicdn/.env ps
 curl -fsS http://127.0.0.1:8080/healthz
 curl -fsS http://127.0.0.1:8083/healthz
 ~~~
@@ -55,11 +55,15 @@ Use caminho absoluto no `--env-file`. O link da revisão resolve para um caminho
 
 ## Integrar o proxy e verificar acesso
 
-O arquivo ativo é `/etc/nginx/sites-available/minicdn`, ligado por `sites-enabled`. Foi exportada cópia prévia em `/root/nginx-minicdn-phase02-preproxy.conf`. Apenas os dois `location /` nos vhosts TLS mudaram. O Origin encaminha para `http://127.0.0.1:8080` com `proxy_cache off`. O Admin aplica `allow 127.0.0.1`, `allow ::1`, `deny all` antes de encaminhar para `http://127.0.0.1:8083`. Preserva `Host`, sobrescreve `X-Forwarded-For` com o endereço da conexão e informa `X-Forwarded-Proto https`. Usa HTTP/1.1, `proxy_request_buffering off`, `client_max_body_size 257m`, `client_body_timeout 30s`, `proxy_send_timeout 300s` e `proxy_read_timeout 300s`. O envelope multipart explica a diferença entre 257 MiB no proxy e 256 MiB de arquivo na aplicação. Os logs de acesso do Admin foram desabilitados no local de proxy. Consulte a documentação oficial das diretivas. [Controle por endereço](https://nginx.org/en/docs/http/ngx_http_access_module.html) · [Proxy HTTP](https://nginx.org/en/docs/http/ngx_http_proxy_module.html)
+O arquivo ativo é `/etc/nginx/sites-available/minicdn`, ligado por `sites-enabled`. O [modelo de referência](../origin/https-proxy.conf.example) usa hostnames e caminhos de exemplo. As zonas de requisições/conexões e o formato do log vão no contexto `http`. Preserve os vhosts existentes, o redirecionamento HTTP, o webroot ACME, os certificados, os hooks do Certbot e a rejeição de SNI desconhecido.
 
-Para instalar um candidato revisado, faça uma cópia com `sudo -n cp -a`, instale com `sudo -n install -m 0644 -o root -g root`, rode `sudo -n nginx -t` e então `sudo -n systemctl reload nginx`. Se a validação falhar, recoloque o backup e valide antes de recarregar. Essa reversão foi exercitada antes de restabelecer o encaminhamento definitivo. Resultado observado no loopback dos vhosts, na ordem proxy → rollback → proxy, foi Origin 200 → 503 → 200 e Admin sem credencial 401 → 403 → 401. Teste de fora confirmou Admin 403 e Origin 200 nas mídias. O webroot ACME serviu um arquivo descartável em ambos os nomes, e Certbot.timer e o hook executável foram conferidos. A renovação simulada é evidência do operador.
+O Origin encaminha para `127.0.0.1:8080` sem cache no proxy. Na implantação inicial, o Admin encaminhava para `127.0.0.1:8083` apenas a partir do loopback. Nessa etapa o Codex testou o rollback para os retornos temporários, com Origin 200 → 503 → 200 e Admin por loopback 401 → 403 → 401, além do webroot ACME nos dois nomes. A renovação simulada foi relatada pelo operador.
 
-Para o túnel e o cadastro de outro integrante, consulte o [guia de segurança](security.md).
+Depois, o operador removeu `allow 127.0.0.1`, `allow ::1` e `deny all` no Admin e manteve o proxy local em 8083, TLS e Basic Auth. O Admin aplica 5 requisições/s por IP, `burst=20 nodelay`, até 8 conexões contabilizadas por IP e 24 no virtual host, com 429 ao atingir um limite. Usa `proxy_cache off`, HTTP/1.1, `proxy_request_buffering off`, corpo de 257 MiB para acomodar um arquivo de até 256 MiB com o envelope multipart, timeout de corpo de 30 s e timeouts de leitura/envio ao upstream de 300 s. Os logs ficam em `/var/log/nginx/minicdn-admin-access.log` e `/var/log/nginx/minicdn-admin-error.log`.
+
+O operador validou `sudo nginx -t` e recarregou o Nginx. Confirmou GET do Admin sem credencial em 401, Origin `/healthz` em 200, login e fluxo de vídeo. Em 40 GETs sem credencial, com até dez tarefas concorrentes, observou 28 respostas 401 e 12 respostas 429. A execução avalia os controles em conjunto. [Matriz de validação](validation.md)
+
+O backup `/root/minicdn-admin-tunnel-only.bak` restaura o proxy funcional restrito ao túnel. A cópia `/root/nginx-minicdn-phase02-preproxy.conf` corresponde ao estágio anterior ao encaminhamento da aplicação. [Rollback e operação por túnel](security.md#rollback-para-acesso-exclusivo-por-túnel)
 
 ## Backup, recuperação e rollback
 
@@ -67,12 +71,12 @@ A validação parou os dois serviços de produção enquanto o proxy ainda estav
 
 ~~~sh
 cd /srv/minicdn/current
-sudo -n docker compose --env-file /srv/minicdn/.env stop
-sudo -n env COMPOSE_ENV_FILES=/srv/minicdn/.env bash scripts/backup.sh backup /srv/minicdn/backups/ARQUIVO.tar.gz
-sudo -n docker compose --env-file /srv/minicdn/.env up -d --no-build --wait
+sudo docker compose --env-file /srv/minicdn/.env stop
+sudo env COMPOSE_ENV_FILES=/srv/minicdn/.env bash scripts/backup.sh backup /srv/minicdn/backups/ARQUIVO.tar.gz
+sudo docker compose --env-file /srv/minicdn/.env up -d --no-build --wait
 ~~~
 
-O backup e seu checksum pertencem ao usuário executor. Use `sudo -n sha256sum` ou exporte por SSH para um arquivo local 0600 e valide o hash informado no checksum. Para restaurar em laboratório, crie um `COMPOSE_ENV_FILES` privado com outras portas, defina `COMPOSE_PROJECT_NAME` exclusivo, disponibilize a imagem correspondente ao Manager do projeto e use o mesmo script com `restore`. Suba com `up -d --no-build --wait`, confira manifesto, segmentos e catálogo e pare o laboratório. Defina retenção e copie backups das mídias reais regularmente para outro host quando houver dados reais.
+O backup e seu checksum pertencem ao usuário executor. Use `sudo sha256sum` ou exporte por SSH para um arquivo local 0600 e valide o hash informado no checksum. Para restaurar em laboratório, crie um `COMPOSE_ENV_FILES` privado com outras portas, defina `COMPOSE_PROJECT_NAME` exclusivo, disponibilize a imagem correspondente ao Manager do projeto e use o mesmo script com `restore`. Suba com `up -d --no-build --wait`, confira manifesto, segmentos e catálogo e pare o laboratório. Defina retenção e copie backups das mídias reais regularmente para outro host quando houver dados reais.
 
 **Rollback de aplicação.** A primeira implantação tem uma única revisão. Para futuras atualizações, preserve a imagem e a pasta anteriores, pare a escrita, confirme compatibilidade do catálogo e use um link temporário seguido de renomeação para trocar `current`. Reaplique a imagem/revisão conhecida com o mesmo projeto e variáveis. Atualize o arquivo `revision` após a validação. Se a versão anterior exigir um catálogo incompatível, restaure a cópia verificada em volumes novos e compare antes da troca. Nesta fase foram testados rollback do proxy, restart da aplicação e restore isolado.
 
@@ -83,4 +87,4 @@ O backup e seu checksum pertencem ao usuário executor. Use `sudo -n sha256sum` 
 - Cópia da configuração do proxy, instalação do candidato, `nginx -t` e `systemctl reload nginx` na aplicação, na reversão e na reaplicação. Criação e remoção apenas do arquivo sintético exclusivo de validação ACME.
 - Leitura do backup sintético com `sudo -n cat` sobre SSH para a verificação da cópia externa. Alterações de autenticação, usuários, firewall, DNS e sudoers pertencem ao administrador.
 
-O administrador deve **revogar manualmente o sudo sem senha temporário** concedido para a implantação. Compare a recuperação e o acesso posterior em sessão SSH já aberta. Confira também no hPanel se a VPS está associada ao grupo de firewall configurado.
+O operador relatou a revogação da exceção temporária de sudo e a verificação de que o comando passou a exigir senha. Os comandos de manutenção acima usam o sudo convencional. A confirmação do firewall no hPanel e o teste do console de recuperação também foram fornecidos pelo operador.

@@ -81,7 +81,7 @@ for line in sys.stdin:
 
 Na Fase 02, conferir SSH com chave e chave do host por canal confiável, arquitetura, Debian, espaço útil, franquia, política de firewall e forma de backup. A referência de planejamento é 1 vCPU e 4 GB. Manter 1 tarefa FFmpeg, medir CPU, RAM, fila e espaço antes de ajustar limites, e parar a transcodificação durante medições de rede. Preferir recriar as imagens com Compose e restaurar catálogo e mídia por arquivo verificado com SHA-256.
 
-O desenho previsto publica apenas um proxy TLS autenticado para o painel e um endpoint HTTPS para o Origin, com DNS direto, CORS configurado, certificados válidos e proteção contra abuso. Definir e aprovar a exposição de portas, preservando um segundo acesso SSH testado antes de mudar o firewall. O procedimento e o rollback remoto dependem do inventário da Fase 02.
+O Nginx do host publica os virtual hosts HTTPS do Origin e do Admin. O painel usa Basic Auth e limites de requisições e conexões. O SSH com chave permanece como acesso ao sistema operacional e via de contingência para restaurar o painel restrito por túnel.
 
 ## Quarentena na recuperação
 
@@ -97,4 +97,17 @@ O restore escreve primeiro em staging privado. O marcador `/state/.restore-incom
 
 ## Operar na VPS
 
-Use o [túnel SSH](security.md) para abrir o painel e siga o mesmo fluxo de publicação e exclusão do ambiente local. Para diagnóstico, confirme primeiro o HTTPS do Origin e depois os dois health checks internos. Use sempre `--env-file /srv/minicdn/.env` ao operar na pasta `/srv/minicdn/current`. Se precisar reiniciar o Manager, confirme no catálogo que nenhuma conversão está ativa. Se o HTTPS falhar após uma mudança de proxy, valide o Nginx e restaure sua cópia anterior. [Comandos de implantação, backup e reversão](deployment-vps.md)
+Abra o hostname HTTPS do Admin no navegador e autentique-se com a conta compartilhada do painel e siga o mesmo fluxo de publicação e exclusão do ambiente local. Para diagnóstico, confirme primeiro o HTTPS do Origin e depois os dois health checks internos. Use sempre `--env-file /srv/minicdn/.env` ao operar na pasta `/srv/minicdn/current`. Se precisar reiniciar o Manager, confirme no catálogo que nenhuma conversão está ativa. Se o HTTPS falhar após uma mudança de proxy, valide o Nginx e restaure sua cópia anterior. [Comandos de implantação, backup e reversão](deployment-vps.md)
+
+### Trocar a senha compartilhada
+
+Em janela sem uploads ou conversões, edite somente `ADMIN_PASSWORD` em `/srv/minicdn/.env` pelo SSH e mantenha o arquivo privado. Use uma senha forte e exclusiva de pelo menos 16 caracteres ASCII. Valide a configuração e recrie somente o Manager para o processo ler o valor novo.
+
+~~~sh
+cd /srv/minicdn/current
+sudo docker compose --env-file /srv/minicdn/.env config --quiet
+sudo docker compose --env-file /srv/minicdn/.env up -d --no-deps --no-build --force-recreate --wait media-manager
+sudo docker compose --env-file /srv/minicdn/.env ps
+~~~
+
+Confirme o login em uma janela privada do navegador para evitar credenciais Basic Auth em cache. O operador relatou que o Manager voltou saudável após a troca e o Origin permaneceu ativo. Um GET sem credencial no Admin deve receber 401 em condições normais. Se receber 429, aguarde e reduza a concorrência. Consulte os logs `/var/log/nginx/minicdn-admin-access.log` e `/var/log/nginx/minicdn-admin-error.log` na VPS. [Acesso e rollback](security.md)

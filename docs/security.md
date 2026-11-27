@@ -1,23 +1,42 @@
 # Acesso administrativo ao Mini-CDN
 
-## Túnel SSH e autenticação da aplicação
+## Acesso direto por HTTPS
 
-O Admin tem um hostname e certificado válidos. O Nginx da VPS aplica a política de loopback à conexão TCP e o FastAPI valida Basic Auth. As mutações exigem `X-MiniCDN-Action: 1` e, quando presente, o `Origin` deve coincidir com `MANAGER_URL`. O player recebe HLS do hostname público. O Origin autoriza essa origem no CORS e monta o volume apenas para leitura.
+Desde 27/11/2026, os dois integrantes acessam o hostname HTTPS do Admin pelo navegador, com uma única conta Basic Auth da aplicação. A equipe compartilha a senha apenas por canal privado. O SSH continua sendo usado para administrar a VPS. Contas, chaves SSH e senhas Linux são individuais.
 
-A partir da máquina do operador, abra o túnel mantendo a sessão ativa. Para o primeiro acesso, confira a chave do servidor com o fingerprint ED25519 obtido de um canal confiável. Substitua os placeholders pelos nomes reais.
+O Nginx do host recebe tráfego em 443 e encaminha o Admin para `127.0.0.1:8083`. O FastAPI autentica o painel, o catálogo e as mutações. As rotas de saúde e os arquivos estáticos são acessíveis sem credencial. As mutações exigem `X-MiniCDN-Action: 1` e, quando presente, o `Origin` deve coincidir com `MANAGER_URL`. O Origin limita o CORS ao endereço configurado do painel. A distribuição HLS é pública para quem conhece a URL.
+
+O acesso direto facilita a apresentação, mas permite que qualquer cliente da internet chegue ao virtual host administrativo, tente autenticar-se e pressione seus recursos. TLS, Basic Auth, firewall, portas Docker vinculadas ao loopback e limites de upload continuam aplicados. No Admin, o Nginx usa taxa média de 5 requisições/s por IP com `burst=20 nodelay`, mais 8 conexões contabilizadas por IP e 24 no virtual host. Ambos respondem 429 ao limitar. IPs compartilhados por NAT também compartilham os limites por IP. O controle de conexões conta requisições em processamento após a leitura dos cabeçalhos HTTP. Ataques distribuídos e uso de credencial comprometida continuam sendo riscos residuais. [Limite de requisições](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) · [Limite de conexões](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)
+
+O log de acesso dedicado registra IP, horário, método, URI sem query string, status, bytes e tempo. A conta compartilhada impede atribuir individualmente as ações do painel. Para retirar o acesso de um integrante, rotacione a senha do painel. A revogação de uma chave SSH controla apenas o acesso à VPS. Preserve logs localmente com acesso restrito e confira rotação e retenção, especialmente para o log de erros. [Operação](operations.md)
+
+## Rollback para acesso exclusivo por túnel
+
+O operador guardou o virtual host funcional com restrição de loopback em `/root/minicdn-admin-tunnel-only.bak`. O roteiro abaixo é para uso futuro pelo administrador. Em sessão SSH já aberta, preserve a configuração vigente em um novo arquivo e confira se o backup do túnel conserva os demais ajustes que precisam continuar ativos.
+
+~~~sh
+site=/etc/nginx/sites-available/minicdn
+save="/root/minicdn-admin-public-$(date -u +%Y%m%dT%H%M%SZ).bak"
+sudo test ! -e "$save" &&
+  sudo cp -a -- "$site" "$save" &&
+  sudo cp -a -- /root/minicdn-admin-tunnel-only.bak "$site" &&
+  sudo nginx -t &&
+  sudo systemctl reload nginx
+~~~
+
+Se a sintaxe falhar, restaure a cópia recém-criada, revalide com `sudo nginx -t` e então recarregue. Após o rollback, confirme fora da VPS que um **GET** no Admin recebe 403 e o Origin `/healthz` continua em 200. Pelo túnel, espere 401 sem credencial e valide a autenticação. Confira TLS e webroot ACME dos dois vhosts. A troca do arquivo não recria contêineres e mantém a senha atual. Essa reversão após a abertura pública está documentada para recuperação futura.
+
+### Abrir o túnel no modo restrito
+
+Verifique a chave do host por canal confiável e substitua os placeholders. Mantenha o SSH aberto enquanto usa o navegador.
 
 ~~~sh
 ssh -N -T -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:127.0.0.1:443 USUARIO@VPS
 curl --connect-to admin.example.invalid:443:127.0.0.1:8443 https://admin.example.invalid/api/media
 ~~~
 
-O `curl` sem credencial retorna 401 pelo túnel. Para o Chrome, abra uma instância com perfil separado e o argumento `--host-resolver-rules="MAP admin.example.invalid 127.0.0.1:8443"`. Use `https://admin.example.invalid/` na barra, sem sufixo de porta. A regra redireciona a conexão preservando hostname, SNI, certificado e origem HTTP. No Windows com o SSH em WSL, verifique antes se o Windows alcança o túnel pelo loopback. Com o SSH executado no próprio sistema do navegador, o listener fica diretamente acessível. O acesso externo direto ao hostname retorna 403. A credencial inicial do painel foi gerada na VPS. O operador autorizado pode consultá-la numa sessão SSH privada em `/srv/minicdn/.env`. As mídias publicadas no Origin ficam acessíveis a quem souber o endereço HLS.
+No Chrome, use um perfil separado e o argumento `--host-resolver-rules="MAP admin.example.invalid 127.0.0.1:8443"`. Navegue para o hostname HTTPS sem sufixo de porta. Isso preserva hostname, SNI, certificado e origem HTTP. Se o túnel rodar no WSL e o navegador no Windows, confira que o Windows alcança a porta local 8443.
 
-## Segundo integrante
+## Acesso SSH de outro integrante
 
-1. O integrante executa `ssh-keygen -t ed25519` localmente, com frase secreta, e envia **somente** o arquivo `.pub` ao administrador por canal conhecido. Cada integrante usa uma conta de sistema própria. O administrador confirma identidade e fingerprint da chave recebida.
-2. O administrador, com autorização específica, cria a conta individual sem `sudo` ou grupo `docker` para operação pelo túnel. Configura `~/.ssh` com 0700 e `authorized_keys` com 0600, ambos pertencentes à conta nova. Pode limitar a chave ao encaminhamento administrativo com `restrict,port-forwarding,permitopen="127.0.0.1:443"` e atribuir shell `/usr/sbin/nologin` para uma conta dedicada a túnel. Confirme as opções da versão de OpenSSH no servidor e teste com `ssh -NT` antes do uso.
-3. O integrante verifica a chave do servidor independentemente e abre o próprio túnel. O administrador mantém uma sessão existente enquanto testa uma segunda sessão. Depois, valida 401 sem credencial do painel e acesso autenticado quando aplicável.
-4. A versão implantada tem **uma conta do painel** configurada por `ADMIN_USER` e `ADMIN_PASSWORD`. Para cumprir a regra de senhas individuais, mantenha o upload autenticado com o operador atual e faça a validação conjunta por sessão acompanhada. Contas individuais do painel ou um segundo acesso de escrita dependem de decisão de escopo. O acesso SSH individual pode ser habilitado sem distribuir a senha do painel.
-
-A geração de uma conta adicional é um procedimento documentado. A implantação atual usou apenas a conta autorizada. Backups, credenciais, chaves, IPs de infraestrutura, logs brutos e cópias de configuração com nomes reais ficam em armazenamento privado.
+Se houver necessidade de operar a VPS, o integrante gera um par individual com `ssh-keygen -t ed25519` em sua máquina e envia somente o arquivo `.pub` ao administrador. O administrador confirma o fingerprint, cria uma conta própria sob autorização específica e configura `~/.ssh` com 0700 e `authorized_keys` com 0600, ambos pertencentes à conta. Evite `sudo` ou grupo `docker` para quem só precisa do painel. O integrante verifica o fingerprint do servidor por canal confiável e testa a própria sessão; a sessão já validada do operador serve de contingência.

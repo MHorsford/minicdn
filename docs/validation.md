@@ -94,12 +94,12 @@ O ambiente de uso normal não foi recriado. O navegador e a restauração de bac
 
 R01.1–R10.1 passaram no recorte registrado no [relatório de implementação](robustness-implementation.md#matriz-observada). A execução final conferiu 15 testes de módulo, nove hashes de objetos no restart/rebuild/restore e interrupção real do FFmpeg. O limite de um núcleo valeu para os serviços do laboratório e o teste de disco usou somente tmpfs descartável.
 
-## Fase 02 — execução de 27/11/2026
+## Fase 02 — implantação inicial de 27/11/2026
 
 | Gate | Resultado observado |
 |---|---|
 | V01 | PASSOU. Inventário SSH e baseline Git conferidos. Franquia e prazo são dados históricos do painel. Custos, excedentes e vigência atual continuam pendentes de confirmação. |
-| V02 | NÃO EXECUTADO integralmente. SSH com fingerprint validado, Docker e serviços saudáveis, bind em 127.0.0.1 e portas 8080, 8083 e 5355 inacessíveis do WSL. O vínculo visual do firewall do provedor e a recuperação pelo console do provedor seguem pendentes. |
+| V02 | NÃO EXECUTADO integralmente. SSH com fingerprint validado, Docker e serviços saudáveis, bind em 127.0.0.1 e portas 8080, 8083 e 5355 inacessíveis do WSL. Naquele momento, vínculo visual do firewall e console do provedor aguardavam confirmação. Consulte o registro complementar abaixo. |
 | V03 | PASSOU. DNS A esperado, TLS 1.2 e 1.3 com certificado verificado, SNI desconhecido rejeitado, 301 nos dois nomes em HTTP, webroot ACME preservado, Admin público 403, túnel sem credenciais 401, mutação indevida 403 e CORS restrito. Renovação simulada relatada pelo operador. |
 | V04 | PASSOU. Upload sintético, manifesto e cinco segmentos por HTTPS, hashes iguais aos do volume, Range 206, FFmpeg decodificou e Chrome reproduziu com HLS.js/MSE por cerca de 2,016 s com 64 quadros em 640×360. Exclusão do teste de navegador confirmada. |
 | V05 | PASSOU. Restart preservou seis hashes, cópia da VPS saiu com SHA-256 igual e restore em volumes isolados preservou catálogo e seis hashes. Rollback do proxy 200 → 503 → 200. Rollback entre revisões de aplicação documentado para a primeira atualização. |
@@ -107,3 +107,15 @@ R01.1–R10.1 passaram no recorte registrado no [relatório de implementação](
 | V07 | Manual operacional, estado e evidências sanitizadas atualizados. Os 15 testes de módulo passaram na imagem implantada, em contêiner isolado sem rede. A execução de produção usa a revisão de aplicação registrada no manual. |
 
 O tempo TCP é acumulado até a conexão, incluindo a resolução local. As amostras são de um cliente no WSL e descrevem o caminho direto nesta sessão. O ensaio deixa uma mídia sintética do teste interno publicada para verificação. A mídia separada usada pelo navegador foi excluída. [Implantação e resultados](deployment-vps.md) · [Acesso administrativo](security.md)
+
+## Fase 02 — verificação complementar do operador em 27/11/2026
+
+| Verificação | Resultado informado pelo operador |
+|---|---|
+| V02 · Infraestrutura | Grupo de firewall ativo e associado à VPS no hPanel. Login de recuperação pelo console web confirmado. Exceção temporária de sudo revogada e exigência de senha restabelecida. Com a inspeção inicial, completa o V02. |
+| V03 · Acesso direto | Sintaxe do Nginx aprovada. GET do Admin e da API sem credencial retornaram 401. Origin `/healthz` retornou 200. Login pelo navegador aprovado após rotação da senha e recriação exclusiva do Manager. |
+| V04 · Fluxo de mídia | Upload, conversão, reprodução, persistência após atualizar a página e exclusão no catálogo aprovados. Vídeo de 275,7 s, 1280 × 640, 2.516,9 kb/s, 84.706,5 KiB de HLS, 46 segmentos com duração alvo de 6 s. |
+| Limitação do Admin | 40 GETs sem credencial, concorrência máxima de dez tarefas. 28 respostas 401 e 12 respostas 429. O ensaio mede o efeito agregado e não isola os controles de taxa e concorrência. |
+| Rollback para túnel | Backup funcional anterior relatado. Reversão após a abertura do Admin não executada. |
+
+Resultados provenientes do runbook do operador. A persistência desse teste se refere ao recarregamento da página. O restart e a restauração isolada pertencem à implantação inicial. O operador confirmou a exclusão no catálogo, sem inspeção física de cada objeto HLS. [Manual de implantação](deployment-vps.md)

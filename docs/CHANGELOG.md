@@ -1,11 +1,16 @@
 # Histórico de mudanças
 
-## 2026-11-27 — Implantação da Fase 02
+## 2026-11-27 — Acesso direto ao Media Manager
+
+- O operador abriu o Admin por HTTPS com Basic Auth e conta única compartilhada. Acrescentou limites por IP e virtual host com HTTP 429, logs dedicados e backup para retornar ao acesso por túnel.
+- A senha foi rotacionada com recriação exclusiva do Manager. O operador validou login, fluxo de vídeo e respostas 401/429. Também confirmou a associação do firewall no hPanel, o console de recuperação e a revogação do sudo temporário.
+
+## 2026-11-27 — Implantação inicial da Fase 02
 
 - Revisão `dfca774` implantada em Compose na VPS com volumes persistentes e portas de loopback.
 - Proxy Nginx preserva ACME e entrega Origin por HTTPS. Painel restrito por loopback e túnel SSH com Basic Auth.
 - Verificações HTTP, reprodução em Chrome, reinício, restauração isolada e rollback de proxy registrados no [manual de implantação](deployment-vps.md).
-- Confirmação visual do firewall no provedor e revogação administrativa do sudo temporário seguem pendentes.
+- O firewall no hPanel e o sudo temporário ficaram como pendências na entrega inicial.
 
 ## 2026-11-26 — Fase 01
 

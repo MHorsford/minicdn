@@ -90,8 +90,8 @@ O Origin monta o mesmo volume em leitura, sem pré-condição de saúde do Manag
 
 ~~~mermaid
 flowchart LR
-  A[Operador] -->|SSH 22, túnel HTTPS| S[sshd na VPS]
-  S -->|127.0.0.1:443| P[Nginx do Debian, TLS]
+  A[Operador] -->|HTTPS 443, Basic Auth| P[Nginx do Debian, TLS e limites do Admin]
+  A -. administração da VPS via SSH 22 .-> S[sshd na VPS]
   B[Player externo] -->|HTTPS 443, HLS| P
   P -->|127.0.0.1:8083| M[Media Manager em Docker]
   P -->|127.0.0.1:8080| O[Origin em Docker]
@@ -100,4 +100,4 @@ flowchart LR
   H -->|somente leitura| O
 ~~~
 
-O Admin só encaminha a partir do loopback da VPS. O Origin recebe requisições públicas sem cache de proxy. O Nginx do host mantém ACME em HTTP e redireciona as demais rotas para HTTPS. O catálogo e a área de trabalho permanecem fora da árvore servida. O acesso do player ao Origin atravessa dois nomes DNS, com CORS limitado ao hostname do Admin. [Manual de implantação](deployment-vps.md) · [Segurança](security.md)
+O Admin é acessível por HTTPS. O proxy do host aplica limites e encaminha pelo loopback ao Manager, que autentica o painel e as operações. O Origin recebe requisições públicas sem cache de proxy. O Nginx do host mantém ACME em HTTP e redireciona as demais rotas para HTTPS. O catálogo e a área de trabalho permanecem fora da árvore servida. O acesso do player ao Origin atravessa dois nomes DNS, com CORS limitado ao hostname do Admin. [Manual de implantação](deployment-vps.md) · [Segurança](security.md)
