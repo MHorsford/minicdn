@@ -1,0 +1,87 @@
+# Arquitetura da Fase 01
+
+## Componentes
+
+~~~mermaid
+flowchart LR
+    U["Navegador"] -->|"HTTP Basic + multipart / JSON"| M["FastAPI · Media Manager"]
+    M -->|"tarefas e estados"| D[("SQLite privado")]
+    M -->|"arquivo local"| F["ffprobe + FFmpeg"]
+    F -->|"grava HLS"| S[("staging privado")]
+    S -->|"rename atômico"| P[("public/videos")]
+    P -->|"somente leitura"| O["Nginx · Origin"]
+    U -->|"HTTP GET/HEAD · HLS"| O
+~~~
+
+## Implantação local
+
+~~~mermaid
+flowchart TB
+    B["Navegador Windows ou Debian"]
+    subgraph Host["Docker Desktop integrado ao Debian WSL2"]
+        L1["Loopback :8083"] --> M["Manager :8000 · UID 10001"]
+        L2["Loopback :8080"] --> O["Origin :80 · workers nginx"]
+        M ---|"RW"| V[("volume media")]
+        O ---|"RO"| V
+        M ---|"RW"| D[("volume catalog")]
+    end
+    B --> L1
+    B --> L2
+~~~
+
+Os dois serviços participam da bridge do projeto Compose. Os nomes `origin` e `media-manager` pertencem ao DNS dessa rede. `ORIGIN_URL` é a URL resolvível pelo navegador e usada no catálogo. Nos testes internos, `http://origin` verifica o mesmo servidor na porta interna. As portas publicadas são parametrizáveis e começam em loopback. Os volumes nomeados persistem além da vida dos contêineres.
+
+| Fronteira | Política |
+|---|---|
+| Navegador → Manager | HTTP local para Basic Auth, HTML/JS e API JSON. POST multipart e DELETE exigem credenciais e cabeçalho de ação. O Manager verifica a origem em requisições de navegador com cabeçalho `Origin`. |
+| Navegador → Origin | HTTP para GET e HEAD de HLS. Cabeçalho CORS somente para `MANAGER_URL`. A leitura de URLs HLS é pública para clientes capazes de alcançar o Origin. |
+| Manager → volumes | SQLite e upload bruto em `/state` exclusivo. Staging e publicação no volume `media`. Identificadores produzidos pelo servidor e FFmpeg com entrada local. |
+| Origin → volume | Montagem somente leitura. O HTTP corresponde exclusivamente aos nomes autorizados em `/media/public/videos`. |
+| Ambiente remoto futuro | HTTPS e proxy autenticado antes de expor o Manager. URLs públicas, CORS e verificação de TLS entram no planejamento da Fase 02. |
+
+## Upload, processamento e publicação
+
+~~~mermaid
+sequenceDiagram
+    participant A as Administrador
+    participant M as FastAPI
+    participant D as SQLite
+    participant F as FFmpeg e ffprobe
+    participant V as Volume media
+    A->>M: POST multipart autenticado
+    M->>D: reserva recebido
+    M->>M: grava streaming em volume privado
+    M->>D: atualiza aguardando
+    M-->>A: 202 com ID
+    D-->>M: trabalhador obtém tarefa e marca processando
+    M->>F: inspeciona e converte MP4
+    F->>V: grava HLS em staging
+    F-->>M: tempo de saída
+    M->>D: persiste metadados e intenção publicando
+    M->>V: valida e renomeia diretório inteiro
+    M->>D: marca publicado
+    A->>M: GET do catálogo
+    M-->>A: estado e URL HLS
+~~~
+
+## Requisição HTTP
+
+~~~mermaid
+sequenceDiagram
+    participant B as Player
+    participant N as Nginx Origin
+    participant V as Volume publicado
+    B->>N: GET /videos/id/versao/index.m3u8
+    N->>V: lê manifesto
+    N-->>B: 200 + MIME HLS + ETag + Cache-Control
+    B->>N: GET /videos/id/versao/segment00000.ts
+    N->>V: lê segmento
+    N-->>B: 200 + bytes MPEG-TS
+    Note over N: Log JSON por requisição de mídia
+~~~
+
+O player resolve os nomes relativos do manifesto contra a URL do próprio manifesto. O Nginx pode devolver 206 para um intervalo de bytes, 304 em uma revalidação e 404 para objeto ausente. O cache é responsabilidade dos clientes que respeitam `Cache-Control`. A distribuição mede objetos HTTP completos ou parciais conforme o método e o status.
+
+## Disponibilidade da entrega
+
+O Origin monta o mesmo volume em leitura, sem pré-condição de saúde do Manager no Compose. Em volume vazio, `/healthz` responde e objetos ainda ausentes retornam 404. Com mídia publicada, o Origin lê a versão mesmo com a API parada. O perfil de acesso HTTPS é preparado para validação na Fase 02. A [implementação de robustez](robustness-implementation.md) explica as fronteiras de escrita, leitura e restauração.

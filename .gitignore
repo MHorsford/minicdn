@@ -1,0 +1,34 @@
+.env
+.env.*
+!.env.example
+**/*:Zone.Identifier
+/references/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.sqlite*
+*.mp4
+*.ts
+*.tar.gz
+backups/
+
+# Mídia gerada e material privado de operação
+*.m3u8
+*.m4s
+*.pem
+*.key
+
+# Planejamento, referências de trabalho e resultados brutos locais
+/ACADEMIC.md
+/AGENTS.md
+/INICIAR_CODEX.md
+/LEIA_PRIMEIRO.md
+/PROJECT.md
+/PROJECT_STATE.md
+/ROADMAP.md
+/phases/
+/evidence/
+/docs/academic-notes.md
+/docs/improvement-backlog.md
+/docs/risk-register.md
+/docs/robustness-audit.md

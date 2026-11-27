@@ -1,0 +1,70 @@
+name: minicdn
+services:
+  media-manager:
+    build: ./media-manager
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+    init: true
+    stop_grace_period: 45s
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${MANAGER_PORT:-8083}:8000"
+    environment:
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ORIGIN_URL: ${ORIGIN_URL:-http://127.0.0.1:8080}
+      MANAGER_URL: ${MANAGER_URL:-http://127.0.0.1:8083}
+      MAX_UPLOAD_MIB: ${MAX_UPLOAD_MIB:-256}
+      MAX_DURATION_SECONDS: ${MAX_DURATION_SECONDS:-600}
+      MIN_FREE_MIB: ${MIN_FREE_MIB:-512}
+      FFMPEG_THREADS: ${FFMPEG_THREADS:-1}
+      PROCESS_TIMEOUT_SECONDS: ${PROCESS_TIMEOUT_SECONDS:-900}
+      UPLOAD_TIMEOUT_SECONDS: ${UPLOAD_TIMEOUT_SECONDS:-300}
+      MAX_PENDING_JOBS: ${MAX_PENDING_JOBS:-4}
+      JOB_CONCURRENCY: ${JOB_CONCURRENCY:-1}
+    volumes:
+      - media:/media
+      - catalog:/state
+    cpus: 1
+    mem_limit: 768m
+    pids_limit: 96
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  origin:
+    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${ORIGIN_PORT:-8080}:80"
+    environment:
+      PLAYER_ORIGIN: ${MANAGER_URL:-http://127.0.0.1:8083}
+      ORIGIN_MAX_AGE: ${ORIGIN_MAX_AGE:-3600}
+      NGINX_ENVSUBST_FILTER: '^(PLAYER_ORIGIN|ORIGIN_MAX_AGE)$'
+    volumes:
+      - ./origin/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - type: volume
+        source: media
+        target: /media
+        read_only: true
+        volume:
+          nocopy: true
+    cpus: 0.5
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  media:
+  catalog:

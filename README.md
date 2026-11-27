@@ -1,0 +1,65 @@
+# Mini-CDN experimental — Fase 01
+
+Ambiente local de vídeo sob demanda para Redes Multimídia (EN05228), FACOMP/UFPA. Um painel FastAPI recebe MP4, processa em fila e publica HLS VOD. O Nginx entrega o manifesto e os segmentos diretamente ao navegador. A validação da fase está em [docs/validation.md](docs/validation.md).
+
+## Instalação no Debian WSL2
+
+Para atualizar uma coleção existente, faça e confira um backup antes de recriar os serviços. [Operação e reversão](docs/operations.md#antes-de-atualizar-uma-coleção-existente)
+
+Abra o Debian e entre na raiz Linux deste projeto. Use o Docker Desktop com a integração WSL habilitada para Debian e o Docker Compose. O build baixa as imagens e as dependências. Python, FFmpeg e Nginx da aplicação executam nos contêineres.
+
+~~~bash
+cd ~/projects/minicdn
+docker version
+docker compose version
+docker info --format '{{.OSType}} {{.Architecture}}'
+test -f .env || (umask 077; cp .env.example .env)
+nano .env
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+~~~
+
+Em `.env`, preencha `ADMIN_PASSWORD` com uma senha ASCII exclusiva de pelo menos 16 caracteres. Para gerar uma senha aleatória no terminal local, use `openssl rand -hex 24` quando disponível. Mantenha `.env` com permissão `600` e fora do Git. `ADMIN_USER` é `admin` por padrão.
+
+| Serviço | URL local padrão |
+|---|---|
+| Painel e API | [http://127.0.0.1:8083](http://127.0.0.1:8083) |
+| Saúde do painel | [http://127.0.0.1:8083/healthz](http://127.0.0.1:8083/healthz) |
+| Saúde do Origin | [http://127.0.0.1:8080/healthz](http://127.0.0.1:8080/healthz) |
+
+## Primeiro upload no navegador
+
+1. Gere um MP4 sintético de oito segundos com `bash scripts/generate-demo.sh audio demo-com-audio.mp4`. Para selecionar um arquivo do Debian no Windows, abra `explorer.exe .` na raiz do projeto. A opção `silent` gera um vídeo sem áudio.
+2. Abra o painel, autentique-se com `ADMIN_USER` e `ADMIN_PASSWORD`, informe o título e selecione o MP4. Use **720p** e **2 segundos** para o primeiro teste.
+3. Clique em **Enviar e converter**. A barra de upload acompanha o envio. O cartão da biblioteca acompanha a fila e o tempo processado pelo FFmpeg.
+4. Quando aparecer **Publicado**, clique em **Copiar URL** ou **Abrir player**. Inicie a reprodução pelo controle do vídeo. A URL aponta para `/videos/<id>/<versão>/index.m3u8` na porta do Origin.
+5. Compare os acessos ao manifesto e aos segmentos no Origin com `docker compose logs -f origin`. Guarde o MP4 original com você. O Manager elimina a cópia de trabalho quando encerra a tarefa.
+
+## Operação diária
+
+~~~bash
+docker compose logs -f origin
+docker compose logs -f media-manager
+docker compose stop
+docker compose start
+docker compose restart
+docker compose down
+~~~
+
+`stop` pausa os serviços e `start` reaproveita os contêineres. `down` sem `-v` remove contêineres e rede e mantém os volumes nomeados. Para recriar depois de `down`, execute `docker compose up -d --build --wait`. Alterações em `.env` entram com `up`, pois `restart` reutiliza o ambiente existente.
+
+Se surgir `Cannot connect to the Docker daemon`, confira o Docker Desktop, a integração Debian e `docker version`. Se uma porta estiver ocupada, mude `*_PORT` e a respectiva `*_URL` em conjunto. Use a origem exata do painel ao abrir no navegador. Em caso de `401`, confira as credenciais e tente em uma janela privada. Para `413` ou `507`, confira os limites e o espaço. Em falha de conversão, leia a mensagem do cartão e envie novamente uma cópia válida do original. Se o vídeo não tocar, verifique `/healthz` do Origin, use a URL configurada do painel e consulte os logs.
+
+## Documentação técnica
+
+- [Arquitetura e fluxo HTTP](docs/architecture.md)
+- [Guia de estudo do código](docs/implementation.md)
+- [Operação e restauração](docs/operations.md)
+- [Decisões de arquitetura](docs/decisions.md)
+- [Matriz de validação e reprodução dos testes](docs/validation.md)
+- [Histórico de mudanças](docs/CHANGELOG.md)
+
+## Origin independente e Fase 01.1
+
+Com dados já publicados no volume do mesmo projeto, `docker compose up -d --wait origin` sobe apenas a entrega HLS. O Origin pode subir com volume vazio, situação em que sua saúde responde e os vídeos ainda não existem. A senha é validada pelo Manager quando ele inicia. Para restaurar ou recriar sobre dados existentes, confira os passos de [backup e operação](docs/operations.md). O [guia de robustez](docs/robustness-implementation.md) mostra como executar a regressão com dados sintéticos.

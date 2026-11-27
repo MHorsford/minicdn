@@ -1,0 +1,76 @@
+# Guia de estudo da implementação
+
+## Configuração e entrada da aplicação
+
+| Arquivo e símbolo | Responsabilidade |
+|---|---|
+| `compose.yml` | Conecta portas, processos, rede e volumes. O Origin pode iniciar antes do Manager. Sua montagem de mídia tem `nocopy` e é somente leitura. O Manager tem um vCPU, 768 MiB, limite de 96 processos e usuário 10001. |
+| `media-manager/Dockerfile` | Copia o FFmpeg e o ffprobe estáticos para a imagem Python e prepara diretórios com as permissões esperadas pelo Docker e instala dependências fixadas. HLS.js é baixado no build com versão fixa, verificado por SHA-512 e servido localmente com a licença. O build de FFmpeg é referenciado por versão e digest e inclui seu inventário de bibliotecas em `/opt/ffmpeg/versions.json`. [Projeto static-ffmpeg](https://github.com/wader/static-ffmpeg) |
+| `app/config.py` · `Settings` | Valida variáveis na inicialização, incluindo URLs públicas, limites numéricos e a restrição de um trabalhador. `PROFILES` define resolução máxima e bitrate alvo por opção. |
+| `app/main.py` · `lifespan` | Confere que as duas áreas de mídia compartilham o filesystem, abre o catálogo, reconcilia tarefas e inicia a thread. `health` faz uma consulta SQL curta. |
+| `app/security.py` · `require_admin`, `require_mutation` | HTTP Basic compara usuário e senha em tempo constante. POST e DELETE exigem `X-MiniCDN-Action: 1`. Um `Origin` presente deve coincidir exatamente com `MANAGER_URL`. O Manager não oferece CORS administrativo. |
+| `app/uploads.py` · `receive_upload`, `UploadParts` | Cada bloco ASGI alimenta o parser multipart. Conta bytes totais e do arquivo separadamente, aplica tempo limite e consulta espaço antes de gravar. Ignora o nome original ao determinar o caminho. |
+
+O título tem até 120 caracteres visíveis. A API aceita um arquivo MP4 com vídeo subsequente validado pelo `ffprobe`. O espaço bruto é reservado antes de cada escrita. O tamanho do multipart tem margem de 64 KiB sobre o limite do arquivo. Até quatro tarefas recebem espaço na fila pelo padrão. A senha fica no ambiente do contêiner, acessível a quem administra o Docker. Os estáticos podem ser lidos sem login e carregam apenas a lógica do painel.
+
+## Contrato HTTP
+
+| Método e caminho | Resultado |
+|---|---|
+| `GET /healthz` | 200 e estado do catálogo. |
+| `GET /` | HTML após o desafio Basic Auth. |
+| `POST /api/media` | Multipart com `title`, `file` e, opcionalmente, `profile` e `segment_seconds`. 202 com `id`, `status` e `status_url`. |
+| `GET /api/media` | Lista administrativa, mais recente primeiro. |
+| `GET /api/media/{id}` | Estado e metadados. `hls_url` tem valor em `publicado`. |
+| `DELETE /api/media/{id}` | 204 após a retirada de um item publicado ou falho. 409 durante upload, espera ou conversão. |
+
+As mutações retornam erros em `detail`. O desfecho da inspeção assíncrona aparece em `error` na tarefa. `400` cobre vazio ou formulário inválido, `401/403` cobre credenciais e origem, `408` cobre timeout de upload, `413` o tamanho, `422` os valores de perfil ou identificador, `429` a fila e `507` espaço ou falha de escrita.
+
+## Estado, conversão e publicação
+
+1. `Catalog.reserve` usa `BEGIN IMMEDIATE` para contar e reservar espaço na fila atomicamente. `Catalog.claim` seleciona a tarefa mais antiga em `aguardando` e muda para `processando` sob a mesma transação. Cada operação abre sua conexão SQLite. Um lock do processo serializa as operações curtas da API e do trabalhador, incluindo o fechamento da conexão. O catálogo usa rollback journal e parâmetros SQL para valores. O lock de volume em `storage.py` limita a um Manager ou backup por vez.
+2. `probe` força o demuxer MOV/MP4 com entrada local, desativa referências externas do contêiner, exige uma faixa de vídeo usável e valida duração e dimensões. A conversão seleciona o primeiro vídeo que não é capa e o primeiro áudio, quando presente.
+3. `ffmpeg_command` produz H.264/yuv420p e AAC opcional. Mantém proporção com dimensões pares, não amplia o quadro de entrada e ajusta para 30 fps. Os perfis têm tetos 640×360, 854×480 e 1280×720 e alvos 0,8, 1,4 e 2,5 Mb/s. O AAC tem alvo de 128 kb/s. Controle VBV usa `maxrate` e buffer de dois segundos no bitrate alvo. O GOP usa 30 × duração alvo, com keyframes forçados e troca de cena desativada. O FFmpeg pode duplicar ou descartar quadros ao mudar o FPS. O último segmento pode ser mais curto.
+4. `transcode` monitora os segundos reais em `out_time_us`, prazo, parada e espaço. Os valores vêm de pipes separados. O código guarda no máximo os primeiros 4 KiB de stderr para identificar categorias conhecidas. O catálogo e a emissão de logs recebem apenas rótulos reconhecidos e o código de saída. `inspect_hls` exige VOD fechado, entradas relativas de nome permitido, duração positiva e segmentos existentes e não vazios.
+5. `Jobs.process` persiste os metadados, grava `publicando` com os metadados, move o diretório inteiro com `rename` e marca `publicado`. `Jobs.recover` compara o catálogo e o disco após reinício. Uma versão completa que já passou pelo rename pode ser preservada caso falte apenas a atualização SQL. Staging de conversão interrompida continua sendo limpo e a tarefa pede reenvio do original. Após validar o catálogo, `Jobs.quarantine_orphans` compara os IDs e versões publicados com a árvore do Origin. Itens sem correspondência e resíduos `deleted-<id>` sem exclusão pendente são movidos atomicamente para `/media/staging/quarantine`, com identificação da origem e sufixo único. Uma publicação rejeitada na reconciliação fica preservada fora do Origin. Falhas transitórias de E/S são propagadas, evitando interpretar uma leitura indisponível como conteúdo inválido. A cópia bruta dura apenas até o término da tarefa.
+6. `Jobs.finish_delete` retira o diretório público inteiro para staging e limpa arquivos e a linha. `removendo` é o estado interno que permite concluir a operação após interrupção. A URL inclui dois UUIDs hexadecimais e publicações posteriores recebem caminhos novos.
+
+O catálogo calcula `bitrate` como oito vezes a soma dos bytes dos segmentos dividida pela soma das durações `EXTINF`. Isso inclui o empacotamento MPEG-TS. `bytes` soma também o manifesto. `width` e `height` vêm do primeiro segmento publicado.
+
+## Nginx e navegador
+
+`origin/nginx.conf` é um template resolvido pelo entrypoint oficial. O Nginx preserva as próprias variáveis ao substituir apenas `PLAYER_ORIGIN` e `ORIGIN_MAX_AGE`. O caminho público exige dois UUIDs e um dos nomes HLS permitidos. `disable_symlinks` impede que a requisição siga links dentro da árvore publicada. Objetos estão em `/media/public/videos`. O módulo estático fornece comprimento, ETag e Range. A configuração aplica `public, max-age=3600` em 200/206/304 e `no-store` em erros. O Origin registra JSON somente na localização HLS.
+
+`static/panel.js` usa `XMLHttpRequest` para medir upload e consulta o catálogo com `fetch`. A rotina `play` escolhe HLS nativo quando disponível e HLS.js com Media Source Extensions nos demais casos compatíveis. O navegador busca os segmentos no Origin. Títulos e erros são inseridos como texto, e a remoção exige confirmação.
+
+## Arquivos do repositório
+
+~~~text
+minicdn/
+├── README.md
+├── compose.yml, .env.example, .gitignore
+├── origin/
+│   └── nginx.conf, https-proxy.conf.example
+├── media-manager/
+│   ├── Dockerfile, requirements.txt, .dockerignore
+│   ├── app/
+│   │   ├── main.py, config.py, security.py, uploads.py
+│   │   └── catalog.py, jobs.py, transcoder.py, storage.py, backup.py
+│   ├── templates/index.html
+│   └── static/panel.css, static/panel.js
+├── scripts/
+│   ├── generate-demo.sh
+│   └── backup.sh
+├── tests/
+│   ├── smoke.py
+│   ├── browser.cjs
+│   ├── restore.py
+│   ├── test_recovery.py, robustness.py
+│   └── run_robustness.sh, disk_pressure.py
+└── docs/
+    ├── architecture.md, implementation.md, operations.md
+    ├── decisions.md, validation.md, robustness-implementation.md
+    └── CHANGELOG.md
+~~~
+
+A recuperação ampliada, as transições, o protocolo de restauração e os ensaios estão em [Implementação da Fase 01.1](robustness-implementation.md).

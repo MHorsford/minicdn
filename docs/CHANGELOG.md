@@ -1,0 +1,26 @@
+# Histórico de mudanças
+
+## 2026-11-26 — Fase 01
+
+- Inspeção do diretório novo, do WSL2 e da integração Docker Desktop. Foi iniciado um repositório local para manter continuidade.
+- Infraestrutura Compose com dois serviços, imagens com versão e digest, parâmetros de loopback e volumes nomeados.
+- API e painel em português com autenticação, upload multipart limitado, catálogo SQLite, fila, conversão assíncrona, player e exclusão confirmada.
+- HLS VOD versionado com publicação atômica, Origin estático, MIME/CORS/cache explícitos e logs JSON.
+- Mídia sintética, testes funcionais, backup/restauração e guias de arquitetura, estudo, operação e defesa.
+- Regressão com volumes independentes após um 503 transitório. Acesso ao SQLite serializado e nome do erro SQLite registrado sem conteúdo da consulta.
+- Validação de reprodução em Chrome e verificação de backup, checksum, restauração, catálogo e configuração de portas.
+- Diagnóstico do FFmpeg limitado a 4 KiB na conversão e registrado por categorias com rótulos sanitizados.
+
+## 2026-11-26 — Correções pontuais após a auditoria da Fase 01
+
+- Retira do Origin pastas e versões sem correspondência no catálogo. Preserva arquivos em quarentena privada.
+- Recolhe resíduos legados de retirada durante a recuperação, sem limpeza recursiva no fluxo de quarentena.
+- Acrescenta testes de reconciliação e amplia o smoke test para confirmar o efeito no Origin.
+
+## 2026-11-26 — Fase 01.1
+
+- Origin independente do Manager no Compose e rotação de logs.
+- Intenção de publicação durável, retomada de transições, quarentena de temporários recuperáveis e exclusão retomável.
+- Lock de estado, SQLite em rollback journal, backup com publicação sem sobrescrita e restauração com área privada e marcador.
+- Laboratório de regressão para interrupções, concorrência, pressão de disco, isolamento, persistência e restauração.
+- Modelo de proxy privado para validação HTTPS na Fase 02.

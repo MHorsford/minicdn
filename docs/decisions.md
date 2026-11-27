@@ -1,0 +1,51 @@
+# Decisões de arquitetura — Fase 01
+
+## ADR 01 — Aplicação e entrega em dois serviços
+
+**Contexto.** A equipe precisa publicar por navegador e medir acessos a arquivos HLS do Origin.
+
+**Alternativas.** Servir arquivos pelo FastAPI ou manter uma origem estática separada.
+
+**Decisão.** Usar FastAPI para escrita e catálogo e Nginx para a entrega estática, com volume compartilhado somente para leitura no Origin.
+
+**Consequências.** A entrega e os logs de mídia são independentes da API. Um volume comum aproxima os serviços na implantação desta fase.
+
+## ADR 02 — SQLite e trabalhador único
+
+**Contexto.** A primeira versão tem um painel administrativo e uma VPS planejada de 1 vCPU.
+
+**Alternativas.** Banco e fila externos, ou SQLite e uma thread de despacho.
+
+**Decisão.** Uma instância Uvicorn, SQLite WAL e uma conversão por vez. A fila faz reserva transacional. A Fase 01.1 preservou o escritor único e substituiu WAL por rollback journal com lock no volume. [Decisões e ensaios da Fase 01.1](robustness-implementation.md)
+
+**Consequências.** A operação é pequena e reproduzível. Escalonar para mais instâncias do Manager exigiria um protocolo de posse e recuperação diferente.
+
+## ADR 03 — Uma rendição por mídia em HLS VOD
+
+**Contexto.** O experimento futuro precisa de objetos estáveis e conteúdo comparável.
+
+**Alternativas.** Multirrepresentação adaptativa, MP4 progressivo ou HLS VOD com uma qualidade.
+
+**Decisão.** Codificar MP4 para H.264 e AAC opcional, segmentar MPEG-TS e usar um manifesto VOD versionado. Publicar o diretório por rename após validação.
+
+**Consequências.** IDs estáveis permitem validar bytes e cache HTTP. O player recebe uma única qualidade. O tamanho dos segmentos depende do conteúdo, do controle de taxa e da duração real.
+
+## ADR 04 — Autenticação Basic e player com acesso direto
+
+**Contexto.** O painel administra uploads e o player deve revelar o tráfego real do Origin.
+
+**Alternativas.** Sessão por cookie, autenticação Basic ou proxy de mídia no painel.
+
+**Decisão.** Usar Basic Auth no Manager em loopback, validar escritas com cabeçalho próprio e origin do navegador, e permitir CORS do Origin para o endereço configurado do painel. Usar HLS nativo ou HLS.js local.
+
+**Consequências.** O navegador envia credenciais no acesso ao painel. Para uso remoto serão necessários TLS, autorização explícita e controles operacionais de exposição. O Origin entrega leitura a clientes que chegam à porta e possuem a URL.
+
+## ADR 05 — Backup com parada coordenada
+
+**Contexto.** O catálogo SQLite e a mídia ocupam volumes diferentes.
+
+**Alternativas.** Snapshot com os serviços ativos e coordenação de publicação, ou parada breve.
+
+**Decisão.** Parar ambos os serviços, copiar o SQLite pela API de backup e empacotar as árvores. Validar SHA-256 e restaurar em volumes vazios.
+
+**Consequências.** A cópia mantém coerência entre referências e objetos. O Origin tem uma janela de indisponibilidade durante o backup.

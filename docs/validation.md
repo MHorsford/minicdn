@@ -1,0 +1,95 @@
+# Validação — Fase 01
+
+**Data local:** 26/11/2026 (America/Sao_Paulo). **Ambiente:** Debian 12.9 x86_64 em WSL2, Docker Desktop 4.100.1, Engine/CLI 29.9.3 e Compose v5.7.1. O Engine informou 4 CPUs e cerca de 4,8 GiB de RAM disponíveis. Os casos usam somente mídia sintética. A equipe arquiva as saídas brutas localmente por identificador de execução. Os procedimentos abaixo permitem repetir os ensaios.
+
+## Critérios de aceitação
+
+| ID | Procedimento | Resultado observado |
+|---|---|---|
+| O01 | Validar Compose, testar configuração Nginx e inspecionar saúde dos dois serviços. | PASSOU · Compose v5.7.1, dois serviços saudáveis e validação de configuração Nginx. Montagem de mídia só leitura confirmada no Origin. |
+| O02 | Enviar MP4 sintético com áudio e MP4 sem áudio por multipart, obter ID e acompanhar o catálogo. | PASSOU · os dois POST retornaram 202 e chegaram a publicado, com H.264/AAC e com H.264 sem áudio. |
+| O03 | Confrontar manifesto VOD e segmentos e decodificar por HTTP. | PASSOU · manifesto fechado, todos os segmentos obtidos e decodificação FFmpeg via HTTP com saída 0 nas duas mídias. |
+| O04 | Verificar GET, HEAD, MIME, Cache-Control, ETag/304, Range e 404. | PASSOU · GET/HEAD 200, MIME, Cache-Control, ETag/304, Range 206, CORS restrito e 404 com no-store. |
+| O05 | Calcular SHA-256 dos bytes via GET e no volume. | PASSOU · SHA-256 do primeiro segmento baixado igual à cópia do volume em cada vídeo. |
+| O06 | Usar o player no navegador e verificar quadros e relógio de reprodução. | PASSOU · Chrome 158.0.8127.37 selecionou um MP4 no formulário, obteve manifesto e segmentos, chegou a 2,023 s de reprodução e registrou 66 quadros no caminho nativo. Em uma segunda execução, HLS.js/MSE atingiu 2,021 s e 64 quadros. |
+| O07 | Reiniciar e recriar os serviços, mantendo volumes. | PASSOU · restart do Manager e recriação dos dois contêineres preservaram IDs, catálogo, URL e disponibilidade do manifesto. |
+| O08 | Exercitar autorização, vazio, arquivo inválido, limite em upload chunked e rotas privadas. | PASSOU · 401 sem credencial, 403 sem cabeçalho de ação ou a partir de outra origem, 422 para ID inválido, 404 para staging e SQLite, arquivo vazio e MP4 inválido recusados e 413 em upload chunked. |
+| O09 | Observar recusa de MP4 corrompido, ausência de mídia parcial e recuperação após restart. | PASSOU · MP4 corrompido falhou no FFmpeg sem publicação parcial. Após reinício, staging e original interrompidos foram removidos e a versão completa foi recuperada. |
+| O10 | Exportar logs reais do Origin, diferenciando HEAD e GET parcial. | PASSOU · exportação JSON incluiu HEAD sem corpo e GET parcial com 206 e 188 bytes. Endereço remoto redigido na evidência. |
+| O11 | Fazer upload e copiar URL, confirmar remoção, gerar backup e recriar catálogo e mídia. | PASSOU · formulário, URL copiada e exclusão confirmada no navegador. Backup com os serviços ativos recusado. Restauração recuperou SQLite e os cinco segmentos com os mesmos hashes. |
+| O12 | Usar dois projetos locais, trocar portas e URLs, verificar binds de loopback e CORS. | PASSOU · duas instâncias simultâneas em loopback com portas 18080/18083 e 28080/28083. URLs e CORS seguiram a configuração, sem alteração dos objetos HLS. |
+
+Para a Fase 01, tarefas interrompidas antes do rename são marcadas falhas. O cenário de teste injeta estados e arquivos sintéticos que representam interrupção durante staging e após rename, e reinicia efetivamente o Manager. Essa simulação determinística cobre a reconciliação.
+
+## Execuções e versões efetivas
+
+- `20261126-local-01` registrou o ambiente e a tentativa que recebeu HTTP 503 durante consulta concorrente ao catálogo. A mídia chegou a `publicado` e o `integrity_check` retornou `ok` posteriormente. A causa interna específica do 503 não foi capturada. O catálogo passou a serializar as operações curtas com o trabalhador.
+- `20261126-local-02` executou o smoke test, o navegador e a restauração em volumes isolados. O 503 não voltou a ocorrer no teste.
+- `20261126-local-03` repetiu a publicação, as falhas, a persistência e os logs após ajustar o diagnóstico sanitizado do FFmpeg. O vídeo corrompido saiu com código 183 e gerou a categoria «unidade de vídeo inválida».
+
+Contêineres e navegador usados: Nginx 1.30.8, Python 3.13.11, SQLite 3.46.1, FastAPI 0.135.1, Starlette 0.52.1, Uvicorn 0.41.0, python-multipart 0.0.26, FFmpeg e ffprobe 8.0.1, HLS.js 1.7.4 e Chrome 158.0.8127.37. O Docker confirmou 1 vCPU e 768 MiB de RAM para o Manager.
+
+## Reproduzir o teste HTTP
+
+Use um projeto Compose exclusivo com catálogo vazio. O teste recria os dois contêineres, testa remoção de mídia sintética e injeta estados no SQLite. Escolha outras portas se 18080 e 18083 estiverem ocupadas e ajuste as URLs.
+
+~~~bash
+umask 077
+test -f .env.phase01-test || (set -o noclobber; cp .env.example .env.phase01-test)
+nano .env.phase01-test
+# Preencha ADMIN_PASSWORD e configure MAX_UPLOAD_MIB=2.
+# Configure ORIGIN_PORT=18080 e ORIGIN_URL=http://127.0.0.1:18080.
+# Configure MANAGER_PORT=18083 e MANAGER_URL=http://127.0.0.1:18083.
+export COMPOSE_ENV_FILES=.env.phase01-test COMPOSE_PROJECT_NAME=minicdn-phase01-check
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose exec -T origin nginx -t
+docker compose ps
+MINICDN_TEST_EXCLUSIVE=1 python3 tests/smoke.py
+~~~
+
+O teste HTTP constata existência e integridade, estrutura do manifesto, codecs e decodificação com saída zero. O roteiro do [primeiro upload](../README.md#primeiro-upload-no-navegador) permite validação manual do player. Quando houver Playwright disponível, `tests/browser.cjs` recebe o caminho do MP4 sintético e usa variáveis `MINICDN_BROWSER_URL`, `MINICDN_BROWSER_USER`, `MINICDN_BROWSER_PASSWORD` e `MINICDN_BROWSER_PROGRAM`. O script usa Chrome em modo headless e detecta avanço do tempo, quadros, resolução e requisições para o Origin. Execute `node tests/browser.cjs caminho/do/video-sintetico.mp4` com Playwright instalado ou já disponível no ambiente. No Windows, execute a partir de uma pasta local quando o Node não puder resolver módulos no caminho UNC do WSL. `MINICDN_BROWSER_FORCE_MSE=1` exercita o caminho de HLS.js ao ocultar do script a indicação de suporte HLS nativo do elemento de vídeo.
+
+## Reproduzir a restauração em portas alternativas
+
+Crie `.env.phase01-restore` a partir do ambiente de teste, preserve credenciais em arquivo local e ajuste para `ORIGIN_PORT=28080`, `MANAGER_PORT=28083` e URLs correspondentes. Use volumes novos no projeto de restauração.
+
+~~~bash
+install -d -m 700 backups
+docker compose stop
+bash scripts/backup.sh backup backups/validacao-phase01.tar.gz
+docker compose up -d --wait
+
+COMPOSE_ENV_FILES=.env.phase01-restore COMPOSE_PROJECT_NAME=minicdn-phase01-restore \
+  docker compose build media-manager
+COMPOSE_ENV_FILES=.env.phase01-restore COMPOSE_PROJECT_NAME=minicdn-phase01-restore \
+  bash scripts/backup.sh restore backups/validacao-phase01.tar.gz
+COMPOSE_ENV_FILES=.env.phase01-restore COMPOSE_PROJECT_NAME=minicdn-phase01-restore \
+  docker compose up -d --wait
+python3 tests/restore.py
+~~~
+
+## Limites da validação
+
+Os cenários locais validam o fluxo de origem. Avaliação de cache Edge, desempenho comparativo, QoE sob carga e condições da VPS dependem das próximas fases. Métricas de reprodução do teste são confirmações funcionais.
+
+## Regressão da quarentena
+
+Execução `20261126-recovery-01` em Debian WSL2, com credenciais e dois volumes de teste novos, binds loopback nas portas 48080 e 48083 e somente mídia sintética. Para repetir os testes do módulo a partir da raiz:
+
+~~~bash
+docker build -t minicdn-recovery-test:local media-manager
+docker run --rm --network none -e PYTHONPATH=/opt/minicdn \
+  --mount "type=bind,src=$PWD/tests/test_recovery.py,dst=/tmp/test_recovery.py,readonly" \
+  minicdn-recovery-test:local python /tmp/test_recovery.py -v
+~~~
+
+O teste de integração usa o procedimento HTTP desta página com nome de projeto exclusivo. `exercise_recovery` faz uma cópia sintética sem linha no catálogo, cria um resíduo legado e reinicia somente o Manager para acionar a reconciliação. O segmento órfão retornou HTTP 200 antes e 404 depois. O SHA-256 na quarentena coincidiu com o original. O conteúdo do resíduo legado foi preservado, e a versão registrada continuou acessível com o mesmo hash. Os cinco testes de módulo do código final passaram no SQLite temporário do host.
+
+A regressão HTTP também passou por publicação, leitura, recriação, logs e exclusão via API. A imagem do smoke foi construída antes da extensão que trata um diretório no lugar do manifesto. A imagem final teve o SHA-256 de `jobs.py` equivalente ao do checkout e passou os cinco testes do módulo em contêiner isolado.
+
+O ambiente de uso normal não foi recriado. O navegador e a restauração de backup continuam com a evidência histórica da Fase 01.
+
+## Fase 01.1
+
+R01.1–R10.1 passaram no recorte registrado no [relatório de implementação](robustness-implementation.md#matriz-observada). A execução final conferiu 15 testes de módulo, nove hashes de objetos no restart/rebuild/restore e interrupção real do FFmpeg. O limite de um núcleo valeu para os serviços do laboratório e o teste de disco usou somente tmpfs descartável.

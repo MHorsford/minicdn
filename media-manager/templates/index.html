@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini-CDN | Biblioteca de vídeo</title>
+  <link rel="stylesheet" href="/static/panel.css">
+  <script defer src="/static/hls.min.js"></script>
+  <script defer src="/static/panel.js"></script>
+</head>
+<body>
+  <header><div class="wrap"><h1>Mini-CDN</h1><span>Painel de vídeo</span></div></header>
+  <main class="wrap">
+    <section class="panel">
+      <h2>Publicar vídeo</h2>
+      <form id="upload" method="post" enctype="multipart/form-data">
+        <label>Título <input name="title" required maxlength="120"></label>
+        <label>Arquivo MP4 <input name="file" type="file" accept="video/mp4,.mp4" required></label>
+        <div class="profiles">
+          <label>Resolução máxima
+            <select name="profile">
+              <option value="720p">720p · 2,5 Mb/s</option>
+              <option value="480p">480p · 1,4 Mb/s</option>
+              <option value="360p">360p · 0,8 Mb/s</option>
+            </select>
+          </label>
+          <label>Duração alvo do segmento
+            <select name="segment_seconds">
+              <option value="2">2 segundos</option><option value="4">4 segundos</option>
+              <option value="6">6 segundos</option><option value="10">10 segundos</option>
+            </select>
+          </label>
+        </div>
+        <button type="submit">Enviar e converter</button>
+      </form>
+      <progress id="upload-progress" max="1" hidden aria-label="Progresso do upload"></progress>
+      <p id="upload-status" role="status"></p>
+    </section>
+    <section class="panel" id="player-section" hidden>
+      <h2 id="player-title">Player</h2>
+      <video id="player" controls playsinline preload="metadata"></video>
+      <p id="player-status" role="status"></p>
+    </section>
+    <section class="panel">
+      <h2>Biblioteca</h2>
+      <p id="library-status" role="status"></p>
+      <div id="library"></div>
+    </section>
+  </main>
+</body>
+</html>
