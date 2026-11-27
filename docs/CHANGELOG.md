@@ -1,5 +1,10 @@
 # Histórico de mudanças
 
+## 2026-11-27 — Configuração compartilhada dos Edges
+
+- Versiona o `.env.edges` revisado e alinha o exemplo ao Origin HTTPS da VPS.
+- Mantém o `.env` administrativo e a configuração individual `.env.edges.local` ignorados. Os manuais documentam o uso de Origins alternativos.
+
 ## 2026-11-27 — Fase 03
 
 - Dois Edges Nginx locais em Compose separado, com volumes independentes e modo sem cache.

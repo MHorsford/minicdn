@@ -114,4 +114,4 @@ Confirme o login em uma janela privada do navegador para evitar credenciais Basi
 
 ## Operação dos Edges
 
-Use o Compose separado e um arquivo de ambiente próprio. Ajuste a origem autorizada do player e selecione o upstream antes de iniciar. Use a fixture local para falhas, expiração, invalidação e concorrência. Confirme `X-Edge-ID` e `X-Cache-Status` em cada modo. Para expulsar objetos antigos de um nó, use a limpeza confirmada daquele cache. [Comandos](edges.md)
+Use `compose.edges.yml` com o `.env.edges` compartilhado para consultar a VPS. Para ajustes individuais, inclua `.env.edges.local` como segundo arquivo de ambiente. Coloque nele apenas os parâmetros a substituir, como `EDGE_UPSTREAM` ou `EDGE_PLAYER_ORIGIN`. O `.env` do Media Manager continua privado. Use a fixture local para falhas, expiração, invalidação e concorrência. Confirme `X-Edge-ID` e `X-Cache-Status` em cada modo. Para expulsar objetos antigos de um nó, use a limpeza confirmada daquele cache. [Comandos](edges.md)

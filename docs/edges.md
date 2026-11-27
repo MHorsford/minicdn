@@ -2,11 +2,9 @@
 
 ## Subir os dois Edges no Debian WSL2
 
-O Compose dos Edges tem projeto, rede e dois volumes próprios. O Compose de publicação continua separado. Copie o exemplo e indique o Origin HTTPS autorizado e a origem web exata do player. A URL do upstream consiste em esquema, hostname e porta opcional. Use HTTP somente em uma rede local controlada.
+O Compose dos Edges tem projeto, rede e dois volumes próprios. O checkout inclui o `.env.edges`, com parâmetros de cache e o endereço público do Origin HTTPS da VPS. O `.env.edges.example` serve para recompor essa configuração. Use o `.env` principal apenas para o Origin e o Media Manager e mantenha nele as credenciais administrativas.
 
 ~~~bash
-cp -n .env.edges.example .env.edges
-nano .env.edges
 docker compose --env-file .env.edges -f compose.edges.yml config --quiet
 docker compose --env-file .env.edges -f compose.edges.yml up -d --wait
 curl -fsS http://127.0.0.1:8081/healthz
@@ -17,6 +15,34 @@ docker compose --env-file .env.edges -f compose.edges.yml logs -f edge1 edge2
 Repita um GET do mesmo manifesto ou segmento, sem cabeçalhos condicionais, via `127.0.0.1:8081`. Preserve o caminho `/videos/ID/VERSAO/index.m3u8` da mídia. Teste o mesmo caminho em 8082. Manifestos VOD usam nomes relativos de segmentos, então o player continua encaminhando objetos ao mesmo Edge. O cache do manifesto é independente do cache de cada segmento.
 
 `EDGE_CACHE_MODE=disabled` deixa o proxy ativo e desliga o cache. `EDGE_CACHE_LOCK=off` expõe preenchimentos concorrentes em laboratório. `EDGE_CACHE_STALE=resilient` permite usar uma entrada expirada em falhas selecionadas. O padrão `strict` prioriza a validade. Aplique mudanças com `up -d --wait`. Use `stop` para parar mantendo volumes. Os limites são 0,5 CPU, 128 MiB e 32 PIDs por Edge. Os containers locais compartilham o mesmo host e a mesma rede física.
+
+## Usar outro Origin
+
+Crie `.env.edges.local` com o parâmetro que deseja substituir. A URL de upstream consiste em esquema, hostname e porta opcional, com HTTPS para Origins remotos. O segundo arquivo passado com `--env-file` tem precedência. Use `EDGE_PLAYER_ORIGIN` nesse mesmo arquivo se o player estiver em outra origem web.
+
+~~~dotenv
+EDGE_UPSTREAM=https://origin-alternativo.example.invalid
+~~~
+
+~~~bash
+docker compose --env-file .env.edges --env-file .env.edges.local -f compose.edges.yml up -d --wait
+~~~
+
+Para usar o Origin local do `compose.yml`, defina `EDGE_UPSTREAM=http://origin` em `.env.edges.local`. Com o Origin local já em execução, salve a configuração de rede abaixo em `~/minicdn-edges.local.yml`. O nome `minicdn_default` corresponde ao projeto Compose padrão do Origin.
+
+~~~yaml
+networks:
+  default:
+    external: true
+    name: minicdn_default
+~~~
+
+~~~bash
+docker compose --env-file .env.edges --env-file .env.edges.local \
+  -f compose.edges.yml -f ~/minicdn-edges.local.yml up -d --wait
+~~~
+
+O Docker resolve `origin` na rede compartilhada. `EDGE_PLAYER_ORIGIN` continua definindo CORS, e o endereço do Origin continua fazendo parte da chave de cache.
 
 ## Aquecer e limpar um cache
 

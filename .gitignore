@@ -1,7 +1,9 @@
 .env
 .env.*
-!.env.example
-!.env.edges.example
+# Exemplos do projeto e configuração compartilhada dos Edges.
+!/.env.example
+!/.env.edges.example
+!/.env.edges
 **/*:Zone.Identifier
 /references/
 __pycache__/

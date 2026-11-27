@@ -57,7 +57,13 @@ Para a topologia HTTPS, as variáveis de produção, a recuperação e o acesso 
 
 ## Edges locais
 
-Dois Edges Nginx independentes podem distribuir a mídia de um Origin autorizado. Defina o upstream em `.env.edges`, a partir de `.env.edges.example`, e use `docker compose --env-file .env.edges -f compose.edges.yml up -d --wait`. As portas padrão em loopback são 8081 e 8082. [Manual dos Edges](docs/edges.md)
+O `.env.edges` vem no checkout e aponta para o Origin HTTPS da VPS. Inicie os Edges em loopback nas portas 8081 e 8082.
+
+~~~bash
+docker compose --env-file .env.edges -f compose.edges.yml up -d --wait
+~~~
+
+Use um `.env.edges.local` ignorado pelo Git para substituir o upstream ou a origem web do player na sua máquina. [Manual dos Edges](docs/edges.md)
 
 ## Documentação técnica
 
