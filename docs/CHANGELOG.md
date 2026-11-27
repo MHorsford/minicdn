@@ -1,5 +1,12 @@
 # Histórico de mudanças
 
+## 2026-11-27 — Implantação da Fase 02
+
+- Revisão `dfca774` implantada em Compose na VPS com volumes persistentes e portas de loopback.
+- Proxy Nginx preserva ACME e entrega Origin por HTTPS. Painel restrito por loopback e túnel SSH com Basic Auth.
+- Verificações HTTP, reprodução em Chrome, reinício, restauração isolada e rollback de proxy registrados no [manual de implantação](deployment-vps.md).
+- Confirmação visual do firewall no provedor e revogação administrativa do sudo temporário seguem pendentes.
+
 ## 2026-11-26 — Fase 01
 
 - Inspeção do diretório novo, do WSL2 e da integração Docker Desktop. Foi iniciado um repositório local para manter continuidade.

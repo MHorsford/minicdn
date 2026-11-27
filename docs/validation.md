@@ -93,3 +93,17 @@ O ambiente de uso normal não foi recriado. O navegador e a restauração de bac
 ## Fase 01.1
 
 R01.1–R10.1 passaram no recorte registrado no [relatório de implementação](robustness-implementation.md#matriz-observada). A execução final conferiu 15 testes de módulo, nove hashes de objetos no restart/rebuild/restore e interrupção real do FFmpeg. O limite de um núcleo valeu para os serviços do laboratório e o teste de disco usou somente tmpfs descartável.
+
+## Fase 02 — execução de 27/11/2026
+
+| Gate | Resultado observado |
+|---|---|
+| V01 | PASSOU. Inventário SSH e baseline Git conferidos. Franquia e prazo são dados históricos do painel. Custos, excedentes e vigência atual continuam pendentes de confirmação. |
+| V02 | NÃO EXECUTADO integralmente. SSH com fingerprint validado, Docker e serviços saudáveis, bind em 127.0.0.1 e portas 8080, 8083 e 5355 inacessíveis do WSL. O vínculo visual do firewall do provedor e a recuperação pelo console do provedor seguem pendentes. |
+| V03 | PASSOU. DNS A esperado, TLS 1.2 e 1.3 com certificado verificado, SNI desconhecido rejeitado, 301 nos dois nomes em HTTP, webroot ACME preservado, Admin público 403, túnel sem credenciais 401, mutação indevida 403 e CORS restrito. Renovação simulada relatada pelo operador. |
+| V04 | PASSOU. Upload sintético, manifesto e cinco segmentos por HTTPS, hashes iguais aos do volume, Range 206, FFmpeg decodificou e Chrome reproduziu com HLS.js/MSE por cerca de 2,016 s com 64 quadros em 640×360. Exclusão do teste de navegador confirmada. |
+| V05 | PASSOU. Restart preservou seis hashes, cópia da VPS saiu com SHA-256 igual e restore em volumes isolados preservou catálogo e seis hashes. Rollback do proxy 200 → 503 → 200. Rollback entre revisões de aplicação documentado para a primeira atualização. |
+| V06 | PASSOU no recorte leve. Upload interno e publicação em 2,54 s. Manager com máximos amostrados de 97,87% CPU e 114,4 MiB RAM. Origin até 2,773 MiB. Cinco GETs externos com TCP acumulado 141–182 ms e TTFB 427–468 ms. ICMP indisponível no WSL e sem resposta em quatro tentativas do Windows. |
+| V07 | Manual operacional, estado e evidências sanitizadas atualizados. Os 15 testes de módulo passaram na imagem implantada, em contêiner isolado sem rede. A execução de produção usa a revisão de aplicação registrada no manual. |
+
+O tempo TCP é acumulado até a conexão, incluindo a resolução local. As amostras são de um cliente no WSL e descrevem o caminho direto nesta sessão. O ensaio deixa uma mídia sintética do teste interno publicada para verificação. A mídia separada usada pelo navegador foi excluída. [Implantação e resultados](deployment-vps.md) · [Acesso administrativo](security.md)

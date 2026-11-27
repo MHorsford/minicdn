@@ -85,3 +85,19 @@ O player resolve os nomes relativos do manifesto contra a URL do próprio manife
 ## Disponibilidade da entrega
 
 O Origin monta o mesmo volume em leitura, sem pré-condição de saúde do Manager no Compose. Em volume vazio, `/healthz` responde e objetos ainda ausentes retornam 404. Com mídia publicada, o Origin lê a versão mesmo com a API parada. O perfil de acesso HTTPS é preparado para validação na Fase 02. A [implementação de robustez](robustness-implementation.md) explica as fronteiras de escrita, leitura e restauração.
+
+## Implantação na VPS
+
+~~~mermaid
+flowchart LR
+  A[Operador] -->|SSH 22, túnel HTTPS| S[sshd na VPS]
+  S -->|127.0.0.1:443| P[Nginx do Debian, TLS]
+  B[Player externo] -->|HTTPS 443, HLS| P
+  P -->|127.0.0.1:8083| M[Media Manager em Docker]
+  P -->|127.0.0.1:8080| O[Origin em Docker]
+  M --> D[(SQLite privado)]
+  M -->|publicação| H[(Volume HLS)]
+  H -->|somente leitura| O
+~~~
+
+O Admin só encaminha a partir do loopback da VPS. O Origin recebe requisições públicas sem cache de proxy. O Nginx do host mantém ACME em HTTP e redireciona as demais rotas para HTTPS. O catálogo e a área de trabalho permanecem fora da árvore servida. O acesso do player ao Origin atravessa dois nomes DNS, com CORS limitado ao hostname do Admin. [Manual de implantação](deployment-vps.md) · [Segurança](security.md)

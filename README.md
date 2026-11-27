@@ -51,6 +51,10 @@ docker compose down
 
 Se surgir `Cannot connect to the Docker daemon`, confira o Docker Desktop, a integração Debian e `docker version`. Se uma porta estiver ocupada, mude `*_PORT` e a respectiva `*_URL` em conjunto. Use a origem exata do painel ao abrir no navegador. Em caso de `401`, confira as credenciais e tente em uma janela privada. Para `413` ou `507`, confira os limites e o espaço. Em falha de conversão, leia a mensagem do cartão e envie novamente uma cópia válida do original. Se o vídeo não tocar, verifique `/healthz` do Origin, use a URL configurada do painel e consulte os logs.
 
+## Implantação na VPS
+
+Para a topologia HTTPS, as variáveis de produção, a recuperação e o acesso privado ao painel, consulte o [manual de implantação](docs/deployment-vps.md) e o [guia de segurança e acesso SSH](docs/security.md).
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)

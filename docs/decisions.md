@@ -49,3 +49,7 @@
 **Decisão.** Parar ambos os serviços, copiar o SQLite pela API de backup e empacotar as árvores. Validar SHA-256 e restaurar em volumes vazios.
 
 **Consequências.** A cópia mantém coerência entre referências e objetos. O Origin tem uma janela de indisponibilidade durante o backup.
+
+## ADR — Separação entre proxy TLS, Origin e painel
+
+O operador já tinha Nginx e Certbot funcionais no Debian. Reaproveitamos o proxy do host e o webroot ACME. Um proxy adicional em Docker exigiria outra fronteira operacional. O proxy sem cache mantém o caminho direto para o Origin como referência dos experimentos. A administração por túnel e credencial reduz a exposição da API, com a contrapartida de configurar um cliente SSH e preservar o hostname TLS no navegador. [Implantação](deployment-vps.md)
