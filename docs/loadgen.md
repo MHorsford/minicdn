@@ -25,20 +25,23 @@ export LOAD_FIXTURE=$(mktemp -d /tmp/minicdn-loadgen.XXXXXX)
 PYTHONPATH="$PWD/media-manager" python3 tests/portal_fixture.py generate "$LOAD_FIXTURE" 00000000000000000000000000000044
 chmod a+rX "$LOAD_FIXTURE"
 chmod -R a+rX "$LOAD_FIXTURE/public"
-bash scripts/loadgen-network.sh
-dc config --quiet
+bash scripts/loadgen-network.sh || exit 1
+dc config --quiet || exit 1
 trap 'dc stop -t 7' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-dc up -d --build
+dc up -d --build || exit 1
 ~~~
 
 Confira a rede e ambos os upstreams. Use sempre o projeto que corresponde ao corpus local e confira que as portas Docker ficam vazias.
 
 ~~~bash
-test "$(docker network inspect --format '{{.Internal}} {{len .Containers}}' minicdn-loadgen-044_lab)" = 'true 5'
+test "$(docker network inspect --format '{{.Internal}} {{len .Containers}}' minicdn-loadgen-044_lab)" = 'true 5' || exit 1
 for svc in origin edge1 edge2 generator catalog; do
-  test -z "$(docker port "$(dc ps -q "$svc")")" || exit 1
+  id=$(dc ps -q "$svc") || exit 1
+  test "$(docker inspect --format '{{len .NetworkSettings.Networks}}' "$id")" = 1 || exit 1
+  bindings=$(docker port "$id") || exit 1
+  test -z "$bindings" || exit 1
 done
 for n in edge1 edge2; do
   test "$(dc exec -T "$n" printenv EDGE_UPSTREAM)" = http://origin || exit 1
@@ -89,7 +92,19 @@ O POST de início é idempotente para o mesmo ID e cenário no servidor ativo. G
 - manifest.json inclui cenário e limites, janela monotônica, hashes de trace, estado e volume admitido. events.json guarda ações exploratórias. clients.json registra o desfecho de cada tarefa. resources.json registra CPU acumulada do processo, RSS e atraso do loop a cada 250 ms, quando amostrado. A RSS máxima no manifesto é a máxima do processo, com escopo cumulativo para API que aceita vários runs.
 - O relógio de corpo começa na primeira leitura de bytes e termina no fim da resposta. headers_ms registra a chegada dos cabeçalhos após a admissão. first_body_ms é o TTFB observado na primeira leitura de corpo, incluindo espera pelo pool quando houver. body_bps e total_bps dividem os bits úteis respectivamente pelo intervalo de corpo e pelo tempo total. A taxa agregada divide a soma dos bits de tentativas bem-sucedidas pela janela de demanda. O resolvedor do aiohttp é medido quando consultado. O laboratório usa HTTP e TLS fica nulo. DNS real não faz parte deste resolvedor local.
 - requests_per_second e error_percent usam tentativas admitidas na janela de demanda. Falha exclui cancelamento voluntário e o resumo fornece retries e cancelamentos separadamente. Os percentis são nearest-rank para amostras bem-sucedidas. A preparação é excluída das métricas de demanda e continua nos arquivos brutos. O hit ratio usa respostas 200 elegíveis com estado HIT/MISS/EXPIRED/REVALIDATED/STALE/UPDATING. O byte hit ratio usa o corpo das mesmas respostas. BYPASS, DISABLED, NONE e indeterminado ficam separados. O ID HTTP permite reconciliar com logs em campanha futura.
-- O orçamento contabiliza bytes lidos pela aplicação. Bibliotecas e kernel podem ter dados em trânsito antes da interrupção da leitura. A configuração impõe limites de clientes, conexões adquiridas, taxa, bytes e duração. Timeouts e redirects têm estado explícito. A implementação fez somente as tentativas explícitas nos cenários avaliados. No aiohttp fixado, o retry implícito da conexão é desativado.
+- O teto global de `timeout_s` e `retries` se aplica por tentativa e por item de demanda, respectivamente. Cada entrada em `destinations` pode reduzir esses valores. `timeout_budget_s` e `retry_limit` registram os valores efetivos, inclusive em falhas. Bibliotecas e kernel podem ter dados em trânsito antes da interrupção da leitura. A configuração impõe limites de clientes, conexões adquiridas, taxa, bytes e duração. Timeouts e redirects têm estado explícito. No aiohttp fixado, o retry implícito da conexão é desativado.
+
+~~~json
+{
+  "timeout_s": 4,
+  "retries": 1,
+  "destinations": {
+    "edge-01": { "timeout_s": 2, "retries": 0 }
+  }
+}
+~~~
+
+O limite de bytes contabiliza o que a aplicação leu.
 
 Pergunta para a defesa. Por que o modo ritmado usa EXTINF e relógio monotônico? Um sono após cada download acumularia o tempo de resposta no calendário pretendido. O relógio fixo torna o atraso observável.
 

@@ -21,6 +21,11 @@ class Cap(Model):
     duration_s: float = Field(default=35, ge=.2, le=180)
 
 
+class DestinationCap(Cap):
+    timeout_s: float | None = Field(default=None, ge=.1, le=15)
+    retries: int | None = Field(default=None, ge=0, le=2)
+
+
 class Asset(Model):
     media_id: Hex
     version: Hex
@@ -62,7 +67,7 @@ class Scenario(Model):
     seed: int = Field(ge=0, le=2**53-1)
     mode: Literal["frozen", "exploratory"] = "frozen"
     global_limits: Cap = Field(default_factory=Cap)
-    destinations: dict[Literal["origin", "edge-01", "edge-02"], Cap] = Field(default_factory=dict)
+    destinations: dict[Literal["origin", "edge-01", "edge-02"], DestinationCap] = Field(default_factory=dict)
     groups: list[Group] = Field(min_length=1, max_length=10)
     timeout_s: float = Field(default=4, ge=.1, le=15)
     retries: int = Field(default=0, ge=0, le=2)
@@ -70,6 +75,17 @@ class Scenario(Model):
 
     def cap(self, destination):
         return self.destinations.get(destination, self.global_limits)
+
+    def request_limits(self, destination):
+        cap = self.destinations.get(destination)
+        timeout = self.timeout_s
+        retries = self.retries
+        if cap is not None:
+            if cap.timeout_s is not None:
+                timeout = min(timeout, cap.timeout_s)
+            if cap.retries is not None:
+                retries = min(retries, cap.retries)
+        return timeout, retries
 
     def check_capacity(self, groups):
         if sum(n for dest, n in groups) > self.global_limits.clients:

@@ -97,8 +97,6 @@ class Transport:
         require_lab()
         self.client = aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(limit=self.scenario.global_limits.connections, resolver=PinnedResolver()),
-            timeout=aiohttp.ClientTimeout(total=self.scenario.timeout_s, connect=self.scenario.timeout_s,
-                                          sock_read=self.scenario.timeout_s, ceil_threshold=20),
             trace_configs=[trace_config()], trust_env=False, auto_decompress=False,
             cookie_jar=aiohttp.DummyCookieJar(), headers={"Accept-Encoding": "identity"},
             read_bufsize=16384,
@@ -148,16 +146,20 @@ class Transport:
     async def get(self, destination, path, context, *, planning=False, expected_sha=None):
         url = url_for(destination, path)
         point = "origin" if destination == "catalog" else destination
-        keep = planning
-        for attempt in range(1, self.scenario.retries + 2):
+        timeout_s, retries = self.scenario.request_limits(point)
+        request_timeout = aiohttp.ClientTimeout(
+            total=timeout_s, connect=timeout_s, sock_read=timeout_s, ceil_threshold=20,
+        )
+        for attempt in range(1, retries + 2):
             try:
-                return await self.attempt(url, path, destination, point, context, attempt, keep, expected_sha)
+                return await self.attempt(url, path, destination, point, context, attempt, planning, expected_sha,
+                                          request_timeout, retries)
             except NetworkError as error:
-                if not error.retry or attempt > self.scenario.retries:
+                if not error.retry or attempt > retries:
                     raise
                 await asyncio.sleep(self.scenario.retry_delay_s)
 
-    async def attempt(self, url, path, destination, point, context, number, keep, expected_sha):
+    async def attempt(self, url, path, destination, point, context, number, keep, expected_sha, timeout, retries):
         queued = self.clock()
         started = headers = first = None
         utc = None
@@ -176,7 +178,8 @@ class Transport:
                 self.active += 1
                 self.peak = max(self.peak, self.active)
                 try:
-                    async with self.client.get(url, allow_redirects=False, trace_request_ctx=trace) as received:
+                    async with self.client.get(url, timeout=timeout, allow_redirects=False,
+                                               trace_request_ctx=trace) as received:
                         headers = self.clock()
                         status = received.status
                         cache = received.headers.get("X-Cache-Status")
@@ -243,4 +246,5 @@ class Transport:
                 "total_bps": size * 8000/total if not error and total else None,
                 "sha256": sha.hexdigest() if size and not error else None,
                 "error": error, "cancelled": error == "cancelled", "timeout": error == "timeout",
+                "timeout_budget_s": timeout.total, "retry_limit": retries,
             })

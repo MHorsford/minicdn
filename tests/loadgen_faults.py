@@ -126,6 +126,26 @@ async def failures():
             await asyncio.gather(*(http.get("origin",BASE+"/segment00002.ts",context) for _ in range(2)))
             assert http.peak==2 and http.active==0
             assert any((row["pool_ms"] or 0)>100 for row in data[first:])
+        scenario = Scenario.model_validate({
+            **SPEC, "timeout_s": .3, "retries": 1,
+            "destinations": {"origin": {"timeout_s": .1, "retries": 0},
+                             "edge-01": {"timeout_s": 12, "retries": 2}}
+        })
+        assert scenario.request_limits("edge-01") == (.3, 1)
+        assert scenario.request_limits("edge-02") == (.3, 1)
+        async with Transport(scenario, data.append, clock()) as http:
+            for segment, reason in ((0, "http-503"), (2, "timeout")):
+                first = len(data)
+                try:
+                    await http.get("origin", f"{BASE}/segment{segment:05d}.ts", context)
+                except NetworkError as error:
+                    assert str(error) == reason
+                else:
+                    raise AssertionError(reason)
+                trace = data[first:]
+                assert len(trace) == 1 and trace[0]["retry_limit"] == 0
+                assert trace[0]["timeout_budget_s"] == .1
+        print("Timeout específico de 100 ms e zero retries aplicados. Limites globais não podem ser ampliados por destino.")
         print("Duas tarefas HTTP e uma conexão. Espera pelo pool observada.")
         print("503 com 2 tentativas, 302 sem follow, timeout com 2 tentativas, cancelamento em voo observado no servidor, 1 MiB respeitado.")
     finally:

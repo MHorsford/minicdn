@@ -3,7 +3,7 @@
 ## 2026-11-28 — Fase 04.4
 
 - Adiciona gerador assíncrono de clientes com cenários versionados, grupos exploratórios e replay congelado.
-- Captura telemetria HTTP por tentativa e recursos do gerador, com transporte restrito ao laboratório isolado.
+- Captura telemetria HTTP por tentativa e recursos do gerador. Restringe o transporte ao laboratório isolado, com timeouts e retries configuráveis por destino sob o teto global.
 - Prepara o espaço de clientes no portal e registra observações exploratórias para a campanha 04.7.
 
 ## 2026-11-28 — Fase 04.3

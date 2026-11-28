@@ -74,6 +74,22 @@ trap 'exit 143' TERM
         test -z "$(bounded 12s docker port "$id")"
     done
     test "$(bounded 12s docker network inspect --format '{{.Internal}} {{len .Containers}}' "$network")" = 'true 5'
+    dc exec -T generator python - <<'PYTHON_READY'
+from time import monotonic, sleep
+from urllib.error import URLError
+from urllib.request import urlopen
+
+deadline = monotonic() + 30
+while True:
+    try:
+        with urlopen("http://127.0.0.1:8110/healthz", timeout=1) as response:
+            if response.status == 200:
+                break
+    except (URLError, TimeoutError):
+        if monotonic() >= deadline:
+            raise
+        sleep(.25)
+PYTHON_READY
     for edge in edge1 edge2; do
         test "$(dc exec -T "$edge" printenv EDGE_UPSTREAM)" = http://origin
         dc exec -T "$edge" nginx -T | grep -F 'set $edge_origin "http://origin";'
@@ -82,6 +98,7 @@ trap 'exit 143' TERM
     echo "Trava local: rede interna exclusiva, sem portas, upstream efetivo http://origin nos Edges."
     if [[ "${LOAD_FOCUS:-}" == final ]]; then
         dc exec -T generator python - < tests/loadgen_final.py
+        dc exec -T generator python - < tests/loadgen_faults.py
         mkdir "$run/runs"
         dc cp generator:/results/. "$run/runs"
         exit 0

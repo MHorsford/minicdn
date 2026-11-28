@@ -262,7 +262,7 @@ O relatório correlacionado, JSONs de sessões e inventário são mantidos no re
 |---|---|---|
 | L01 | PASSOU | A CLI executou 1, 5 e 10 clientes. A API alterou grupos no mesmo motor. Master, variante 480p, EXTINF, ritmado, saturação, rajada, misto e carga dirigida foram exercitados. |
 | L02 | PASSOU | O replay conservou o trace e inverteu os destinos. Entradas graduais em 0, 0,3 e 0,6 s. A mesma seed repetiu a chegada aleatória no teste dirigido. A API adicionou grupo, aumentou o principal e, ao reduzir, cancelou `principal-0003` e `principal-0004`. |
-| L03 | PASSOU | A bridge interna tinha cinco endpoints e zero portas publicadas. Ambos os upstreams efetivos apontaram para `http://origin`. URI externa, traversal, live e chaves foram recusados. Houve HTTP 503 e timeout com duas tentativas cada, HTTP 302 sem follow e cancelamento em trânsito que o servidor observou. Orçamento de 1 MiB, espera pelo pool e exclusão mútua CLI/API testados. |
+| L03 | PASSOU | A bridge interna tinha cinco endpoints e zero portas publicadas. Ambos os upstreams efetivos apontaram para `http://origin`. URI externa, traversal, live e chaves foram recusados. Houve HTTP 503 e timeout com duas tentativas cada, HTTP 302 sem follow e cancelamento em trânsito que o servidor observou. Orçamento de 1 MiB, espera pelo pool e exclusão mútua CLI/API testados. O ensaio final confirmou timeout de 100 ms e zero retries para o Origin em loopback, com o teto global preservado. |
 | C01 | PASSOU | Schema compartilhado pela CLI e API, instalação fixada com `pip check` e GETs limitados ao Origin e aos dois Edges isolados. |
 | C02 | PASSOU | A demanda completa das três rodadas congeladas recebeu 6, 30 e 66 respostas. Cada objeto transferido teve o SHA-256 conferido contra o arquivo sintético. O campo de cache foi conferido no log do Edge com URI, status e bytes. |
 | C03 | PASSOU | Duas tarefas HTTP disputaram uma única conexão no teste dirigido, com espera acima de 100 ms. A rodada consolidada forneceu 186 correspondências por ID, URI, status e bytes, incluindo replay e exploração. A rodada dirigida final acrescentou 11. |
@@ -286,8 +286,10 @@ LOAD_FOCUS=final timeout -k 65s 6m bash tests/run-phase04-4.sh "/tmp/trava-044-$
 node --test tests/portal-unit.mjs
 ~~~
 
+A primeira tentativa da última rodada dirigida encontrou a API local ainda indisponível. O executor passou a sondar a prontidão com prazo antes do teste. A repetição passou com a mesma imagem e verificou os limites por destino.
+
 A regressão do portal passou seis testes sem navegador. Em um contêiner sem rede, 19 testes Python de recuperação e ABR passaram. Três que dependem de fixtures FFmpeg e tmpfs específicos ficaram **NÃO EXECUTADOS** nesta rodada, com evidências anteriores preservadas. O Compose de laboratório, Edges e portal passou por validação de configuração. As evidências brutas, inventários e logs sanitizados estão no repositório acadêmico em `evidence/phase04/20261128-loadgen-local/`.
 
-Os dois grupos de cinco contêineres de laboratório foram parados ao final de cada rodada. Nenhum contêiner ficou rodando ou pausado. Foram preservadas as seis volumes de cache e resultados e a rede interna dedicada, sem endpoints. O objeto HTTP local permitiu observar a atividade do pool e o cancelamento, com TLS indisponível. O teste mede entrega HTTP. QoE real, ABR simulado, capacidade sustentada, offload exato e a campanha A/B/C/D permanecem fora do escopo.
+Cada rodada usou cinco contêineres de laboratório e encerrou todos ao final. O inventário registrou zero contêineres ativos ou pausados. Foram preservados os volumes de cache e resultados e a rede interna dedicada, sem endpoints. O objeto HTTP local permitiu observar a atividade do pool e o cancelamento, com TLS indisponível. O teste mede entrega HTTP. QoE real, ABR simulado, capacidade sustentada, offload exato e a campanha A/B/C/D permanecem fora do escopo.
 
 [Operação, dados e denominadores](loadgen.md)
