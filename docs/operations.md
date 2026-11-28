@@ -129,3 +129,9 @@ Se o vídeo gerar menos de duas resoluções distintas, envie em modo fixo. Se f
 Na exclusão ABR, todas as variantes saem juntas do Origin. Cópias de cache podem continuar até a expiração. Em restauração, use projeto Compose com volumes vazios. A opção `restore-fixed` é exclusiva para preparar rollback de snapshot de esquema 0. Antes de retornar ao Manager antigo, preserve os volumes ABR e faça o backup misto com a imagem nova.
 
 [Guia de ABR](adaptive-hls.md) · [Atualização e rollback na VPS](deployment-vps.md#atualização-conjunta-do-catálogo-e-do-abr)
+
+## Inventário das redes dos laboratórios Docker
+
+O Docker Desktop local tinha 32 redes e 76 contêineres encerrados. As 30 bridges incluíam a bridge padrão e 29 redes de projetos Mini-CDN. O ensaio anterior recebeu o erro de esgotamento dos pools automáticos ao criar outra rede. Um contêiner parado pode conservar referência a uma rede mesmo com zero endpoints ativos, e uma bridge sem endpoints ainda reserva sua sub-rede.
+
+A limpeza seletiva proposta começa por `minicdn-phase01-1-b64db8-incomplete_default`, `minicdn-phase01-1-b71e37-incomplete_default` e `minicdn-phase01-1-ecc06d-incomplete_default`. Para cada rede, conferir o rótulo do projeto, `docker network inspect`, as referências de todos os contêineres e as evidências históricas. Nesse inventário, as três redes pertenciam a ensaios encerrados e estavam sem endpoints, contêineres do projeto ou referências de outros projetos. Mediante autorização, a remoção explícita só dessas redes com `docker network rm REDE` preserva os volumes, logs e backups. Reavalie a necessidade das demais redes separadamente. [Docker network inspect](https://docs.docker.com/reference/cli/docker/network/inspect/) · [Docker network rm](https://docs.docker.com/reference/cli/docker/network/rm/)

@@ -124,3 +124,17 @@ O limite operacional é o começo da escrita na versão nova. Desde a migração
 Trocar apenas a pasta ou o symlink da revisão, mantendo os volumes ABR sob o Manager antigo, pode provocar quarentena na inicialização. O retorno local exercita o baseline 04.1. A correspondência da imagem histórica da VPS precisa ser conferida na janela autorizada.
 
 [Implementação ABR](adaptive-hls.md) · [Resultados locais](validation.md)
+
+## Pré-inspeção da ativação conjunta — F04-DEPLOY
+
+A autorização da 04.1 e da 04.2 cobre a implantação controlada. Na primeira inspeção, `/srv/minicdn/revision` e `readlink -f /srv/minicdn/current` apontaram para `dfca774a2ae54c422f683bc32cf726c04022014b`. O SHA da candidata `40f3ba6fd8272bdc6195d01e5fdfc6843d7dde26` foi conferido no Git local e no GitHub. O pacote foi gerado por `git archive` e mantido na estação.
+
+SSH via conta administrativa e host key ED25519 fixada passou. O daemon Docker exige privilégio, e `sudo -n docker version` estava indisponível para a conta de implantação. O serviço antigo continuou ativo durante a inspeção. Nenhuma janela de manutenção foi aberta. Backup, restauração, cutover e testes de produção permanecem pendentes da liberação administrativa.
+
+### Precondições e ordem para retomar
+
+1. Conferir inventário de `minicdn`, mapeamentos, volume de mídia/estado, fila, cotas e saúde via Docker. Confirmar que `minicdn-abr`, `minicdn-abr_media`, `minicdn-abr_catalog` e `minicdn-abr_default` estão livres. Usar a estimativa inicial de duas vezes a alocação de mídia/estado, mais 6 GiB reservados para build e margem. Reavaliar se houver uploads durante o preflight.
+2. Transferir o pacote, conferir SHA-256, validar Compose e construir a imagem antes da janela de manutenção. Copiar, com acesso privado, o vhost do Nginx que está ativo e confirmar seu hash. O candidato preserva a configuração existente e acrescenta ao Origin somente os includes públicos e o upstream loopback.
+3. Suspender mutações no Admin com resposta temporária 503, deixar os trabalhos pendentes terminarem e exportar o estado consistente. Conferir SHA-256 e validar a cópia externa antes de restaurar nos volumes novos de `minicdn-abr`. Validar a migração e os HLS legados no loopback, com portas alternativas durante a coexistência se necessário.
+4. Na troca, o projeto antigo fica parado e com a revisão, configuração e volumes originais preservados. Ativar uma única infraestrutura em 8080/8083, ambas no loopback. Rodar `nginx -t` antes de cada reload. Preservar HTTPS, ACME, renovação e limites do Admin. Manter a suspensão de mutações públicas até o smoke do candidato, com upload sintético por canal administrativo controlado.
+5. No rollback, bloquear novas escritas, fazer novo backup externo do estado candidato se houve publicações e preservar os dois conjuntos de volumes. Repor o vhost anterior e subir o `minicdn` com a revisão antiga somente em seus volumes pré-migração. Validar URLs e hashes antes de reabrir o Admin. Eventuais dados novos continuam recuperáveis com o Manager compatível no projeto `minicdn-abr`.

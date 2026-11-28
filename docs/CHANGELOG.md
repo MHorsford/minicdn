@@ -1,5 +1,10 @@
 # Histórico de mudanças
 
+## F04-DEPLOY — pré-inspeção
+
+- Verifica a candidata, o SSH, a revisão vigente, a saúde externa, o HTTPS e sinais do Certbot. Registra as precondições privilegiadas pendentes.
+- Documenta a seleção de redes de laboratórios encerrados para limpeza mediante autorização.
+
 ## 2026-11-27 — Fase 04.2
 
 - Adiciona publicação HLS fixa ou adaptativa com 2 a 3 variantes sequenciais e segmentos alvo de 2/4/6/10 s.

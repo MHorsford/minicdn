@@ -195,3 +195,14 @@ A regressão dedicada da 04.1 usa as mesmas primeiras três portas. Execute apó
 ### O que não se conclui a partir do ensaio
 
 Taxa de codificação, uso de memória, duração e tamanho dos fixtures não estimam capacidade sustentada, carga de usuários, estabilidade de adaptação sob degradação ou QoE. O ensaio verificou publicação e protocolo. O cenário real da VPS depende de autorização e validação próprios. A restauração exercitada usa o baseline local da 04.1, enquanto a versão atualmente implantada foi registrada na Fase 02. [Procedimento coordenado](deployment-vps.md#atualização-conjunta-do-catálogo-e-do-abr)
+
+## F04-DEPLOY — verificação inicial da VPS
+
+| Verificação | Estado | Observação |
+|---|---|---|
+| Revisões e acesso SSH | PASSOU | A candidata coincide com Git local e remoto. O marcador e o symlink da VPS apontam para a revisão anterior. A host key ED25519 foi conferida. |
+| Saúde externa e TLS existentes | PASSOU | Origin HTTPS 200 e Admin anônimo 401. Ambos redirecionam HTTP para HTTPS. Certificados válidos e timer Certbot ativo. |
+| Precondições privilegiadas | NÃO EXECUTADO | Falta autorização para consultar o daemon Docker, confirmar nomes de projeto e volumes, medir a coleção, a fila e conferir sintaxe/configuração ativa com privilégio. |
+| Backup, restore, ativação e smoke operacional | NÃO EXECUTADO | Janela de manutenção pendente das precondições anteriores. P01–P03 e B01–B06 seguem válidos no laboratório. |
+
+F04-DEPLOY está bloqueado pelo acesso administrativo. Os 42 GiB livres no filesystem são uma medição do host. O cálculo de coexistência depende dos volumes em uso. [Operação da atualização](deployment-vps.md#pré-inspeção-da-ativação-conjunta--f04-deploy)

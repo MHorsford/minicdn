@@ -55,6 +55,8 @@ Se surgir `Cannot connect to the Docker daemon`, confira o Docker Desktop, a int
 
 Para a topologia HTTPS, as variáveis de produção, a recuperação e o acesso direto por HTTPS ao painel com Basic Auth, consulte o [manual de implantação](docs/deployment-vps.md) e o [guia de segurança e acesso SSH](docs/security.md).
 
+O estado do gate F04-DEPLOY e as precondições de ativação estão no [manual de atualização](docs/deployment-vps.md#pré-inspeção-da-ativação-conjunta--f04-deploy).
+
 ## Streaming adaptativo
 
 O modo fixo preserva os links e o formato legado. O modo ABR codifica pelo menos duas qualidades distintas em sequência, publica um master e mostra o progresso por representação. Use a opção fixa para entradas que comportam uma única resolução. Em atualização ou rollback, trabalhe com backups verificados e volumes separados. [Guia e comandos de operação](docs/adaptive-hls.md) · [Validação local](docs/validation.md#fase-042--streaming-adaptativo)
