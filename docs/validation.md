@@ -293,3 +293,33 @@ A regressão do portal passou seis testes sem navegador. Em um contêiner sem re
 Cada rodada usou cinco contêineres de laboratório e encerrou todos ao final. O inventário registrou zero contêineres ativos ou pausados. Foram preservados os volumes de cache e resultados e a rede interna dedicada, sem endpoints. O objeto HTTP local permitiu observar a atividade do pool e o cancelamento, com TLS indisponível. O teste mede entrega HTTP. QoE real, ABR simulado, capacidade sustentada, offload exato e a campanha A/B/C/D permanecem fora do escopo.
 
 [Operação, dados e denominadores](loadgen.md)
+
+## Fase 04.5 — CDN Controller
+
+**Data** 28/11/2026. **Ambiente** Debian 12.9 x86_64 no WSL2, Docker Engine 29.9.3, Compose 5.7.1, Nginx 1.30.8, Python 3.13.11 e Chrome 158.0.8127.37 no Windows com HLS.js 1.7.4. O ensaio usou VOD sintético fixo e ABR em dois Edges locais. As medidas do navegador, gerador e Controller têm caminhos registrados separadamente.
+
+| Gate | Estado | Evidência |
+|---|---|---|
+| D01 | PASSOU | `nginx -V` confirmou `--with-http_stub_status_module` em ambos os Edges. O gerador recebeu 403 no listener privado. O Controller leu contadores, estados de cache, bytes, saúde e sondas das classes. Testes unitários exercitaram idade, reinício de contador, rotação, deduplicação e amostra ausente. |
+| D02 | PASSOU | HTTP local exercitou Manual, Random, Round Robin, Menor latência, Menor carga e Adaptativa. Oito POST concorrentes de Menor carga reservaram 4/4. Seis testes unitários cobriram desempate, custos, indisponibilidade e deduplicação. Host, Origin, cabeçalho de controle, destino absoluto e versão desconhecida foram recusados. |
+| D03 | PASSOU | Quatro consumidores dirigidos abriram carga real no Edge 01. Em três decisões subsequentes, a carga anterior era 4 contra 0, 1 e 2. Menor carga enviou os três automáticos ao Edge 02 com os dois candidatos elegíveis. As 45 respostas da demanda foram correlacionadas pelo ID e verificadas por SHA-256. O Chrome reproduziu fixo e ABR no Edge 02, identificado nos cabeçalhos observados, e exibiu o painel de infraestrutura. |
+| D04 | PASSOU | O Edge 01 foi excluído após três falhas e reintegrado após dois sucessos. Reatribuição sem falha e reatribuição de sessão manual foram recusadas. TTL sem heartbeat encerrou a reserva. Origin parado manteve processo dos Edges ativo e derrubou o diagnóstico. O Controller recusou nova rota. Em ensaio dirigido, a mesma sessão do gerador recebeu GET 200 no Edge 01, sofreu timeout e recuperou o mesmo segmento no Edge 02 com um único failover. |
+| D05 | NÃO EXECUTADO | Migração proativa por melhora de custo pendente de revisão. O Chrome validou atribuição automática inicial. A continuidade do failover real no player, o erro de retomada e a interrupção total ficam para medição dirigida. |
+
+O piloto de sete clientes entregou 24 respostas no Edge 01 e 21 no Edge 02, somando 9.611.596 bytes, 32 HIT e 13 MISS. Uma amostra de `docker stats` durante o ensaio mostrou 81,99 MiB e 15,75% de CPU no portal com Controller, 69,69 MiB e 2,70% no gerador e menos de 8,5 MiB em cada Edge. Os percentuais são os emitidos pelo Docker naquele instante. O ensaio dirigido registrou 18 respostas bem-sucedidas e uma falha de transporte para 18 objetos planejados. O segmento que sofreu timeout foi reiterado e retornou 200 no Edge alternativo aproximadamente 7,24 s depois da admissão da primeira tentativa. Esse tempo do gerador inclui timeout e espera por confirmação da falha.
+
+A publicação direta via rede interna e uma tentativa de anexar a bridge padrão foram descartadas após incompatibilidade com o Docker Desktop. O ingresso com bridge dedicada publicou apenas loopback. Um primeiro piloto revelou erros no controle de lotes de telemetria e ausência de contexto de trace nas sondas do gerador. O teste de múltiplos lotes e a rodada seguinte confirmaram a correção. O ensaio do Chrome passou depois que o executor passou a abrir a URL diretamente no navegador e controlar o CDP por pipe.
+
+### Reprodução
+
+~~~bash
+export CONTROLLER_NODE=/caminho/para/node
+export CONTROLLER_CHROME=/caminho/para/chrome
+timeout -k 95s 9m bash tests/run-phase04-5.sh "/tmp/controller-045-$(date +%s)"
+~~~
+
+Com Node do Windows, use caminho Linux para `node.exe`, caminho Windows para Chrome e `CONTROLLER_BROWSER_TMP` em um diretório acessível de ambos. Para teste dirigido, use `CONTROLLER_FOCUS=protocol`, `browser` ou `targeted`. A última opção reúne Chrome e failover do gerador. Consulte as baselines, os dados e os inventários em `evidence/phase04/20261128-controller-local/` no repositório acadêmico.
+
+A suíte do portal manteve seis testes aprovados. As configurações do portal, Edges e laboratório passaram. Uma verificação dirigida do gerador exercitou o mesmo contêiner com o Controller desabilitado. O inventário final registrou parada de sondas, processos, Chrome e serviços de teste. Caches, logs, resultados e bridges dedicadas foram preservados.
+
+O estudo confere função, consistência dos registros e influência observável da carga. Quantificar efeito sobre QoE, comparar políticas em repetições controladas e medir capacidade sustentada ainda exige campanha experimental. [Manual do Controller](controller.md)

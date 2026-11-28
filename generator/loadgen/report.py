@@ -32,7 +32,7 @@ def summarize(rows, window_ms, planned):
     return {
         "window_ms": window_ms, "planned_unique": planned, "requested_unique": demand,
         "unrequested_planned": planned-demand, "attempts": len(media), "successful_attempts": len(served),
-        "retries": sum(r["attempt"] > 1 for r in media), "failed_attempts": errors,
+        "retries": sum(r["attempt"] > 1 or r.get("route_retry", 0) for r in media), "failed_attempts": errors,
         "cancelled_attempts": sum(r["cancelled"] for r in media),
         "body_bps_success": latency([r["body_bps"] for r in served if r["body_bps"] is not None]),
         "total_bps_success": latency([r["total_bps"] for r in served if r["total_bps"] is not None]),

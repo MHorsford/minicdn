@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "controller-carga-desigual",
+  "seed": 45,
+  "global_limits": {"clients": 7, "connections": 5, "rps": 22, "mib": 28, "duration_s": 18},
+  "destinations": {"edge-01": {"clients": 6}, "edge-02": {"clients": 3}},
+  "groups": [
+    {"id": "dirigido", "clients": 4, "destination": "edge-01", "workload": "directed",
+      "pacing": "paced", "prefetch_s": 0,
+      "assets": [{"media_id":"00000000000000000000000000000001",
+                  "version":"00000000000000000000000000000044", "profile":"fixed"}]},
+    {"id": "automatico", "clients": 3, "destination": "automatic", "policy": "least-load",
+      "workload": "paced", "offset_s": 1.5, "prefetch_s": 0,
+      "assets": [{"media_id":"00000000000000000000000000000002",
+                  "version":"00000000000000000000000000000044", "profile":"480p"}]}
+  ]
+}

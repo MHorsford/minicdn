@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-28 — Fase 04.5
+
+- Adiciona o Controller local com sessões, sondas por classe, seleção por política e reatribuição limitada.
+- Integra o portal e os clientes virtuais ao plano de controle, com entrega HLS no Edge escolhido.
+- Instrumenta o laboratório com logs JSON, status privado e entrada TCP de loopback.
+
 ## 2026-11-28 — Fase 04.4
 
 - Adiciona gerador assíncrono de clientes com cenários versionados, grupos exploratórios e replay congelado.

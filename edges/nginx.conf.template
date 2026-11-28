@@ -65,10 +65,14 @@ log_format edge_json escape=json
     '"upstream_header_time_s":"$upstream_header_time","upstream_response_time_s":"$upstream_response_time",'
     '"upstream_bytes_received":"$upstream_bytes_received","upstream_response_length":"$upstream_response_length"}';
 
+include /etc/nginx/lab-status/*.conf;
+
 server {
     listen 80;
     server_tokens off;
     access_log off;
+
+    include /etc/nginx/lab-edge/*.conf;
 
     location = /healthz {
         if ($invalid_method) { return 405; }
@@ -97,6 +101,7 @@ server {
         if ($http_cookie != "") { return 400; }
 
         access_log /dev/stdout edge_json;
+        include /etc/nginx/lab-log/*.conf;
         resolver 127.0.0.11 valid=30s ipv6=off;
         resolver_timeout 3s;
         set $edge_origin "${EDGE_UPSTREAM}";

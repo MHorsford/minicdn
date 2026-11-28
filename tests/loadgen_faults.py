@@ -26,7 +26,7 @@ def validation():
         except ValueError:
             continue
         raise AssertionError(bad)
-    for change in ({"destination":"automatic"},{"destination":"https://outside.invalid"}):
+    for change in ({"destination":"https://outside.invalid"}, {"policy":"outside"}):
         try:
             Scenario.model_validate({**SPEC,"groups":[{**SPEC["groups"][0],**change}]})
         except ValidationError:

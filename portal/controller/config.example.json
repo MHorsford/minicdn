@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "interval_s": 2,
+  "window_s": 10,
+  "failures": 3,
+  "successes": 2,
+  "heartbeat_s": 5,
+  "expiry_s": 20,
+  "capacity": 12,
+  "latency_reference_ms": 100,
+  "throughput_reference_bps": 10000000,
+  "min_flow_samples": 3,
+  "weights": {"L": 0.4, "C": 0.3, "T": 0.2, "E": 0.1}
+}

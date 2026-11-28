@@ -37,6 +37,7 @@ class Group(Model):
     clients: int = Field(ge=1, le=20)
     destination: Dest
     workload: Literal["paced", "saturation", "burst", "mixed", "directed"]
+    policy: Literal["random", "round-robin", "least-latency", "least-load", "adaptive"] = "adaptive"
     pacing: Literal["paced", "saturation", "burst"] = "paced"
     assets: list[Asset] = Field(min_length=1, max_length=8)
     arrival: Literal["simultaneous", "gradual", "random"] = "simultaneous"
@@ -52,8 +53,6 @@ class Group(Model):
 
     @model_validator(mode="after")
     def semantics(self):
-        if self.destination == "automatic":
-            raise ValueError("Destino automático reservado ao Controller.")
         if self.workload != "mixed" and len(self.assets) != 1:
             raise ValueError("Múltiplas mídias exigem workload mixed.")
         if self.arrival != "simultaneous" and self.spread_s <= 0:

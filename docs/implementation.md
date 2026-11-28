@@ -132,3 +132,17 @@ O módulo `public_catalog.py` fornece modelos, serialização e router próprios
 | `__main__.py` | A CLI e a API usam o mesmo motor. `ctl` conversa com a API pelo loopback do contêiner. |
 
 Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB cada. O vídeo segue em blocos com hash incremental. O plano congela sequência e representação e a janela mede quais tentativas foram possíveis. [Contratos, fórmulas e exemplos](loadgen.md)
+
+## CDN Controller
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `portal/controller/api.py` | `identity` e `payload` validam o perímetro do controle. `lifespan` inicia e aguarda o coletor no shutdown. |
+| `portal/controller/monitor.py` | `inspect_edge` lê saúde e status. `EdgeLog` acompanha inode, offset, duplicatas e janela. `catalogue` valida o snapshot paginado. |
+| `portal/controller/core.py` | `reserve` e `select` reservam capacidade. `expire`, `leave` e `failover` mantêm a afinidade e liberam carga. |
+| `portal/controller/policies.py` | `compare` seleciona dimensões comparáveis e normaliza custos. `pick` aplica a política e guarda candidatos e ordem de desempate. |
+| `generator/loadgen/routing.py` | `Routing` chama o Controller, valida a rota, mantém limites reais por destinação e envia telemetria. `Run.consume` usa o transporte HLS existente. |
+| `portal/static/controller.mjs` | Sondas do navegador, validação de rota, telemetria de transferência e cartões de infraestrutura. |
+| `scripts/controller_ingress.py` | Encaminha conexões TCP a endereços do laboratório fixados em código. O relay tem limite de conexões e fechamento por sinal. |
+
+[Políticas, fórmulas e exemplos](controller.md)

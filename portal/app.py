@@ -9,6 +9,8 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from controller.api import install, lifespan
+
 ROOT = Path(__file__).parent
 BASE_URL = re.compile(r"https?://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?")
 
@@ -31,7 +33,13 @@ sources = [
     {"id": "edge-02", "label": "Edge 02", "url": source(os.getenv("PORTAL_EDGE_02", "http://127.0.0.1:8082"))},
 ]
 allowed = " ".join(sorted({catalog_origin, *(item["url"] for item in sources)}))
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+controller_enabled = os.getenv("CONTROLLER_LOCAL") == "1"
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan(controller_enabled))
+if controller_enabled:
+    from controller.settings import NODES
+    if any(item["url"] != NODES[item["id"]]["browser"] for item in sources if item["id"] in NODES):
+        raise ValueError("Controller exige as portas locais dos Edges de laboratório.")
+    install(app)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
@@ -55,7 +63,7 @@ def home():
 
 @app.get("/config.json")
 def config():
-    return {"catalog_origin": catalog_origin, "sources": sources}
+    return {"catalog_origin": catalog_origin, "sources": sources, "controller": controller_enabled}
 
 
 @app.get("/healthz")

@@ -39,12 +39,12 @@ A origem do navegador continua 8090. Antes de testar outro portal, pare o projet
 
 ## Usar o Streaming
 
-1. Selecione um vídeo, uma fonte manual e, para ABR, a qualidade inicial. Automática (ABR) permite ao HLS.js decidir a qualidade do vídeo ao longo da reprodução. A futura seleção automática de servidor está indicada com a opção desabilitada.
+1. Selecione um vídeo, uma fonte manual e, para ABR, a qualidade inicial. Automática (ABR) permite ao HLS.js decidir a qualidade do vídeo ao longo da reprodução. No perfil padrão, a seleção automática de servidor fica desabilitada. O overlay local da 04.5 habilita a política de roteamento.
 2. Inicie a sessão. A primeira requisição HLS só é feita depois da ação. A escolha de vídeo ou fonte vale para a sessão inteira. Encerre para selecionar outro destino. Em ABR, altere a qualidade sem trocar a fonte.
 3. Use os controles do vídeo para pausar e buscar. Observe as três etapas de qualidade e os eventos. Exporte JSON durante a sessão ou depois do encerramento.
 4. Consulte o estado do catálogo. A atualização consulta todas as páginas e substitui a lista após a última página. A cada 60 s com a aba visível, a aplicação tenta atualizar. A falha mantém a última cópia completa em memória e exibe sua idade. Uma página nova começa com a consulta pública.
 
-Infraestrutura CDN, Clientes virtuais, Laboratório experimental e Resultados estão disponíveis na navegação como áreas previstas.
+Infraestrutura CDN usa o Controller no perfil local. Clientes virtuais, Laboratório experimental e Resultados continuam como áreas previstas.
 
 ## Como interpretar as medições
 
@@ -69,3 +69,7 @@ O loader usa GET sem cache-buster, sem credenciais, sem cabeçalhos de controle 
 A aplicação usa o cache habitual do navegador no Origin. Na versão da VPS implantada no F04-DEPLOY, o Origin oferece Timing-Allow-Origin e seu X-Request-ID não está exposto ao cliente. A configuração atual do repositório passa a expor o ID no Origin local. As operações produzidas nesta subetapa ficam locais, e o smoke remoto é somente leitura.
 
 [Validação](validation.md#fase-043--portal-e-qoe) · [HLS.js API](https://github.com/video-dev/hls.js/blob/v1.7.4/docs/API.md) · [W3C Resource Timing](https://www.w3.org/TR/resource-timing/)
+
+## Seleção automática de servidor e infraestrutura
+
+No overlay local da 04.5, a escolha de fonte automática habilita o seletor de políticas e apresenta Edge, política e motivo da rota. A qualidade Automática (ABR) continua independente. A área Infraestrutura CDN mostra a saúde, amostras das duas classes, distribuição de sessões e decisões. O perfil padrão do portal mantém seleção manual e sinaliza que a infraestrutura exige o Controller local. [Comandos do laboratório](controller.md#iniciar-o-laboratório)

@@ -41,7 +41,9 @@
               <label>Vídeo<select id="asset" disabled><option value="">Aguardando catálogo</option></select></label>
               <label>Fonte do vídeo<select id="source" disabled></select></label>
               <label>Qualidade HLS<select id="quality" disabled></select></label>
+              <label id="policy-wrap" hidden>Política do servidor<select id="policy"></select></label>
             </div>
+            <p id="route-detail" class="annotation" hidden></p>
             <p id="media-details" class="annotation" hidden></p>
             <div class="actions">
               <button id="start" type="button" disabled>Iniciar sessão</button>
@@ -84,7 +86,14 @@
         </div>
       </section>
     </section>
-    <section id="infraestrutura" class="area future" hidden><h1>Infraestrutura CDN</h1><p>Área prevista para saúde e métricas dos nós.</p></section>
+    <section id="infraestrutura" class="area" hidden>
+      <header class="intro"><div><h1>Infraestrutura CDN</h1><p id="infra-status" role="status">Aguardando o Controller local.</p></div></header>
+      <div id="edge-cards" class="edge-cards"></div>
+      <section class="panel timeline" aria-labelledby="decision-title">
+        <h2 id="decision-title">Decisões de roteamento</h2>
+        <ol id="decision-history" class="history-items"></ol>
+      </section>
+    </section>
     <section id="clientes" class="area future" hidden><h1>Clientes virtuais</h1><p>O gerador local já permite executar cenários e controlar grupos pela CLI e pela API.</p><p>O painel de controle desta área será integrado em uma etapa posterior.</p></section>
     <section id="laboratorio" class="area future" hidden><h1>Laboratório experimental</h1><p>Área prevista para configuração e execução de cenários.</p></section>
     <section id="resultados" class="area future" hidden><h1>Resultados</h1><p>Área prevista para comparação das execuções.</p></section>

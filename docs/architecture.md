@@ -162,7 +162,7 @@ flowchart LR
     B -->|JSON| A[Arquivo experimental]
 ~~~
 
-O portal expõe somente ativos, configuração pública e saúde. O contêiner usa a bridge padrão para servir o loopback. O navegador usa CORS e a política de destinos da página para atravessar a fronteira entre portal e fontes. HLS e catálogo seguem pelo plano de dados existente. Os dados de sessão ficam no navegador até a exportação. As outras quatro áreas são pontos de navegação para etapas autorizadas separadamente. [Guia do portal](portal.md)
+No perfil da 04.3, o portal expõe ativos, configuração pública e saúde. O contêiner usa a bridge padrão para servir o loopback. O navegador usa CORS e a política de destinos da página para atravessar a fronteira entre portal e fontes. HLS e catálogo seguem pelo plano de dados existente. Os dados de sessão ficam no navegador até a exportação. A 04.5 habilita Infraestrutura CDN no overlay local descrito abaixo. [Guia do portal](portal.md)
 
 ## Plano de carga local da 04.4
 
@@ -181,3 +181,20 @@ flowchart LR
 ~~~
 
 Os cinco serviços formam uma bridge Docker interna com endereços fixados. Os Edges de teste montam caches separados e usam o upstream local. O gerador não publica portas e a API só atende ao loopback dentro do contêiner. A CLI usa o mesmo contrato de cenário e validação. O relatório do cliente pode ser reconciliado com o Nginx por IDs HTTP. [Gerador e operação](loadgen.md)
+
+## Plano de controle local da 04.5
+
+~~~mermaid
+flowchart LR
+    Browser[Navegador no host] -->|TCP loopback| Ingress[Entrada com destinos fixos]
+    Ingress -->|8090| C[Portal FastAPI e Controller]
+    Ingress -->|47181 ou 47182| E[Edge Nginx selecionado]
+    G[Gerador] -->|decisão / heartbeat| C
+    G -->|GET HLS direto| E
+    C -->|sondas e status privado| E
+    E -->|MISS ou diagnóstico| O[Origin local]
+    E --> L[Log JSON por Edge]
+    L -->|volume RO| C
+~~~
+
+O overlay preserva a bridge interna da 04.4 e limita o ingresso a uma bridge dedicada com cinco portas de loopback. A entrada TCP encaminha cada porta a um destino fixo e serve somente o perfil local. A API atribui a rota e registra sessões e métricas. A configuração do Nginx mantém HLS, cache e catálogo independentes. [Manual](controller.md)

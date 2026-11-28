@@ -101,6 +101,10 @@ timeout -k 65s 9m bash tests/run-phase04-4.sh "/tmp/carga-044-$(date +%s)"
 
 O executor verifica os upstreams e encerra os serviços temporários. Consulte os [comandos de início, execução, acompanhamento, cancelamento, parada e análise](docs/loadgen.md).
 
+## CDN Controller local
+
+O laboratório da 04.5 habilita seleção automática de Edge no portal, observabilidade dos nós e roteamento por sessão no gerador. [Comandos, políticas e limites](docs/controller.md)
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)

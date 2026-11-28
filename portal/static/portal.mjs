@@ -1,6 +1,7 @@
 
 import {getCatalog, mediaPath, observedLoader} from "./network.mjs";
 import {continuousBuffer, Session} from "./session.mjs";
+import {control, leasePath, policies, probeBrowser, renderDashboard, transfer, verifyRoute} from "./controller.mjs";
 
 const $ = id => document.getElementById(id);
 const video = $("video");
@@ -14,6 +15,9 @@ let sources = [];
 let catalogOrigin;
 let current;
 let activePlayer;
+let controllerEnabled = false;
+let choosing = false;
+let refreshingEdges = false;
 let eventsRendered = 0;
 let requestsRendered = 0;
 
@@ -26,9 +30,11 @@ function option(name, value, disabled = false) {
 function item() { return view.byId.get($("asset").value); }
 
 function updateForm() {
-  const active = Boolean(activePlayer);
+  const active = Boolean(activePlayer) || choosing;
   $("start").disabled = !item() || !sources.length || active;
-  $("stop").disabled = !active;
+  $("stop").disabled = !activePlayer;
+  $("policy-wrap").hidden = $("source").value !== "automatic";
+  $("policy").disabled = active;
   $("asset").disabled = !view.items.length || active;
   $("source").disabled = !sources.length || active;
   $("quality").disabled = (activePlayer?.item ?? item())?.stream_type !== "adaptive";
@@ -207,50 +213,109 @@ function finish(status, detail) {
   collect(player);
   player.session.end(status, performance.now(), detail);
   activePlayer = null;
-  clearTimeout(player.deadline);
-  clearInterval(player.interval);
-  video.cancelVideoFrameCallback(player.frameId);
-  player.hls.destroy();
-  video.pause();
-  video.removeAttribute("src");
-  video.load();
+  teardown(player);
+  if (player.route) void release(player);
   $("idle").hidden = false;
   $("player-status").textContent = detail ?? (status === "ended" ? "Reprodução concluída." : "Sessão encerrada.");
   displayCatalog(player.item.id);
   render();
 }
 
-function start() {
-  const start = performance.now();
+function teardown(player) {
+  clearTimeout(player.deadline);
+  clearInterval(player.interval);
+  clearInterval(player.pulse);
+  video.cancelVideoFrameCallback(player.frameId);
+  player.hls.destroy();
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+}
+
+async function sendSamples(player) {
+  const batch = player.samples.splice(0, 12);
+  if (batch.length) await control(leasePath(player.route, "/metrics"), "POST", {samples: batch});
+}
+
+async function release(player) {
+  try { await sendSamples(player); } catch { /* A exportação retém as observações locais. */ }
+  try { await control(leasePath(player.route), "DELETE", undefined, true); } catch { /* TTL encerra a reserva. */ }
+}
+
+function routeMessage(route) {
+  $("route-detail").hidden = !route;
+  if (route) $("route-detail").textContent = "Fonte " + sources.find(source => source.id === route.edge_id).label +
+    " · " + policies[route.policy] + " · " + route.reason;
+}
+
+async function start() {
+  const started = performance.now();
   const selected = item();
-  const source = sources.find(source => source.id === $("source").value);
-  if (!selected || !source || activePlayer) return;
+  const choice = $("source").value;
+  let source = sources.find(entry => entry.id === choice);
+  if (!selected || activePlayer || choosing || (!source && choice !== "automatic")) return;
   const asset = mediaPath(selected.manifest_path);
+  const quality = $("quality").value;
+  if (!globalThis.Hls?.isSupported() || !video.requestVideoFrameCallback) {
+    $("player-status").textContent = "Navegador sem suporte à reprodução instrumentada.";
+    return;
+  }
+  let route = null;
+  routeMessage(null);
+  if (controllerEnabled && choice !== "origin") {
+    choosing = true;
+    updateForm();
+    $("player-status").textContent = "Solicitando rota local…";
+    const policy = choice === "automatic" ? $("policy").value : "manual";
+    try {
+      if (choice === "automatic") await probeBrowser(sources);
+      route = await control("/api/sessions", "POST", {
+        run_id: run, media_id: selected.id, version: asset.version, profile: quality, policy,
+        seed: parseInt(run.replaceAll("-", "").slice(0, 12), 16),
+        target: choice === "automatic" ? null : choice,
+      });
+      source = verifyRoute(route, sources, selected.manifest_path, policy);
+    } catch (error) {
+      $("player-status").textContent = error.message;
+      if (route && /^[a-f0-9]{32}$/.test(route.session_id)) {
+        void control(leasePath(route), "DELETE", undefined, true).catch(() => {});
+      }
+      return;
+    } finally {
+      choosing = false;
+      updateForm();
+    }
+  }
   const session = new Session({
-    run_id: run, session_id: crypto.randomUUID(), media_id: selected.id, media_version: asset.version,
-    stream_type: selected.stream_type, selection: {policy: "manual", source_id: source.id},
-    quality: $("quality").value, catalog_snapshot_utc: new Date(view.catalogAt).toISOString(),
-    catalog_snapshot_stale: view.catalogError !== null, hls_js_version: globalThis.Hls?.version ?? null,
-  }, start);
+    run_id: run, session_id: route?.session_id ?? crypto.randomUUID(), media_id: selected.id, media_version: asset.version,
+    stream_type: selected.stream_type, selection: {policy: route?.policy ?? "manual", source_id: source.id,
+      decision_id: route?.decision_id ?? null, reason: route?.reason ?? null},
+    quality, catalog_snapshot_utc: new Date(view.catalogAt).toISOString(),
+    catalog_snapshot_stale: view.catalogError !== null, hls_js_version: globalThis.Hls.version,
+  }, started);
   current = session;
   eventsRendered = -1;
   requestsRendered = -1;
-  if (!globalThis.Hls?.isSupported() || !video.requestVideoFrameCallback) {
-    session.end("error", performance.now(), "Use um navegador com MSE e suporte à observação de quadros.");
-    $("player-status").textContent = "Navegador sem suporte à reprodução instrumentada.";
-    updateForm();
-    render();
-    return;
-  }
+  startPlayer(selected, source, session, route, null);
+}
+
+function startPlayer(selected, source, session, route, reconnect) {
+  const asset = mediaPath(selected.manifest_path);
+  routeMessage(route);
   const hls = new Hls({
     loader: observedLoader(source.url, asset, row => {
-      session.addRequest(row);
-      if (activePlayer?.session === session) render();
+      session.addRequest({...row, source_id: source.id, decision_id: route?.decision_id ?? null});
+      if (route && player.samples.length < 24) {
+        const sample = transfer(route, row);
+        if (sample) player.samples.push(sample);
+      }
+      if (activePlayer === player) render();
     }),
     enableWorker: false, progressive: false, lowLatencyMode: false, maxBufferLength: 6,
     maxMaxBufferLength: 10, backBufferLength: 20, startFragPrefetch: false, startLevel: 0,
+    startPosition: reconnect?.position ?? -1,
   });
-  const player = {item: selected, hls, session, fragment: null};
+  const player = {item: selected, hls, session, fragment: null, route, reconnect, samples: [], ready: false};
   activePlayer = player;
   $("idle").hidden = true;
   $("player-status").textContent = "Carregando de " + source.label + "…";
@@ -287,26 +352,90 @@ function start() {
     if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && !video.paused && !video.seeking) {
       session.wait(performance.now(), video.currentTime);
     }
-    if (data.fatal) finish("error", "Falha ao reproduzir de " + source.label + " (" + data.details + ").");
+    if (data.fatal) {
+      if (route && route.policy !== "manual" && !reconnect && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        void failover(player);
+      } else finish("error", "Falha ao reproduzir de " + source.label + " (" + data.details + ").");
+    }
   });
   player.deadline = setTimeout(() => {
-    if (activePlayer === player && session.firstPlaying == null) finish("error", "Tempo para iniciar esgotado.");
+    if (activePlayer === player && !player.ready) finish("error", "Tempo para iniciar esgotado.");
   }, 20000);
   player.interval = setInterval(() => { collect(player); render(); }, 120);
+  if (route) {
+    const pulse = async () => {
+      try {
+        await control(leasePath(route, "/heartbeat"), "POST", {
+          state: !player.ready ? "starting" : video.paused ? "paused" : "active",
+        });
+        await sendSamples(player);
+        if (route.policy !== "manual") await probeBrowser(sources);
+      } catch {
+        session.event("controller_telemetry_unavailable");
+      }
+    };
+    void pulse();
+    player.pulse = setInterval(pulse, route.heartbeat_s * 1000);
+  }
   bindFrames(player);
   hls.attachMedia(video);
   hls.loadSource(source.url + selected.manifest_path);
   render();
 }
 
+async function failover(player) {
+  if (player.failing) return;
+  player.failing = true;
+  const position = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+  const started = performance.now();
+  player.session.suspend("route_reconnecting", started);
+  player.session.event("route_failure", {source_id: player.route.edge_id, position_s: position});
+  $("player-status").textContent = "Verificando possibilidade de retomar em outro Edge…";
+  try {
+    await sendSamples(player);
+  } catch { /* O diário local retém a falha original. */ }
+  try {
+    let route;
+    for (const delay of [0, 1500, 1500, 1500, 1500]) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      if (activePlayer !== player) return;
+      try {
+        route = await control(leasePath(player.route, "/reassign"), "POST", {decision_id: player.route.decision_id});
+        break;
+      } catch (error) {
+        if (error.status !== 409) throw error;
+      }
+    }
+    if (!route) throw new Error("O Controller não confirmou a indisponibilidade a tempo.");
+    if (activePlayer !== player) {
+      void control(leasePath(route), "DELETE", undefined, true).catch(() => {});
+      return;
+    }
+    const source = verifyRoute(route, sources, player.item.manifest_path, player.route.policy);
+    if (route.session_id !== player.route.session_id || source.id === player.route.edge_id) throw new Error("Troca inválida.");
+    activePlayer = null;
+    teardown(player);
+    player.session.event("route_reassigned", {source_id: source.id, decision_id: route.decision_id, position_s: position});
+    startPlayer(player.item, source, player.session, route, {position, started});
+  } catch (error) {
+    if (activePlayer === player) finish("error", error.message);
+  }
+}
+
 video.addEventListener("playing", () => {
   if (!activePlayer) return;
   clearTimeout(activePlayer.deadline);
+  if (!activePlayer.ready && activePlayer.reconnect) {
+    const {position, started} = activePlayer.reconnect;
+    activePlayer.session.event("route_resumed", {requested_position_s: position,
+      actual_position_s: video.currentTime, interruption_ms: performance.now() - started});
+  }
+  activePlayer.ready = true;
   activePlayer.session.playing(performance.now());
   $("player-status").textContent = "Reproduzindo.";
 });
 video.addEventListener("pause", () => {
-  if (activePlayer && !video.ended && !video.seeking) {
+  if (activePlayer && !activePlayer.failing && !video.ended && !video.seeking) {
     activePlayer.session.suspend("paused", performance.now());
     $("player-status").textContent = "Em pausa.";
   }
@@ -334,6 +463,7 @@ $("quality").addEventListener("change", () => {
 });
 $("asset").addEventListener("change", qualitySelect);
 $("refresh").addEventListener("click", refreshCatalog);
+$("source").addEventListener("change", updateForm);
 $("start").addEventListener("click", start);
 $("stop").addEventListener("click", () => finish("stopped"));
 $("export").addEventListener("click", () => {
@@ -355,10 +485,24 @@ function navigate() {
     else link.removeAttribute("aria-current");
   }
   if (selected !== "streaming" && activePlayer) video.pause();
+  if (selected === "infraestrutura") void refreshInfrastructure();
 }
 window.addEventListener("hashchange", navigate);
 navigate();
 window.addEventListener("pagehide", () => finish("stopped"));
+
+async function refreshInfrastructure() {
+  if (!controllerEnabled || refreshingEdges || $("infraestrutura").hidden || document.hidden) return;
+  refreshingEdges = true;
+  try {
+    await probeBrowser(sources);
+    renderDashboard(await control("/api/edges"), sources);
+  } catch {
+    $("infra-status").textContent = "Controller local indisponível. As medições anteriores podem estar vencidas.";
+  } finally {
+    refreshingEdges = false;
+  }
+}
 
 async function init() {
   try {
@@ -368,8 +512,13 @@ async function init() {
     // new URL normaliza a porta padrão para manter a comparação textual no loader.
     sources = config.sources.map(source => ({...source, url:new URL(source.url).origin}));
     catalogOrigin = new URL(config.catalog_origin).origin;
+    controllerEnabled = config.controller === true;
     $("source").replaceChildren(...sources.map(source => option(source.label, source.id)),
-      option("Seleção automática de servidor (futura)", "future", true));
+      option("Seleção automática de servidor", "automatic", !controllerEnabled));
+    $("policy").replaceChildren(...Object.entries(policies).filter(([key]) => key !== "manual").map(
+      ([key, label]) => option(label, key)));
+    if (!controllerEnabled) $("infra-status").textContent = "Inicie o perfil local do Controller para ver as medições.";
+    else void refreshInfrastructure();
     await refreshCatalog();
   } catch {
     view.catalogError = "Configuração do portal indisponível. Confira o serviço e recarregue a página.";
@@ -379,3 +528,5 @@ async function init() {
 }
 init();
 setInterval(() => { if (document.visibilityState === "visible") refreshCatalog(); }, 60000);
+
+setInterval(refreshInfrastructure, 2000);

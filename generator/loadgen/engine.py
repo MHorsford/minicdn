@@ -2,10 +2,12 @@
 """Planejamento determinístico, grupos e ciclo de vida do gerador."""
 import asyncio
 from collections import Counter
+from contextlib import AsyncExitStack
 from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import random
@@ -16,6 +18,7 @@ import aiohttp
 from . import hls
 from .http import NetworkError, Transport, require_lab
 from .report import dump, render
+from .routing import Routing
 
 
 def utc():
@@ -115,6 +118,7 @@ class Run:
         self.status = "preparing"
         self.active_run = None
         self.transport = None
+        self.routing = None
         self.samples = []
         self.edit_task = None
         self.start_wall = utc()
@@ -135,6 +139,8 @@ class Run:
             if client:
                 client["attempts"] += int(row["requested"])
                 client["bytes"] += row["bytes"]
+                if client.get("route") and row.get("decision_id") == client["route"]["decision_id"]:
+                    self.routing.metric(client["route"], row, client["samples"])
 
     async def control(self, path, destination="origin"):
         return await self.transport.get(destination,path,{"phase":"preflight","demand_id":None,
@@ -167,34 +173,83 @@ class Run:
         client["task"].add_done_callback(lambda _task: self.changed.set())
 
     async def consume(self, group, client):
-        plan=client["plan"]
-        arrival=self.epoch+plan["arrival_s"]
-        deadline=min(arrival+group.duration_s,self.epoch+self.scenario.cap(group.destination).duration_s,
-                     self.started+self.scenario.global_limits.duration_s)
+        plan = client["plan"]
+        arrival = self.epoch + plan["arrival_s"]
+        base_deadline = min(arrival + group.duration_s, self.started + self.scenario.global_limits.duration_s)
+        route = None
+        reporter = None
+        samples = []
+        client["route"] = None
+        client["samples"] = samples
         try:
-            async with asyncio.timeout_at(deadline):
-                await asyncio.sleep(max(0,arrival-self.clock()))
-                client["state"]="active"
-                for order,item in enumerate(plan["objects"],1):
-                    target=None if item["at_s"] is None else self.epoch+item["at_s"]
+            async with asyncio.timeout_at(base_deadline) as timer:
+                await asyncio.sleep(max(0, arrival - self.clock()))
+                if group.destination != "origin" and self.routing:
+                    route = await self.routing.open(group, plan)
+                    client["route"] = route
+                    reporter = asyncio.create_task(self.routing.maintain(route, samples))
+                elif group.destination == "automatic":
+                    raise NetworkError("controller-required")
+                destination = route["edge_id"] if route else group.destination
+                timer.reschedule(min(base_deadline, self.epoch + self.scenario.cap(destination).duration_s))
+                client["state"] = "active"
+                moved = False
+                for order, item in enumerate(plan["objects"], 1):
+                    target = None if item["at_s"] is None else self.epoch + item["at_s"]
                     if target is not None:
-                        await asyncio.sleep(max(0,target-self.clock()))
-                    await self.transport.get(group.destination,item["path"],{
-                        "phase":"demand","group_id":group.id,"client_id":plan["client_id"],
-                        "demand_id":f'{plan["client_id"]}:{order}',"kind":item["kind"],
-                        "media_id":plan["asset"]["media_id"],"version":plan["asset"]["version"],
-                        "representation":plan["asset"]["profile"],"extinf_s":item["extinf_s"],
-                        "planned_ms":None if target is None else self.transport.offset(target),
-                    },expected_sha=item["expected_sha"])
-                client["state"]="completed"
+                        await asyncio.sleep(max(0, target - self.clock()))
+                    context = {
+                        "phase": "demand", "group_id": group.id, "client_id": plan["client_id"],
+                        "demand_id": f'{plan["client_id"]}:{order}', "kind": item["kind"],
+                        "media_id": plan["asset"]["media_id"], "version": plan["asset"]["version"],
+                        "representation": plan["asset"]["profile"], "extinf_s": item["extinf_s"],
+                        "planned_ms": None if target is None else self.transport.offset(target),
+                        "session_id": route["session_id"] if route else None,
+                        "decision_id": route["decision_id"] if route else None, "route_retry": 0,
+                    }
+                    try:
+                        await self.transport.get(destination, item["path"], context, expected_sha=item["expected_sha"])
+                    except NetworkError as error:
+                        if (not route or moved or group.destination != "automatic" or
+                                not (error.retry or str(error) == "http-404")):
+                            raise
+                        await self.routing.report(route, samples)
+                        samples.clear()
+                        await self.reassign(group, plan, route, error)
+                        moved = True
+                        destination = route["edge_id"]
+                        timer.reschedule(min(base_deadline, self.epoch + self.scenario.cap(destination).duration_s))
+                        await self.transport.get(destination, item["path"],
+                                                 {**context, "decision_id": route["decision_id"], "route_retry": 1},
+                                                 expected_sha=item["expected_sha"])
+                client["state"] = "completed"
         except TimeoutError:
-            client["state"]="completed"
-            client["error"]="duration-limit"
+            client.update(state="completed", error="duration-limit")
         except NetworkError as error:
-            client.update(state="failed",error=str(error))
+            client.update(state="failed", error=str(error))
         except asyncio.CancelledError:
-            client["state"]="cancelled"
+            client["state"] = "cancelled"
             raise
+        finally:
+            if reporter:
+                reporter.cancel()
+                await asyncio.gather(reporter, return_exceptions=True)
+            if route:
+                try:
+                    await self.routing.report(route, samples)
+                finally:
+                    await self.routing.close(route)
+
+    async def reassign(self, group, plan, route, last_failure):
+        for delay in (0, 1.5, 1.5, 1.5, 1.5):
+            await asyncio.sleep(delay)
+            try:
+                await self.routing.reassign(route, group, plan)
+                return
+            except NetworkError as error:
+                if str(error) != "controller-http-409":
+                    raise
+        raise last_failure
 
     def tasks(self):
         return [client["task"] for g in self.groups.values() for client in g["clients"].values()
@@ -297,10 +352,14 @@ class Run:
         monitor=asyncio.create_task(self.monitor())
         with (self.directory/"requests.jsonl").open("w",encoding="utf-8") as output:
             self.output=output
-            async with Transport(self.scenario,self.record,self.started) as transport:
-                self.transport=transport
+            async with AsyncExitStack() as stack:
+                self.transport = await stack.enter_async_context(Transport(self.scenario, self.record, self.started))
                 try:
                     async with asyncio.timeout_at(self.started+self.scenario.global_limits.duration_s):
+                        if any(group.destination == "automatic" for group in self.scenario.groups) and os.getenv("LOAD_CONTROLLER") != "1":
+                            raise ValueError("O destino automatic requer o overlay local do Controller.")
+                        if os.getenv("LOAD_CONTROLLER") == "1":
+                            self.routing = await stack.enter_async_context(Routing(self))
                         self.catalog=await hls.catalogue(lambda path:self.control(path,"catalog"))
                         for spec in self.scenario.groups:
                             await self.prepare(spec)

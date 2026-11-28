@@ -1,0 +1,82 @@
+# Use como overlay de compose.loadgen.yml em uma bridge interna dedicada.
+services:
+  ingress:
+    image: python:3.13.11-slim-trixie@sha256:2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e
+    command: ["python", "/ingress.py"]
+    user: "10001:10001"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.25
+    mem_limit: 64m
+    pids_limit: 16
+    ports:
+      - "127.0.0.1:8090:8090"
+      - "127.0.0.1:47080:47080"
+      - "127.0.0.1:47089:47089"
+      - "127.0.0.1:47181:47181"
+      - "127.0.0.1:47182:47182"
+    volumes:
+      - ./scripts/controller_ingress.py:/ingress.py:ro
+    networks:
+      outside:
+        gw_priority: 10
+        ipv4_address: 10.229.45.2
+      lab:
+        ipv4_address: 10.229.44.8
+  portal:
+    build:
+      context: .
+      dockerfile: portal/Dockerfile
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.5
+    mem_limit: 192m
+    tmpfs: ["/tmp:size=8m"]
+    pids_limit: 48
+    environment:
+      CONTROLLER_LOCAL: "1"
+      CONTROLLER_SETTINGS: /config/controller.json
+      PORTAL_CATALOG_ORIGIN: http://127.0.0.1:47089
+      PORTAL_DIRECT_ORIGIN: http://127.0.0.1:47080
+      PORTAL_EDGE_01: http://127.0.0.1:47181
+      PORTAL_EDGE_02: http://127.0.0.1:47182
+    volumes:
+      - controller-log1:/observability/edge-01:ro
+      - ${CONTROLLER_CONFIG_FILE:-./portal/controller/config.example.json}:/config/controller.json:ro
+      - controller-log2:/observability/edge-02:ro
+    networks:
+      lab:
+        ipv4_address: 10.229.44.7
+  generator:
+    environment:
+      LOAD_CONTROLLER: "1"
+  origin:
+    volumes:
+      - ./origin/lab-diagnostic.conf:/etc/nginx/lab-origin/diagnostic.conf:ro
+  edge1:
+    environment:
+      EDGE_BROWSER_CACHE: no-store
+    volumes:
+      - ./edges/lab/status.conf:/etc/nginx/lab-status/status.conf:ro
+      - ./edges/lab/log.conf:/etc/nginx/lab-log/log.conf:ro
+      - ./edges/lab/probe.conf:/etc/nginx/lab-edge/probe.conf:ro
+      - controller-log1:/observability
+  edge2:
+    environment:
+      EDGE_BROWSER_CACHE: no-store
+    volumes:
+      - ./edges/lab/status.conf:/etc/nginx/lab-status/status.conf:ro
+      - ./edges/lab/log.conf:/etc/nginx/lab-log/log.conf:ro
+      - ./edges/lab/probe.conf:/etc/nginx/lab-edge/probe.conf:ro
+      - controller-log2:/observability
+networks:
+  outside:
+    external: true
+    name: minicdn-controller-ingress
+volumes:
+  controller-log1:
+  controller-log2:

@@ -89,3 +89,9 @@ A mesma aplicação FastAPI e a tabela SQLite de publicação fornecem o estado 
 **Decisão.** Usar aiohttp em contêiner próprio, uma tarefa por consumidor e um motor para CLI/API. A configuração do ensaio fixa uma rede interna, upstream local, caches separados e destinos simbólicos. A API fica no loopback do contêiner. A preparação valida os manifestos no Origin antes de congelar um plano independente de destino.
 
 **Consequências.** O ambiente permite comparar rotas controladas e identificar as tentativas. As métricas são observações HTTP. A seleção automática e a campanha completa seguem etapas separadas. [Definições e limites](loadgen.md)
+
+## ADR — Controller como módulo local do portal
+
+FastAPI já atende a interface do navegador. A mesma origem evita uma API de controle com CORS aberto e permite compartilhar o ciclo de vida da observação. A alternativa de um serviço separado acrescentaria uma porta e comunicação entre processos nesta fase. A implantação independente continua possível se houver necessidade de múltiplos processos. O registro em memória, com trava única, exige um worker e recomeça após reinício.
+
+O Docker Desktop deixou portas de contêineres exclusivamente internos sem publicação efetiva. A entrada TCP isolada fornece cinco mapeamentos fixos de loopback e mantém a bridge interna do Origin, Edges e gerador. O Controller fica fora da distribuição dos objetos. Logs passam por volumes dedicados e status por um listener privado. [Fronteiras de confiança](controller.md#contrato-e-fronteiras)

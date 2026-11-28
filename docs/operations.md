@@ -147,3 +147,7 @@ Use o modo downstream `EDGE_BROWSER_CACHE=no-store` para verificar a ida ao Edge
 ## Operar clientes virtuais
 
 O gerador tem contêiner, volume de resultados e rede próprios. Use os Edges do laboratório, com upstream interno conferido antes da carga. Acompanhe grupos pela CLI, pare a emissão com cancelamento explícito e copie os arquivos antes de desmontar uma sessão de teste. O comando stop preserva volume e logs. [Instalação, operação, análise e retorno aos mesmos artefatos](loadgen.md)
+
+## CDN Controller local
+
+Use a composição explícita de laboratório para estudar políticas de seleção e assimetria de carga. O portal do perfil padrão continua adequado para seleção manual. Verifique primeiro as duas bridges, os upstreams e o bind das portas. Conserve o mesmo projeto ao parar os serviços. [Início, checagem, execução e parada](controller.md#iniciar-o-laboratório)

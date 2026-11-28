@@ -79,3 +79,8 @@ dd { margin: .16rem 0 0; font-size: 1.08rem; font-weight: 650; font-variant-nume
   main { margin-top: 1.2rem; }
   .idle p { max-width: 15rem; text-align: center; }
 }
+
+.edge-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.edge-card > p { margin-top: .35rem; font-size: .82rem; }
+.edge-card dd { font-size: .98rem; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .edge-cards { grid-template-columns: minmax(0, 1fr); } }

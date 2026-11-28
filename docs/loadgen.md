@@ -84,7 +84,7 @@ O POST de início é idempotente para o mesmo ID e cenário no servidor ativo. G
 2. A preparação consulta playlists no Origin local, fora da janela de demanda. GET de master, playlist filha e segmentos entra no plano de cada consumidor conforme a mídia. As playlists entregues na execução devem ter o mesmo SHA-256 da preparação. O cliente não aquece os Edges nessa preparação.
 3. Ritmado agenda segmento k em chegada + max(0, soma dos EXTINF anteriores − prefetch). O cliente usa relógio monotônico e mede o atraso até a admissão do GET. O envio na conexão e a espera pelo pool têm campos próprios. Saturação depende da conclusão da tentativa anterior, por isso o trace conserva a ordem e a agenda causal, com prazo absoluto indisponível. Saturação inicia o próximo objeto após o anterior, sujeita aos limites. Rajada usa ondas de intervalo fixado para consumidores com chegada comum. Misto sorteia mídia/qualidade por cliente com uniforme ou Zipf sobre a ordem de assets. Dirigido usa a mesma política temporal com fonte fixa. Esses modos medem entrega HTTP.
 4. Chegada simultânea, gradual ou aleatória com seed define a primeira oportunidade por cliente. Redução seleciona os maiores IDs da coorte, aguarda o cancelamento e grava os IDs. IDs só aumentam. Os estados de tarefas distinguem iniciando, ativo, concluído, cancelado e falha. Loop é opt-in e sempre enfrenta limites por sessão e por execução. Os clientes deixam de emitir carga ao terminar a mídia ou atingir um limite. Uma exploração sem tarefas pode continuar aceitando comandos somente até o deadline global.
-5. O cenário congela seleção manual. automatic está reservado no contrato. A 04.4 usa representação fixa e entrega HTTP, sem selecionar qualidade como o HLS.js e sem simular buffer. As fases do Controller e do laboratório possuem suas próprias autorizações.
+5. O trace congela os objetos e os instantes de demanda. O destino `automatic` requer o overlay local do Controller. A representação permanece fixa para medir entrega HTTP.
 
 ## Dados e denominadores
 
@@ -111,3 +111,7 @@ Pergunta para a defesa. Por que o modo ritmado usa EXTINF e relógio monotônico
 Pergunta para a defesa. Por que o número de MISS não é offload exato? Revalidação, lock, erros, retries e tamanho do corpo separam as contagens. Para comparar economia, reconcilie demanda e logs do Origin em janelas equivalentes.
 
 [Validação da 04.4](validation.md#fase-044--gerador-http) · [Rastreamento no aiohttp 3.14.5](https://docs.aiohttp.org/en/v3.14.5/tracing_reference.html)
+
+## Roteamento pelo Controller da 04.5
+
+O overlay local habilita `destination: "automatic"` e a escolha de `policy` por grupo. As opções são `adaptive`, `least-load`, `least-latency`, `round-robin` e `random`. Grupos dirigidos continuam funcionando e, no overlay, registram sessões manuais. A qualidade permanece fixa. As reservas concorrentes respeitam o teto local do destino antes de cada atribuição ou troca. As requests mantêm a fonte realmente usada e os IDs de sessão/decisão. O trace preserva a demanda sem acrescentar rota. [Cenário e operação](controller.md#iniciar-o-laboratório)
