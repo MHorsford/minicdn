@@ -119,3 +119,13 @@ Use `compose.edges.yml` com o `.env.edges` compartilhado para consultar a VPS. P
 ## Catálogo público — 04.1
 
 Use o catálogo somente para leitura da lista e dos detalhes publicados. Ele não exige a senha do painel. O teste isolado cobre paginação, filtros, proxy/CORS, limites e a falha do Manager com HLS preservado. O modelo de publicação do catálogo por HTTPS requer autorização própria de implantação. [Comandos e contrato](public-catalog.md)
+
+## Publicação adaptativa — 04.2
+
+No upload, selecione **Qualidade adaptativa (ABR)**, resolução máxima e duração alvo. O painel indica a representação atual. O botão **Abrir player** usa o master e habilita adaptação no HLS.js ou no player nativo. Publicações fixas e antigas continuam com uma playlist única. Publique com antecedência e use o intervalo sem transcodificação para a apresentação.
+
+Se o vídeo gerar menos de duas resoluções distintas, envie em modo fixo. Se falhar por espaço, examine o espaço livre de mídia e staging e o arquivo de log do Manager. A margem inicial usa a soma das representações e o prazo de conversão é compartilhado. Após confirmar a integridade do armazenamento, trate o material de quarentena pelo procedimento já descrito acima.
+
+Na exclusão ABR, todas as variantes saem juntas do Origin. Cópias de cache podem continuar até a expiração. Em restauração, use projeto Compose com volumes vazios. A opção `restore-fixed` é exclusiva para preparar rollback de snapshot de esquema 0. Antes de retornar ao Manager antigo, preserve os volumes ABR e faça o backup misto com a imagem nova.
+
+[Guia de ABR](adaptive-hls.md) · [Atualização e rollback na VPS](deployment-vps.md#atualização-conjunta-do-catálogo-e-do-abr)

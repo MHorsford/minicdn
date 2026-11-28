@@ -61,3 +61,13 @@ Dois contêineres locais, template compartilhado, volumes independentes e polít
 ## ADR — Expor catálogo por duas rotas estritas
 
 A mesma aplicação FastAPI e a tabela SQLite de publicação fornecem o estado dos vídeos. Uma projeção SQL e modelos públicos separam a leitura do contrato administrativo. O proxy no host encaminha somente as rotas GET de catálogo. Expor esse proxy dentro do contêiner Origin adicionaria uma dependência a um serviço hoje independente. CORS usa origens explícitas e o cache do catálogo fica desligado. [Contrato e evidências](public-catalog.md)
+
+## ADR — ABR sequencial e esquema versionado
+
+**Contexto.** O Origin entrega uma árvore imutável e o Manager mantém catálogo e recuperação em um único processo com uma fila. O ambiente alvo tem 1 vCPU.
+
+**Alternativas.** Codificar várias saídas ao mesmo tempo com `var_stream_map` ou em processos paralelos. Normalizar qualidades em uma tabela filha. Voltar a versão de código usando o mesmo catálogo migrado.
+
+**Decisão.** Codificar sequencialmente e calcular o master com o resultado medido. Gravar as qualidades como JSON validado no registro do SQLite, dentro da intenção de publicação. Preservar o layout fixo e executar o retorno à versão antiga exclusivamente em volumes novos restaurados com `restore-fixed`.
+
+**Consequências.** Conversão dura a soma dos trabalhos e a mesma mídia ocupa mais espaço. O prazo e o disco têm um orçamento compartilhado. Em rollback, dados posteriores ao snapshot ficam sob a revisão compatível e exigem reconciliação se houver nova escrita. [Guia e limitações](adaptive-hls.md)

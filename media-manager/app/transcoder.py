@@ -29,14 +29,15 @@ class MediaInterrupted(MediaError):
     pass
 
 
-def probe(source, settings):
+def probe(source, settings, deadline):
     command = ["ffprobe", "-v", "error", *INPUT_OPTIONS, "-threads", str(settings.threads),
                "-select_streams", "v", "-show_entries",
-               "format=duration:format_tags=major_brand:stream=width,height:stream_disposition=attached_pic",
+               "format=duration:format_tags=major_brand:stream=width,height:stream_disposition=attached_pic:stream_side_data=rotation",
                "-of", "json", str(source)]
+    timeout = min(remaining(deadline), 30)
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
         try:
-            output, _ = process.communicate(timeout=min(settings.process_timeout, 30))
+            output, _ = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as error:
             process.kill()
             process.communicate()
@@ -59,11 +60,26 @@ def probe(source, settings):
         raise MediaError("Envie um MP4 legível com pelo menos uma faixa de vídeo.") from error
     if duration > settings.max_duration:
         raise MediaError(f"O vídeo ultrapassa {settings.max_duration} segundos.")
-    return duration
+    video = videos[0]
+    width, height = video["width"], video["height"]
+    rotation = next((item["rotation"] for item in video.get("side_data_list", [])
+                     if "rotation" in item), 0)
+    if rotation % 180 == 90:
+        width, height = height, width
+    return duration, width, height
 
 
-def inspect_hls(directory):
+def remaining(deadline):
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise MediaError("Tempo de conversão esgotado.")
+    return seconds
+
+
+def playlist_segments(directory):
     playlist = directory / "index.m3u8"
+    if playlist.is_symlink() or not playlist.is_file():
+        raise MediaError("Manifesto HLS inválido.")
     lines = playlist.read_text(encoding="utf-8").splitlines()
     if (not lines or lines[0] != "#EXTM3U" or "#EXT-X-PLAYLIST-TYPE:VOD" not in lines
             or lines[-1] != "#EXT-X-ENDLIST"):
@@ -96,26 +112,34 @@ def inspect_hls(directory):
             pending_duration = None
     if not segments or len(set(segments)) != len(segments) or pending_duration is not None:
         raise MediaError("A lista de segmentos HLS está incompleta ou duplicada.")
-    duration = sum(durations)
-    segment_bytes = sum(segment.stat().st_size for segment in segments)
-    meta = {"duration": duration, "segments": len(segments),
+    return list(zip(segments, durations)), lines
+
+
+def inspect_hls(directory):
+    items, _ = playlist_segments(directory)
+    duration = sum(seconds for _, seconds in items)
+    segment_bytes = sum(segment.stat().st_size for segment, _ in items)
+    meta = {"duration": duration, "segments": len(items),
             "bitrate": round(segment_bytes * 8 / duration),
-            "bytes": segment_bytes + playlist.stat().st_size}
-    return meta, {segment.name for segment in segments}
+            "bytes": segment_bytes + (directory / "index.m3u8").stat().st_size}
+    return meta, {segment.name for segment, _ in items}
 
 
-def ffmpeg_command(source, stage, row, settings):
+def ffmpeg_command(source, stage, row, settings, adaptive=False):
     width, height, bitrate = PROFILES[row["profile"]]
     seconds = row["segment_seconds"]
     threads = str(settings.threads)
+    filters = (f"scale=w='min(iw,{width})':h='min(ih,{height})':"
+               "force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30")
+    # O FFmpeg normaliza a origem temporal em comum para preservar diferenças entre áudio e vídeo.
+    adaptive_options = ["-bf", "0", "-profile:a", "aac_low", "-threads:a", threads] if adaptive else []
     return [
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror",
         "-progress", "pipe:1", "-stats_period", "0.5",
         *INPUT_OPTIONS, "-threads", threads, "-filter_threads", threads,
         "-i", str(source), "-map", "0:V:0", "-map", "0:a:0?",
         "-map_metadata", "-1", "-map_chapters", "-1",
-        "-vf", f"scale=w='min(iw,{width})':h='min(ih,{height})':"
-               "force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30",
+        "-vf", filters, *adaptive_options,
         "-c:v", "libx264", "-threads:v", threads, "-pix_fmt", "yuv420p",
         "-preset", "fast", "-b:v", str(bitrate), "-maxrate", str(bitrate),
         "-bufsize", str(2 * bitrate), "-g", str(seconds * 30), "-sc_threshold", "0",
@@ -128,17 +152,18 @@ def ffmpeg_command(source, stage, row, settings):
     ]
 
 
-def transcode(source, stage, row, settings, stopped, report):
-    duration = probe(source, settings)
-    report(duration=duration, progress_seconds=0.0)
-    rate = PROFILES[row["profile"]][2] + 128_000
-    estimate = math.ceil(duration * rate / 8 * 1.25) + 8 * MIB
+def check_space(stage, duration, profiles, settings):
+    rate = sum(PROFILES[profile][2] + 128_000 for profile in profiles)
+    estimate = math.ceil(duration * rate / 8 * 1.25) + len(profiles) * 8 * MIB
     if shutil.disk_usage(stage).free < settings.min_free + estimate:
         raise MediaError("Espaço insuficiente para converter o vídeo.")
-    deadline = time.monotonic() + settings.process_timeout
+
+
+def encode_hls(source, stage, row, settings, stopped, report, deadline, adaptive=False):
+    remaining(deadline)
     output_buffer = b""
     stderr_sample = bytearray()
-    with subprocess.Popen(ffmpeg_command(source, stage, row, settings),
+    with subprocess.Popen(ffmpeg_command(source, stage, row, settings, adaptive),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         try:
             with selectors.DefaultSelector() as streams:
@@ -180,6 +205,13 @@ def transcode(source, stage, row, settings, stopped, report):
                 process.kill()
                 process.wait()
 
+
+def transcode(source, stage, row, settings, stopped, report):
+    deadline = time.monotonic() + settings.process_timeout
+    duration, _, _ = probe(source, settings, deadline)
+    report(duration=duration, progress_seconds=0.0)
+    check_space(stage, duration, [row["profile"]], settings)
+    encode_hls(source, stage, row, settings, stopped, report, deadline)
     meta, _ = inspect_hls(stage)
     if meta["duration"] > settings.max_duration + 1 / 30:
         raise MediaError("A duração real do vídeo ultrapassa o limite.")
@@ -188,7 +220,7 @@ def transcode(source, stage, row, settings, stopped, report):
             ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-threads",
              str(settings.threads), "-select_streams", "v:0", "-show_entries",
              "stream=width,height", "-of", "csv=p=0", str(stage / "segment00000.ts")],
-            timeout=15, capture_output=True, check=True, text=True,
+            timeout=min(15, remaining(deadline)), capture_output=True, check=True, text=True,
         )
         width, height = map(int, result.stdout.splitlines()[0].split(",")[:2])
     except (subprocess.SubprocessError, ValueError, IndexError) as error:

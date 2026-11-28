@@ -17,6 +17,12 @@
         <label>Título <input name="title" required maxlength="120"></label>
         <label>Arquivo MP4 <input name="file" type="file" accept="video/mp4,.mp4" required></label>
         <div class="profiles">
+          <label>Publicação
+            <select name="stream_type">
+              <option value="fixed">Qualidade fixa</option>
+              <option value="adaptive">Qualidade adaptativa (ABR)</option>
+            </select>
+          </label>
           <label>Resolução máxima
             <select name="profile">
               <option value="720p">720p · 2,5 Mb/s</option>

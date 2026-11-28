@@ -3,13 +3,14 @@ set -euo pipefail
 umask 077
 mode=${1:-}
 archive=${2:-}
-if [[ -z "$archive" || ( "$mode" != backup && "$mode" != restore ) ]]; then
-  printf 'Uso: bash scripts/backup.sh backup|restore arquivo.tar.gz\n' >&2
+if [[ -z "$archive" || ( "$mode" != backup && "$mode" != restore && "$mode" != restore-fixed ) ]]; then
+  printf 'Uso: bash scripts/backup.sh backup|restore|restore-fixed arquivo.tar.gz\n' >&2
   exit 2
 fi
 archive=$(realpath -m -- "$archive")
 cd "$(dirname "$0")/.."
-if [[ -n "$(docker compose ps --services)" ]]; then
+active=$(docker compose ps --services)
+if [[ -n "$active" ]]; then
   printf 'Pare os serviços deste projeto com docker compose stop antes de continuar.\n' >&2
   exit 1
 fi
@@ -44,6 +45,10 @@ else
     printf 'SHA-256 do arquivo diverge do registrado. Restauração cancelada.\n' >&2
     exit 1
   fi
-  snapshot import < "$archive"
+  if [[ "$mode" == restore-fixed ]]; then
+    snapshot import-fixed < "$archive"
+  else
+    snapshot import < "$archive"
+  fi
   printf 'Backup restaurado e verificado. Inicie o Compose.\n'
 fi

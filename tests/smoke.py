@@ -62,8 +62,10 @@ def request(url, expected=200, method="GET", data=None, headers=None, authentica
         return response.headers, body
 
 
-def submit(title, source, expected=202, profile="720p", segment=2):
+def submit(title, source, expected=202, profile="720p", segment=2, stream_type=None):
     fields = {"title": title, "profile": profile, "segment_seconds": str(segment)}
+    if stream_type is not None:
+        fields["stream_type"] = stream_type
     body = bytearray()
     for name, value in fields.items():
         body.extend(f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
@@ -89,7 +91,7 @@ def status(media_id, expected, retry=True):
     raise AssertionError((expected, row["status"], row["error"]))
 
 
-def verify_hls(row, has_audio):
+def verify_hls(row, has_audio, expected_duration=8):
     url = row["hls_url"]
     assert url.startswith(ORIGIN + "/videos/")
     headers, manifest = request(url, headers={"Origin": MANAGER})
@@ -109,7 +111,7 @@ def verify_hls(row, has_audio):
     assert "#EXT-X-PLAYLIST-TYPE:VOD" in lines
     durations = [float(line[8:].partition(",")[0]) for line in lines if line.startswith("#EXTINF:")]
     names = [line for line in lines if line and not line.startswith("#")]
-    assert len(names) == len(durations) == row["segments"] and 7.9 <= sum(durations) <= 8.1
+    assert len(names) == len(durations) == row["segments"] and abs(sum(durations) - expected_duration) <= 0.1
     segment_bytes = 0
     folder = url.rsplit("/", 1)[0]
     first_hash = None

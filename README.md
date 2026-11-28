@@ -1,4 +1,4 @@
-# Mini-CDN experimental — Fase 01
+# Mini-CDN experimental
 
 Ambiente local de vídeo sob demanda para Redes Multimídia (EN05228), FACOMP/UFPA. Um painel FastAPI recebe MP4, processa em fila e publica HLS VOD. O Nginx entrega o manifesto e os segmentos diretamente ao navegador. A validação da fase está em [docs/validation.md](docs/validation.md).
 
@@ -32,7 +32,7 @@ Em `.env`, preencha `ADMIN_PASSWORD` com uma senha ASCII exclusiva de pelo menos
 
 1. Gere um MP4 sintético de oito segundos com `bash scripts/generate-demo.sh audio demo-com-audio.mp4`. Para selecionar um arquivo do Debian no Windows, abra `explorer.exe .` na raiz do projeto. A opção `silent` gera um vídeo sem áudio.
 2. Abra o painel, autentique-se com `ADMIN_USER` e `ADMIN_PASSWORD`, informe o título e selecione o MP4. Use **720p** e **2 segundos** para o primeiro teste.
-3. Clique em **Enviar e converter**. A barra de upload acompanha o envio. O cartão da biblioteca acompanha a fila e o tempo processado pelo FFmpeg.
+3. Escolha qualidade fixa ou adaptativa (ABR), a resolução máxima e a duração alvo de 2, 4, 6 ou 10 s. Clique em **Enviar e converter**. A barra de upload acompanha o envio. O cartão da biblioteca acompanha a fila e o tempo processado pelo FFmpeg.
 4. Quando aparecer **Publicado**, clique em **Copiar URL** ou **Abrir player**. Inicie a reprodução pelo controle do vídeo. A URL aponta para `/videos/<id>/<versão>/index.m3u8` na porta do Origin.
 5. Compare os acessos ao manifesto e aos segmentos no Origin com `docker compose logs -f origin`. Guarde o MP4 original com você. O Manager elimina a cópia de trabalho quando encerra a tarefa.
 
@@ -55,7 +55,11 @@ Se surgir `Cannot connect to the Docker daemon`, confira o Docker Desktop, a int
 
 Para a topologia HTTPS, as variáveis de produção, a recuperação e o acesso direto por HTTPS ao painel com Basic Auth, consulte o [manual de implantação](docs/deployment-vps.md) e o [guia de segurança e acesso SSH](docs/security.md).
 
-## Catálogo público em desenvolvimento
+## Streaming adaptativo
+
+O modo fixo preserva os links e o formato legado. O modo ABR codifica pelo menos duas qualidades distintas em sequência, publica um master e mostra o progresso por representação. Use a opção fixa para entradas que comportam uma única resolução. Em atualização ou rollback, trabalhe com backups verificados e volumes separados. [Guia e comandos de operação](docs/adaptive-hls.md) · [Validação local](docs/validation.md#fase-042--streaming-adaptativo)
+
+## Catálogo público
 
 A revisão local oferece listagem e detalhe de mídias publicadas em `/api/v1/catalog`. Consulte o contrato, a política CORS e o teste isolado. [Catálogo público](docs/public-catalog.md)
 

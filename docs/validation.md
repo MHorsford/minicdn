@@ -152,3 +152,46 @@ A implementação foi verificada em Docker Desktop e Debian WSL2, x86_64, Engine
 | Modelo HTTPS | **Sintaxe aprovada.** `nginx -t` em contêiner sem rede, com certificado sintético e os mesmos includes de catálogo. |
 
 O limite total do virtual host está configurado e passou na validação de sintaxe. O ensaio de conexões exercitou o limite por IP, sem forçar o limite total com múltiplas origens. Os tempos são limites operacionais iniciais e a validação não estabelece capacidade da VPS. Aplicação remota e comportamento no portal dependem de entregas próprias. [Reprodução e contrato](public-catalog.md)
+
+## Fase 04.2 — Streaming adaptativo
+
+Execução local em Debian WSL2 com Docker Desktop e mídias sintéticas. O perfil de execução do Manager é 1 CPU, 768 MiB e 96 PIDs. O FFmpeg usa uma thread por encoder por padrão. Essas cotas verificam o laboratório. A execução não mede o desempenho da VPS.
+
+### Reproduzir os gates B01–B06
+
+Pré-requisitos do laboratório: Docker Compose, Bash com GNU timeout, Git com o histórico da 04.1, Python 3, FFmpeg e OpenSSL já disponíveis. Para a troca no navegador, disponibilize Node, Playwright e Chrome/Chromium de uma instalação existente. O Compose da aplicação distribui HLS.js fixo e não precisa destes três últimos componentes.
+
+~~~bash
+# Preencha os caminhos da sua instalação Playwright/Chrome para o teste de navegador.
+export ABR_NODE=/caminho/para/node
+export ABR_CHROME=/caminho/para/chrome
+export ABR_PLAYWRIGHT=/caminho/para/node_modules/playwright
+timeout -k 180s 19m bash tests/run_phase04_2.sh "/tmp/minicdn-abr-$(date +%s)"
+~~~
+
+No WSL com Node nativo do Windows, use o caminho Linux de `node.exe`, os caminhos Windows de `ABR_CHROME` e `ABR_PLAYWRIGHT` e um `ABR_BROWSER_TMP` sob `/mnt/c`. Sem `ABR_NODE`, o roteiro segue com a decodificação FFmpeg e registra a troca no navegador como não executada. Cada execução usa as portas de loopback 47080, 47083, 47089, 47181 e 47182, projetos Compose exclusivos em uma única rede de laboratório, credencial efêmera, upstream local explícito, cópia do código 04.1 e armazenamento isolado. Em saída, erro ou sinal, para seus contêineres e preserva logs, volumes e os backups sintéticos sob `backups/` ignorado pelo Git.
+
+Se o Docker esgotar as sub-redes automáticas, `ABR_TEST_NETWORK` permite reaproveitar uma rede exclusiva de laboratório ABR sem contêineres conectados. O roteiro confere o rótulo e os endpoints dessa rede e usa volumes novos.
+
+A regressão dedicada da 04.1 usa as mesmas primeiras três portas. Execute após a parada da 04.2. [Comando da 04.1](#fase-041--catálogo-público-e-cors-27112026)
+
+### Resultado observado em 27/11/2026
+
+| Gate | Estado | Evidência |
+|---|---|---|
+| B01 | PASSOU | Snapshot da revisão 04.1 com esquema 0 restaurado em volumes novos e migrado para 1. Catálogo, URL fixa e dois SHA-256 legados preservados. Nova publicação fixa decodificada por HTTP. |
+| B02 | PASSOU | Job de 8,4 s gerou 640 × 360, 854 × 480 e 1280 × 720. Entrada menor gerou duas qualidades, incluindo 800 × 450 sem upscale. Foram observados cortes de 2, 4, 6 e 10 s, GOP e PTS de vídeo alinhados, áudio muxado e vídeo sem áudio. Chrome/HLS.js reproduziu e trocou de 640 para 854 pixels de largura. |
+| B03 | PASSOU | Ordem observada 360p → 480p → 720p, progresso por perfil, uma tarefa de conversão, 1 thread, quota de 1 CPU/768 MiB/96 PIDs. Fila 4 com POST 429 acima do limite, exclusão 409 durante upload e vagas liberadas. Orçamento único de prazo e espaço, com teste de parada por reserva insuficiente. |
+| B04 | PASSOU | SIGKILL real na segunda representação, ENOSPC real em tmpfs durante codificação, falha de espaço antes de rename e falha SQLite após rename. O catálogo omitiu transições incompletas, a recuperação idempotente preservou o conteúdo e o teste de módulo legado passou. |
+| B05 | PASSOU | Restore misto preservou 36 hashes ABR e dois legados, com exclusão da árvore adaptativa em volumes de teste. `restore-fixed` rejeitou o backup misto. O código 04.1 rodou em volumes novos restaurados do snapshot anterior e preservou a URL e os hashes legados. |
+| B06 | PASSOU | Nos dois Edges, master/variantes/segmentos preservaram MIME e SHA-256 e passaram de MISS para HIT. Houve 206, 304, CORS previsto, bloqueios de método, query, URI não canônica e link simbólico. TLS local retornou 502 sem CA, 200 com a CA, 502 com nome divergente. Com Manager parado o catálogo retornou 504, o Origin entregou HLS e ambos os Edges responderam HIT. |
+
+**Cotas e consumo.** `cpu.max = 100000 100000`, `memory.max = 805306368` e `pids.max = 96` no Manager. O job de 8,4 s com três representações demorou 28,88 s entre o POST e o polling de conclusão. A amostra de `memory.peak` foi de 232.058.880 bytes (221,3 MiB) e `cpu.stat` contabilizou 60,45 s de CPU desde a partida, incluindo os outros jobs e a decodificação do teste.
+
+**Regressões.** Fase 01, upload fixo por padrão e explícito, autenticação, MIME, HEAD, Range, ETag e decodificação. Fase 01.1, 15 testes de recuperação e persistência, recusa HTTP 507 em tmpfs cheia, SIGKILL, migração e snapshots. Fase 03, regressão direcionada dos dois Edges, cache, erros, CORS e TLS. Fase 04.1, P01–P03 novamente aprovados na suíte dedicada. As medições ficam no repositório acadêmico, em `evidence/phase04/20261127-abr-local/`.
+
+**Ciclo de vida.** Iniciados Manager, Origin e proxy de catálogo em projetos de laboratório, dois Edges, um servidor TLS de teste, contêineres descartáveis de módulos/backup e uma sessão Chrome. Serviços foram parados por etapas, navegador foi fechado e processos de teste finalizaram. Contêineres parados, volumes, backups sintéticos e logs foram preservados. O inventário encontrou zero contêineres em execução ou pausados de teste.
+
+### O que não se conclui a partir do ensaio
+
+Taxa de codificação, uso de memória, duração e tamanho dos fixtures não estimam capacidade sustentada, carga de usuários, estabilidade de adaptação sob degradação ou QoE. O ensaio verificou publicação e protocolo. O cenário real da VPS depende de autorização e validação próprios. A restauração exercitada usa o baseline local da 04.1, enquanto a versão atualmente implantada foi registrada na Fase 02. [Procedimento coordenado](deployment-vps.md#atualização-conjunta-do-catálogo-e-do-abr)

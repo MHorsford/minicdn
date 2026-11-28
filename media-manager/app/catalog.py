@@ -3,8 +3,19 @@ import sqlite3
 from threading import Lock
 
 
+SCHEMA_VERSION = 1
+ABR_COLUMNS = (
+    "stream_type TEXT NOT NULL DEFAULT 'fixed' CHECK(stream_type IN ('fixed','adaptive'))",
+    "variants_json TEXT",
+    "active_profile TEXT",
+    "variant_number INTEGER",
+    "variant_total INTEGER",
+    "variant_seconds REAL",
+)
+
 _PUBLIC_MEDIA = """
-    SELECT id, version, title, profile, segment_seconds, duration, width, height, bitrate, segments
+    SELECT id, version, title, profile, segment_seconds, duration, width, height, bitrate, segments,
+           stream_type, variants_json
     FROM media
     WHERE status = 'publicado'
       AND length(id) = 32 AND id NOT GLOB '*[^0-9a-f]*'
@@ -20,6 +31,10 @@ class Catalog:
             mode = db.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
             if mode != "delete":
                 raise RuntimeError("Não foi possível ativar o journal de rollback do catálogo.")
+            db.execute("BEGIN IMMEDIATE")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, SCHEMA_VERSION):
+                raise RuntimeError("Versão do catálogo não suportada.")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS media (
                     id TEXT PRIMARY KEY, version TEXT NOT NULL,
@@ -31,6 +46,10 @@ class Catalog:
                     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
                 )
             """)
+            if version == 0:
+                for column in ABR_COLUMNS:
+                    db.execute(f"ALTER TABLE media ADD COLUMN {column}")
+                db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     @contextmanager
     def connect(self):

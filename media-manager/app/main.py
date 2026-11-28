@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
+import json
 import logging
 import os
 import sqlite3
@@ -84,8 +85,12 @@ def panel():
 
 
 def representation(row, settings):
-    fields = {key: value for key, value in row.items() if key != "version"}
-    path = f"/videos/{row['id']}/{row['version']}/index.m3u8"
+    fields = {key: value for key, value in row.items() if key not in {"version", "variants_json"}}
+    adaptive = row["stream_type"] == "adaptive"
+    manifest = "master.m3u8" if adaptive else "index.m3u8"
+    if adaptive and row["status"] == "publicado":
+        fields["qualities"] = json.loads(row["variants_json"])
+    path = f"/videos/{row['id']}/{row['version']}/{manifest}"
     fields["hls_url"] = settings.origin + path if row["status"] == "publicado" else None
     return fields
 

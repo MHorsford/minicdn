@@ -92,3 +92,35 @@ O operador relatou a revogação da exceção temporária de sudo e a verificaç
 ## Preparação para a 04.1
 
 A revisão de desenvolvimento acrescenta `catalog-http.conf` e `catalog-location.conf` ao modelo de proxy HTTPS. O primeiro pertence ao contexto `http`. O segundo pertence exclusivamente ao vhost de mídia. Para uma implantação futura, alinhe a origem do portal, preserve o vhost Admin e valide backup, rollback e sintaxe antes de recarregar. A VPS segue a revisão de aplicação registrada acima. [Contrato e modelo do catálogo](public-catalog.md)
+
+## Atualização conjunta do catálogo e do ABR
+
+Este procedimento requer autorização específica para a VPS. A validação da 04.2 é local. Use as revisões e os nomes de volume verificados para a implantação real. O roteiro usa `minicdn` como projeto atual e `minicdn-abr` como projeto novo. Confira com `docker compose ls` e `docker volume ls`; um nome igual ao existente invalida o isolamento.
+
+1. Empacote a revisão limpa pelo `git archive`, verifique SHA-256 antes e depois da transferência e construa o Manager candidato. Registre a revisão, imagem, projeto, data e checksum. Salve a configuração ativa do Nginx do host e a revisão anterior. Se possível, ensaie em portas de loopback diferentes com `ORIGIN_URL` e `MANAGER_URL` locais.
+2. Abra uma janela de manutenção, suspenda os uploads, confirme que a fila terminou e pare os serviços atuais para fazer um snapshot coerente. Exporte com `scripts/backup.sh backup`, conferindo o projeto e o arquivo de ambiente. Faça uma cópia privada em outro host e verifique novamente o SHA-256. Mantenha espaço para o dump, a extração e dois conjuntos de volumes. O modo `restore` exige volumes vazios.
+3. Na pasta da nova revisão, disponibilize a imagem para o novo projeto. Restaure o snapshot pré-ABR nos volumes novos e deixe os volumes anteriores desligados e preservados. Execute somente a versão nova sobre o novo projeto. Exemplo após verificar o projeto e as variáveis do passo anterior.
+
+~~~sh
+sudo docker compose -p minicdn-abr --env-file /srv/minicdn/.env build media-manager
+sudo env COMPOSE_PROJECT_NAME=minicdn-abr COMPOSE_ENV_FILES=/srv/minicdn/.env \
+  bash scripts/backup.sh restore /srv/minicdn/backups/pre-abr.tar.gz
+sudo docker compose -p minicdn-abr --env-file /srv/minicdn/.env up -d --no-build --wait
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8083/healthz
+~~~
+
+4. Antes de publicar ABR, confira URLs e hashes das mídias fixas, catálogo, saúde dos dois serviços e limites de CPU, RAM e disco. O Origin Docker continua estático. Integre `origin/catalog-http.conf` no contexto HTTP e `origin/catalog-location.conf` somente no vhost HTTPS do Origin, apontando o upstream `minicdn_catalog_backend` a `127.0.0.1:8083`. Use uma configuração candidata, `nginx -t` e recarga. Preserve ACME, TLS, limites do Admin e portas privadas. Confira CORS, códigos de lista/detalhe e bloqueio de métodos. Registre também a versão do vhost ativado.
+5. Valide upload sintético fixo/ABR, integridade e reprodução. Atualize os Edges que precisem consumir caminhos ABR com uma versão que reconheça as variantes. Um Edge antigo continua entregando mídia fixa e retorna 404 para as rotas novas. No futuro, o custo de ingestão deve ser medido na janela autorizada e separado de qualquer benchmark.
+
+### Rollback ao Manager anterior ao ABR
+
+O limite operacional é o começo da escrita na versão nova. Desde a migração do esquema, o procedimento usa volumes de rollback separados. Assim que houver alterações ou publicações novas, retornar ao snapshot pré-ABR torna esses dados temporariamente indisponíveis. Antes da troca, congele a escrita, faça um backup misto da revisão nova, confira o checksum e preserve os volumes com ABR desligados. Compartilhe com o responsável o inventário de dados pós-snapshot e obtenha aprovação para retornar a esse ponto.
+
+1. Prepare outro projeto vazio. Use a **imagem nova** para `scripts/backup.sh restore-fixed` com o snapshot pré-migração. O modo verifica SHA-256 e versão zero do catálogo, rejeita o layout adaptativo e só ativa conteúdo após as validações. Backup misto ou snapshot já migrado é recusado. Se houver falha, mantenha os volumes isolados e abra outro projeto após investigação.
+2. Use a **revisão antiga** somente nesses volumes restaurados pré-migração, no mesmo nome de projeto que recebeu o restore. Confira antecipadamente o mapeamento de volumes, as portas e o identificador da imagem. Suba e valide URL e SHA-256 dos objetos fixos. Reponha a configuração Nginx anterior à ativação do catálogo se o Manager de destino ainda não tiver a API pública. Valide sintaxe, HTTPS e ACME.
+3. Registre revisão, volumes ativos e momento da última escrita admitida. Para voltar ao ABR, recoloque o projeto preservado com a revisão compatível ou restaure a cópia mista em volumes novos com `restore`. Reconcilie separadamente alterações realizadas depois do retorno ao esquema antigo. A ferramenta mantém snapshots independentes e não mescla catálogos.
+
+Trocar apenas a pasta ou o symlink da revisão, mantendo os volumes ABR sob o Manager antigo, pode provocar quarentena na inicialização. O retorno local exercita o baseline 04.1. A correspondência da imagem histórica da VPS precisa ser conferida na janela autorizada.
+
+[Implementação ABR](adaptive-hls.md) · [Resultados locais](validation.md)

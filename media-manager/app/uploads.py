@@ -43,7 +43,7 @@ class UploadParts:
         disposition, attributes = parse_options_header(self.headers.get(b"content-disposition", b""))
         name = attributes.get(b"name", b"").decode("ascii", errors="replace")
         if (disposition != b"form-data" or name in self.seen or
-                name not in {"title", "profile", "segment_seconds", "file"} or
+                name not in {"title", "profile", "segment_seconds", "stream_type", "file"} or
                 (name == "file") != (b"filename" in attributes)):
             raise HTTPException(400, "Envie um arquivo e os campos do formulário uma única vez.")
         self.name = name
@@ -120,7 +120,10 @@ async def receive_upload(request, path, settings):
     title = parts.values.get("title", "")
     profile = parts.values.get("profile", "720p")
     segment = parts.values.get("segment_seconds", "2")
+    stream_type = parts.values.get("stream_type", "fixed")
     if (not 1 <= len(title) <= 120 or not title.isprintable() or profile not in PROFILES or
+            stream_type not in {"fixed", "adaptive"} or
             segment not in {str(value) for value in SEGMENT_TIMES}):
         raise HTTPException(422, "Verifique o título, a resolução e a duração dos segmentos.")
-    return {"title": title, "profile": profile, "segment_seconds": int(segment)}
+    return {"title": title, "profile": profile, "segment_seconds": int(segment),
+            "stream_type": stream_type}

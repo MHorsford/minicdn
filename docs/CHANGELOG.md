@@ -1,5 +1,12 @@
 # Histórico de mudanças
 
+## 2026-11-27 — Fase 04.2
+
+- Adiciona publicação HLS fixa ou adaptativa com 2 a 3 variantes sequenciais e segmentos alvo de 2/4/6/10 s.
+- Migra SQLite preservando mídias, URLs fixas e os contratos da API pública. Amplia as allowlists do Origin e dos Edges com as rotas ABR.
+- Valida integridade e estados de publicação, acrescenta restauração pré-migração para rollback seguro e documenta a atualização conjunta localmente.
+- Incorpora inventário, timeouts, parada e preservação de evidências ao ciclo permanente de testes. [Matriz da 04.2](validation.md#fase-042--streaming-adaptativo)
+
 ## 2026-11-27 — Fase 04.1
 
 - Catálogo público paginado para listagem e detalhe de HLS fixo publicado, com modelos próprios e sem migração do SQLite.

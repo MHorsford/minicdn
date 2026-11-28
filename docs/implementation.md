@@ -91,3 +91,18 @@ A composição de publicação continua independente. [Guia das diretivas e flux
 ## Catálogo público — 04.1
 
 O módulo `public_catalog.py` fornece modelos, serialização e router próprios. `Catalog.public_page` e `Catalog.public_item` projetam colunas públicas no SQLite, sem duplicar a base ou migrar o esquema. O modelo HTTPS incorpora dois fragmentos Nginx restritos ao catálogo. O Origin mantém a montagem somente leitura e usa `PORTAL_ORIGIN` além da origem do Admin. [Implementação e diretivas](public-catalog.md)
+
+## Módulos da Fase 04.2
+
+| Arquivo | Símbolos e decisão |
+|---|---|
+| `app/transcoder.py` | `probe` lê duração e raster do MP4. `encode_hls` limita vida útil do FFmpeg, monitora espaço e limpa o processo ao sair. `ffmpeg_command` mantém o layout fixo e configura GOP uniforme em 30 fps. |
+| `app/adaptive.py` | `eligible_profiles` seleciona resoluções distintas. `transcode_adaptive` executa uma representação por vez. `codec_and_raster`, `packet_boundaries` e `peak_rate` medem o resultado. `inspect_adaptive` confere o conjunto que o master referencia. |
+| `app/catalog.py` | `Catalog.__init__` migra `user_version` em transação. A coluna `stream_type` distingue modalidades. `variants_json` guarda até três qualidades no registro durável. |
+| `app/jobs.py` | `process` escolhe o encoder. `finish_publication` valida intenção, pasta e metadados antes de concluir. `inspect_version` confere o layout e coloca extras ABR em quarentena. |
+| `app/backup.py` | `validate_restore` compara catálogo e arquivos. `restore(legacy_only=True)` aceita exclusivamente backup pré-migração validado, para execução do Manager antigo em volumes novos. |
+| `app/public_catalog.py` | `public_representation` continua a resposta v1 fixa e representa ABR por master e uma lista de qualidades. |
+| `static/panel.js` | `showMedia` apresenta progresso por perfil. `play` já sabe abrir qualquer manifesto permitido e mantém seleção adaptativa no HLS.js. |
+| `origin/nginx.conf` e `edges/nginx.conf.template` | As regexes autorizam os caminhos exatos. `disable_symlinks` protege a pasta publicada e `proxy_cache_key` mantém a URI inteira em cada Edge. |
+
+[Fluxo, cálculo de taxas e limitações](adaptive-hls.md)

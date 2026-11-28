@@ -1,3 +1,4 @@
+import json
 import re
 from typing import Annotated, Literal
 
@@ -23,7 +24,7 @@ class Quality(BaseModel):
 class PublicMedia(BaseModel):
     id: str
     title: str
-    stream_type: Literal["fixed"]
+    stream_type: Literal["fixed", "adaptive"]
     duration_seconds: float | None
     segment_seconds: int | None
     manifest_path: str
@@ -36,6 +37,14 @@ class CatalogPage(BaseModel):
 
 
 def public_representation(row):
+    root = f'/videos/{row["id"]}/{row["version"]}'
+    if row["stream_type"] == "adaptive":
+        return PublicMedia(
+            id=row["id"], title=row["title"][:120], stream_type="adaptive",
+            duration_seconds=row["duration"], segment_seconds=row["segment_seconds"],
+            manifest_path=f"{root}/master.m3u8",
+            qualities=[Quality.model_validate(quality) for quality in json.loads(row["variants_json"])],
+        )
     profile = PROFILES.get(row["profile"])
     return PublicMedia(
         id=row["id"],
@@ -43,7 +52,7 @@ def public_representation(row):
         stream_type="fixed",
         duration_seconds=row["duration"],
         segment_seconds=row["segment_seconds"],
-        manifest_path=f'/videos/{row["id"]}/{row["version"]}/index.m3u8',
+        manifest_path=f"{root}/index.m3u8",
         qualities=[Quality(
             profile=row["profile"] if profile else None,
             width=row["width"],

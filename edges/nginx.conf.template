@@ -73,7 +73,7 @@ server {
         return 200 "ok\n";
     }
 
-    location ~ "^/videos/[a-f0-9]{32}/[a-f0-9]{32}/(index\.m3u8|segment[0-9]{5}\.ts)$" {
+    location ~ "^/videos/[a-f0-9]{32}/[a-f0-9]{32}/(index\.m3u8|master\.m3u8|segment[0-9]{5}\.ts|(360p|480p|720p)/(index\.m3u8|segment[0-9]{5}\.ts))$" {
         add_header X-Edge-ID ${EDGE_ID} always;
         add_header X-Request-ID $request_id always;
         add_header X-Cache-Status $media_cache_status always;

@@ -96,6 +96,10 @@ function showMedia(media) {
       element("p", numbers.format(media.progress_seconds) + " s processados", card);
     }
   }
+  if (media.active_profile && media.status === "processando") {
+    element("p", "Representação " + media.variant_number + " de " + media.variant_total +
+      " · " + media.active_profile + " · " + numbers.format(media.variant_seconds) + " s", card);
+  }
   if (media.error) element("p", media.error, card);
   if (media.status === "publicado") {
     const summary = [
@@ -104,6 +108,10 @@ function showMedia(media) {
       numbers.format(media.bytes / 1024) + " KiB", media.segments + " segmentos",
     ];
     element("p", summary.join(" · "), card);
+    if (media.qualities) {
+      element("p", "Adaptativo · " + media.qualities.map(quality =>
+        quality.profile + " (" + quality.width + " × " + quality.height + ")").join(", "), card);
+    }
     const url = element("input", "", card);
     url.className = "url";
     url.readOnly = true;

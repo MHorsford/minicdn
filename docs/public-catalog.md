@@ -1,4 +1,4 @@
-# Catálogo público e CORS — Fase 04.1
+# Catálogo público e CORS
 
 ## O que muda para um cliente
 
@@ -16,7 +16,7 @@ curl -fsS 'http://127.0.0.1:8083/api/v1/catalog/ID_HEXADECIMAL_DA_MIDIA'
 | `limit` | Inteiro de 1 a 100, padrão 20. |
 | `after` | Último ID retornado da página anterior. IDs com 32 caracteres hexadecimais minúsculos. Omita na primeira consulta. |
 | `items`, `next_after` | Lista em ordem crescente por ID, sem paginação por offset. `next_after` é `null` na última página. Catálogo vazio retorna `200` com lista vazia. |
-| Item | `id`, `title`, `stream_type: fixed`, `duration_seconds`, `segment_seconds`, `manifest_path` e `qualities` com uma entrada. `segment_seconds` é a duração **alvo**, não a duração de cada fragmento. |
+| Item | `id`, `title`, `stream_type` (fixo ou adaptativo), `duration_seconds`, `segment_seconds`, `manifest_path` e `qualities` com uma entrada fixa ou duas a três representações ABR. `segment_seconds` é a duração **alvo**, não a duração de cada fragmento. |
 | Qualidade | `profile`, `width` e `height` em pixels, `target_bitrate_kbps` do perfil, `average_bandwidth_bps` média efetiva dos segmentos, `bandwidth_bps` para pico e `segment_count`. Valores ausentes são `null`. O formato legado não mede pico. |
 | Erros | `404` para detalhe inexistente, inválido ou fora de `publicado`. `422` para parâmetros de paginação inválidos. Erros da aplicação retornam JSON com `detail`. `405`, `429` e erros de gateway podem ter corpo padrão do Nginx. Clientes decidem pelo status. |
 
@@ -34,7 +34,7 @@ flowchart LR
     O -->|Montagem somente leitura| V[(Volume HLS)]
 ~~~
 
-- `media-manager/app/catalog.py` usa uma projeção de colunas e consulta parametrizada com cursor. Busca no máximo `limit + 1` linhas para calcular a próxima página. O SQLite e seus arquivos mantêm o esquema existente.
+- `media-manager/app/catalog.py` usa uma projeção de colunas e consulta parametrizada com cursor. Busca no máximo `limit + 1` linhas para calcular a próxima página. A migração da 04.2 preserva as linhas legadas.
 - `media-manager/app/public_catalog.py` define os modelos públicos e converte métricas do legado. O router oferece GET para a lista e o detalhe. A API de escrita do painel mantém Basic Auth e a regra `X-MiniCDN-Action` com validação da origem.
 - `origin/catalog-http.conf` define zonas de taxa/conexões, a origem exata de CORS do catálogo e o log JSON. `origin/catalog-location.conf` limita o proxy à lista e ao detalhe com ID validado. Compara a URI original à forma canônica, recusa outros métodos e descarta cabeçalhos e corpo que o cliente enviar. O cache do proxy fica desligado e as respostas incluem `Cache-Control: no-store`.
 - O catálogo retorna `Access-Control-Allow-Origin` somente para `http://127.0.0.1:8090` no modelo, com `Vary: Origin` e sem permissão de credenciais. O navegador pode usar GET simples com `credentials: "omit"`. Os caminhos públicos não oferecem OPTIONS ou HEAD. Outros clientes HTTP continuam podendo ler os dados públicos.
@@ -43,7 +43,7 @@ flowchart LR
 
 ## Falhas e compatibilidade
 
-A parada do Manager impede novas consultas de catálogo enquanto o Origin continua lendo o HLS publicado. O cliente pode distinguir falha de catálogo de uma lista vazia pelo status. Exibição de snapshot no portal ficará na 04.3. Um vídeo excluído sai do catálogo imediatamente após o início da remoção. Um Edge pode conservar objetos até o TTL ou limpeza explícita. HLS fixo e caminhos versionados continuam os mesmos. Variantes ABR e migração de catálogo pertencem à 04.2.
+A parada do Manager impede novas consultas de catálogo enquanto o Origin continua lendo o HLS publicado. O cliente pode distinguir falha de catálogo de uma lista vazia pelo status. Exibição de snapshot no portal ficará na 04.3. Um vídeo excluído sai do catálogo imediatamente após o início da remoção. Um Edge pode conservar objetos até o TTL ou limpeza explícita. HLS fixo e caminhos versionados continuam os mesmos. A extensão ABR é descrita abaixo.
 
 Antes de qualquer implantação autorizada, revise a origem CORS permitida, instale os fragmentos do modelo em `/etc/nginx/minicdn`, valide sintaxe e compare o vhost Admin/ACME com o vigente. Mantenha o controle de atualização e rollback do manual da VPS. Remover o include de localização do catálogo do vhost Origin retira o acesso por esse proxy. Para remover as rotas da aplicação, volte também a revisão do Manager. [Manual de implantação](deployment-vps.md)
 
@@ -57,3 +57,9 @@ bash tests/run_phase04_1.sh "$run"
 O script usa as portas 47080, 47083 e 47089 e uma rede Compose própria com portas publicadas só em loopback. Gera senha e vídeos exclusivos do ensaio. Os volumes de mídia e catálogo são descartáveis no sentido de isolamento e ficam preservados após a parada. Cada comando longo tem timeout. O script encerra os contêineres de seu projeto também em falha ou ao receber HUP/INT/TERM, registra o inventário residual e salva logs no diretório de execução. Veja os resultados observados na [matriz](validation.md).
 
 Referências das políticas do proxy e do navegador. [Limites de conexão do Nginx](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html) · [Proxy e timeouts do Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) · [CORS no Fetch Standard](https://fetch.spec.whatwg.org/#http-cors-protocol)
+
+## Extensão ABR — 04.2
+
+`manifest_path` termina em `master.m3u8` para `adaptive`. Cada item de `qualities` declara o perfil alvo, raster efetivo, taxa alvo, pico e média efetivos em bit/s e a contagem de segmentos. As mídias fixas continuam retornando `index.m3u8`, uma qualidade e pico nulo. Os estados privados continuam excluídos. Um cliente deve resolver `manifest_path` sobre o Origin ou o Edge selecionado, preservando a URI completa.
+
+[Taxas e publicação](adaptive-hls.md)

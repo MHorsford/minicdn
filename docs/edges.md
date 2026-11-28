@@ -131,3 +131,9 @@ Para o ensaio HTTPS remoto, informe explicitamente um manifesto HLS de teste já
 scratch=$(mktemp -d)
 python3 -u tests/edges.py "$scratch/httpsrun" --remote-manifest "$MANIFESTO_AUTORIZADO"
 ~~~
+
+## Objetos de mídia adaptativa
+
+O Edge da 04.2 aceita o master e as rotas `360p|480p|720p/index.m3u8` e `360p|480p|720p/segmentNNNNN.ts` sob a versão. A URI completa já é parte da chave. Um MISS em 360p pode coexistir com um HIT em 480p. Os limites, CORS, headers, verificação TLS e a ausência de coordenação entre caches continuam valendo.
+
+Para validar com um Origin local, use upstream local explícito e cache de laboratório. O helper de aquecimento da 03 continua voltado ao layout fixo. Para verificar um ABR manualmente, faça GET repetido na mesma rota de mídia versionada e observe o cabeçalho X-Cache-Status em cada Edge. [Ensaios locais](validation.md)

@@ -5,6 +5,8 @@ import sqlite3
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
+from .adaptive import inspect_adaptive, transcode_adaptive
+from .config import PROFILES
 from .transcoder import SEGMENT, MediaError, MediaInterrupted, inspect_hls, transcode
 
 LOGGER = logging.getLogger("uvicorn.error")
@@ -59,10 +61,26 @@ class Jobs:
             self.finish_delete(row)
             return True
 
-    def inspect_version(self, path):
+    def inspect_version(self, path, row):
         if (path.parent.is_symlink() or path.is_symlink()
                 or (path / "index.m3u8").is_symlink()):
             raise MediaError("Publicação contém link simbólico.")
+        if row["stream_type"] == "adaptive":
+            meta, referenced = inspect_adaptive(path)
+            if meta["variants_json"] != row["variants_json"]:
+                raise MediaError("Representações ABR divergem do catálogo.")
+            directories = {item.partition("/")[0] for item in referenced if "/" in item}
+            for entry in path.iterdir():
+                if entry.name in directories:
+                    for child in entry.iterdir():
+                        if f"{entry.name}/{child.name}" not in referenced:
+                            self.quarantine(child, "extra-abr", self.settings.staging)
+                elif entry.name not in referenced:
+                    self.quarantine(entry, "extra-abr", self.settings.staging)
+            return meta
+        if any((path / name).exists() or (path / name).is_symlink()
+               for name in ("master.m3u8", *PROFILES)):
+            raise MediaError("Layout adaptativo incompatível com o registro fixo.")
         meta, referenced = inspect_hls(path)
         for entry in path.iterdir():
             if SEGMENT.fullmatch(entry.name) and entry.name not in referenced:
@@ -78,9 +96,9 @@ class Jobs:
             if not row["width"] or not row["height"]:
                 raise MediaError("Publicação sem metadados.")
             if target.exists() or target.is_symlink() or target.parent.is_symlink():
-                meta = self.inspect_version(target)
+                meta = self.inspect_version(target, row)
             elif row["status"] == "publicando":
-                meta = self.inspect_version(stage)
+                meta = self.inspect_version(stage, row)
                 target.parent.mkdir(mode=0o755, exist_ok=True)
                 stage.rename(target)
             else:
@@ -90,11 +108,16 @@ class Jobs:
             return False
 
         # Se o SQL falhar após o rename, a próxima tentativa lê o destino existente.
-        recorded = {"status": "publicado", "error": None, "progress_seconds": None, **meta}
+        recorded = {"status": "publicado", "error": None, **self.clear_progress(), **meta}
         if any(row.get(key) != value for key, value in recorded.items()):
             self.catalog.update(media_id, **recorded)
         self.cleanup(media_id)
         return True
+
+    @staticmethod
+    def clear_progress():
+        return dict(progress_seconds=None, active_profile=None, variant_number=None,
+                    variant_total=None, variant_seconds=None)
 
     def abandon(self, row, message):
         media_id = row["id"]
@@ -108,7 +131,7 @@ class Jobs:
                 parent.rmdir()
         self.quarantine(self.settings.staging / media_id, f"staging-{media_id}", self.settings.staging)
         self.quarantine(self.source(media_id), f"upload-{media_id}", self.settings.uploads)
-        self.catalog.update(media_id, status="falhou", progress_seconds=None, error=message)
+        self.catalog.update(media_id, status="falhou", error=message, **self.clear_progress())
 
     def recover(self):
         queued = set()
@@ -167,15 +190,20 @@ class Jobs:
         stage = self.settings.staging / media_id
         try:
             stage.mkdir(mode=0o755)
-            meta = transcode(self.source(media_id), stage, row, self.settings, self.stop,
-                             lambda **fields: self.catalog.update(media_id, **fields))
+            adaptive = row["stream_type"] == "adaptive"
+            encode = transcode_adaptive if adaptive else transcode
+            meta = encode(self.source(media_id), stage, row, self.settings, self.stop,
+                          lambda **fields: self.catalog.update(media_id, **fields))
         except (MediaInterrupted, OSError) as error:
             message = str(error) if isinstance(error, MediaInterrupted) else "Falha de E/S durante a conversão."
             self.abandon(row, message)
             return
         except MediaError as error:
-            self.catalog.update(media_id, status="falhou", progress_seconds=None, error=str(error))
-            self.cleanup(media_id)
+            if adaptive:
+                self.abandon(row, str(error))
+            else:
+                self.catalog.update(media_id, status="falhou", error=str(error), **self.clear_progress())
+                self.cleanup(media_id)
             LOGGER.warning("Conversão recusada id=%s: %s", media_id, error)
             return
         try:

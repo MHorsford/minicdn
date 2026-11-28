@@ -120,3 +120,30 @@ Cada Edge é um Nginx separado com volume próprio e rede Compose dos Edges. O M
 ## Catálogo público — 04.1
 
 O proxy do host encaminha exclusivamente os GETs de lista e detalhe públicos ao Manager. Mídia HLS permanece no Origin de leitura. CORS da API se aplica no proxy, CORS de mídia no Origin e nos Edges. A ausência do Manager deixa o catálogo indisponível e a leitura de arquivos publicados continua. [Fluxo e fronteiras](public-catalog.md)
+
+## Sequência de publicação ABR
+
+~~~mermaid
+sequenceDiagram
+    participant Admin
+    participant Manager
+    participant FFmpeg
+    participant SQLite
+    participant Volume
+    participant Origin
+    participant Edge
+    Admin->>Manager: MP4, modalidade, perfil máximo e duração alvo
+    loop Representações elegíveis, uma por vez
+        Manager->>FFmpeg: Codificar e muxar HLS VOD
+        FFmpeg-->>Volume: Variante em staging
+        Manager->>Volume: Conferir PTS, raster e codecs
+    end
+    Manager->>Volume: Escrever master em staging
+    Manager->>SQLite: Registrar intenção publicando e metadados
+    Manager->>Volume: Renomear a árvore para a pasta pública
+    Manager->>SQLite: Confirmar publicado
+    Edge->>Origin: GET master ou objeto de uma variante no MISS
+    Origin-->>Edge: Bytes do volume somente leitura
+~~~
+
+O caminho fixo conserva `index.m3u8` direto na raiz da versão. O ABR usa `master.m3u8` e um subdiretório por representação. O SQLite descreve a mídia lógica e o volume armazena todos os objetos. O Origin e os Edges não consultam SQLite para respostas HLS. O proxy externo consulta o Manager exclusivamente para o catálogo público. [Contrato e segurança do catálogo](public-catalog.md)
