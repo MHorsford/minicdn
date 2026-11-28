@@ -81,3 +81,11 @@ A mesma aplicação FastAPI e a tabela SQLite de publicação fornecem o estado 
 **Decisão.** HLS.js fixado, backend estático separado, GET direto às origens declaradas. A classificação usa Resource Timing e cabeçalhos expostos por CORS. O cabeçalho downstream opcional separa o cache de navegador do cache interno do Edge.
 
 **Consequências.** O portal não consome banda de retransmissão de mídia. CORS, o decoder do navegador e a exposição de cabeçalhos delimitam as medições. A qualidade automática é escolha de bitrate pelo HLS.js. A seleção manual de Edge permanece produzindo o mesmo contrato de sessão para a futura integração. [Método](portal.md)
+
+## ADR — Gerador HTTP local em rede interna
+
+**Contexto.** A equipe precisa controlar a demanda e distinguir atraso do servidor, espera pelo pool e limitação do próprio gerador. A configuração normal dos Edges aponta para produção.
+
+**Decisão.** Usar aiohttp em contêiner próprio, uma tarefa por consumidor e um motor para CLI/API. A configuração do ensaio fixa uma rede interna, upstream local, caches separados e destinos simbólicos. A API fica no loopback do contêiner. A preparação valida os manifestos no Origin antes de congelar um plano independente de destino.
+
+**Consequências.** O ambiente permite comparar rotas controladas e identificar as tentativas. As métricas são observações HTTP. A seleção automática e a campanha completa seguem etapas separadas. [Definições e limites](loadgen.md)

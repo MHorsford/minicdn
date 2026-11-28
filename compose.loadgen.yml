@@ -1,0 +1,91 @@
+
+name: minicdn-loadgen-lab
+
+x-edge: &edge
+  image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+  cpus: 0.5
+  mem_limit: 128m
+  pids_limit: 32
+  security_opt: [no-new-privileges:true]
+x-edge-env: &edge-env
+  EDGE_UPSTREAM: http://origin
+  EDGE_CACHE_MODE: enabled
+  EDGE_CACHE_LOCK: "on"
+  EDGE_CACHE_STALE: strict
+  EDGE_CACHE_INACTIVE: 1h
+  EDGE_CACHE_SIZE: 64m
+  EDGE_PLAYER_ORIGIN: http://127.0.0.1:8090
+  EDGE_BROWSER_CACHE: inherit
+  NGINX_ENVSUBST_FILTER: '^EDGE_'
+services:
+  generator:
+    build: ./generator
+    init: true
+    cpus: 1
+    mem_limit: 256m
+    pids_limit: 64
+    stop_grace_period: 20s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - results:/results
+      - ./generator/scenarios:/opt/generator/scenarios:ro
+    networks:
+      lab:
+        ipv4_address: 10.229.44.6
+  origin:
+    <<: *edge
+    environment:
+      PLAYER_ORIGIN: http://127.0.0.1:8083
+      PORTAL_ORIGIN: http://127.0.0.1:8090
+      ORIGIN_MAX_AGE: "3600"
+      NGINX_ENVSUBST_FILTER: '^(PLAYER_ORIGIN|PORTAL_ORIGIN|ORIGIN_MAX_AGE)$'
+    volumes:
+      - ./origin/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ${LOAD_FIXTURE:?Configure um diretório de mídia sintética}/public:/media/public:ro
+    networks:
+      lab:
+        ipv4_address: 10.229.44.2
+  edge1:
+    <<: *edge
+    environment:
+      <<: *edge-env
+      EDGE_ID: edge-01
+    volumes:
+      - ./edges/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./edges/15-edge.envsh:/docker-entrypoint.d/15-edge.envsh:ro
+      - edge1:/var/cache/nginx
+    networks:
+      lab:
+        ipv4_address: 10.229.44.3
+  edge2:
+    <<: *edge
+    environment:
+      <<: *edge-env
+      EDGE_ID: edge-02
+    volumes:
+      - ./edges/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./edges/15-edge.envsh:/docker-entrypoint.d/15-edge.envsh:ro
+      - edge2:/var/cache/nginx
+    networks:
+      lab:
+        ipv4_address: 10.229.44.4
+  catalog:
+    image: python:3.13.11-slim-trixie@sha256:2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e
+    init: true
+    volumes:
+      - ./tests/portal_fixture.py:/fixture.py:ro
+      - ${LOAD_FIXTURE:?Configure um diretório de mídia sintética}:/fixture:ro
+    command: ["python","/fixture.py","serve","/fixture"]
+    networks:
+      lab:
+        ipv4_address: 10.229.44.5
+networks:
+  lab:
+    external: true
+    name: minicdn-loadgen-044_lab
+volumes:
+  results:
+  edge1:
+  edge2:

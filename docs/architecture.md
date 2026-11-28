@@ -163,3 +163,21 @@ flowchart LR
 ~~~
 
 O portal expõe somente ativos, configuração pública e saúde. O contêiner usa a bridge padrão para servir o loopback. O navegador usa CORS e a política de destinos da página para atravessar a fronteira entre portal e fontes. HLS e catálogo seguem pelo plano de dados existente. Os dados de sessão ficam no navegador até a exportação. As outras quatro áreas são pontos de navegação para etapas autorizadas separadamente. [Guia do portal](portal.md)
+
+## Plano de carga local da 04.4
+
+~~~mermaid
+flowchart LR
+    OP[CLI ou API no loopback do gerador] --> E[Motor assíncrono]
+    E --> P[Preparação: catálogo VOD e playlists]
+    P --> T[Trace, grupos e calendário monotônico]
+    T --> C[Tarefas de consumidores]
+    C --> O[Origin Nginx de laboratório]
+    C --> E1[Edge 01 de laboratório]
+    C --> E2[Edge 02 de laboratório]
+    E1 --> O
+    E2 --> O
+    C --> R[CSV, JSON e resumo em volume]
+~~~
+
+Os cinco serviços formam uma bridge Docker interna com endereços fixados. Os Edges de teste montam caches separados e usam o upstream local. O gerador não publica portas e a API só atende ao loopback dentro do contêiner. A CLI usa o mesmo contrato de cenário e validação. O relatório do cliente pode ser reconciliado com o Nginx por IDs HTTP. [Gerador e operação](loadgen.md)

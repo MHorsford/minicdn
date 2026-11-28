@@ -91,6 +91,16 @@ docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml stop
 
 Selecione vídeo, fonte e qualidade, inicie a sessão e exporte o JSON pelo histórico. Para usar somente Origin, inicie só o portal. [Configuração local, métricas e diagnóstico](docs/portal.md)
 
+## Clientes virtuais
+
+A 04.4 entrega um gerador HTTP assíncrono com CLI, API local e exportação de trace, CSV e JSON. Para repetir o ensaio isolado com mídia sintética:
+
+~~~bash
+timeout -k 65s 9m bash tests/run-phase04-4.sh "/tmp/carga-044-$(date +%s)"
+~~~
+
+O executor verifica os upstreams e encerra os serviços temporários. Consulte os [comandos de início, execução, acompanhamento, cancelamento, parada e análise](docs/loadgen.md).
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)

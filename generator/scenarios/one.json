@@ -1,0 +1,7 @@
+{
+  "schema_version": 1, "name": "ritmado-um", "seed": 44,
+  "groups": [{
+    "id": "origin", "clients": 1, "destination": "origin", "workload": "paced",
+    "assets": [{"media_id":"00000000000000000000000000000001","version":"00000000000000000000000000000044","profile":"fixed"}]
+  }]
+}

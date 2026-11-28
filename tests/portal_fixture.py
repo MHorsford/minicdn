@@ -2,6 +2,7 @@
 """Catálogo sintético paginado e HLS gerado para a validação local da 04.3."""
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -28,7 +29,10 @@ def generate():
     for index, (mode, encode, profile) in enumerate([
         ("fixed", transcode, "360p"), ("adaptive", transcode_adaptive, "480p"),
     ], start=1):
-        mid, ver = f"{index:032x}", FIXTURE.name.split(".")[-1].encode().hex().ljust(32, "0")[:32]
+        mid = f"{index:032x}"
+        ver = sys.argv[3] if len(sys.argv) > 3 else FIXTURE.name.split(".")[-1].encode().hex().ljust(32, "0")[:32]
+        if not re.fullmatch(r"[a-f0-9]{32}", ver):
+            raise ValueError("Versão sintética inválida.")
         path = f"/videos/{mid}/{ver}"
         stage = FIXTURE / "public" / path.lstrip("/")
         stage.mkdir(parents=True)

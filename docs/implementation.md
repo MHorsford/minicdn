@@ -119,3 +119,16 @@ O módulo `public_catalog.py` fornece modelos, serialização e router próprios
 | Nginx dos Edges e Origin | Os Edges configuram o cache downstream independentemente do cache interno. Timing-Allow-Origin dá visibilidade ao navegador. Na configuração do repositório, Origin e Edges expõem sua identificação de requisição em mídia HLS. |
 
 [Definições, unidades e limitações](portal.md)
+
+## Componentes da 04.4
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `generator/loadgen/scenario.py` | `Scenario` e `Group` validam versões, grupos, mídia, destinos e tetos de recursos. |
+| `hls.py` | `catalogue`, `master` e `segments` fixam a coleção VOD, os caminhos relativos e os EXTINF antes da execução. |
+| `engine.py` | `make_plan` planeja a demanda com seed e chegada. `Run.consume` usa uma tarefa por consumidor e `resize` preserva uma ordem determinística de cancelamento. |
+| `http.py` | `Transport` administra rate limit, pool, streaming, tentativas e orçamento de bytes. O resolver fixo atua somente nos nomes do laboratório. |
+| `report.py` | `summarize` calcula métricas das tentativas com denominadores definidos. `render` gera JSON e CSV a partir do diário. |
+| `__main__.py` | A CLI e a API usam o mesmo motor. `ctl` conversa com a API pelo loopback do contêiner. |
+
+Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB cada. O vídeo segue em blocos com hash incremental. O plano congela sequência e representação e a janela mede quais tentativas foram possíveis. [Contratos, fórmulas e exemplos](loadgen.md)

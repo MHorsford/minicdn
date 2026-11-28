@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-28 — Fase 04.4
+
+- Adiciona gerador assíncrono de clientes com cenários versionados, grupos exploratórios e replay congelado.
+- Captura telemetria HTTP por tentativa e recursos do gerador, com transporte restrito ao laboratório isolado.
+- Prepara o espaço de clientes no portal e registra observações exploratórias para a campanha 04.7.
+
 ## 2026-11-28 — Fase 04.3
 
 - Adiciona o portal local de Streaming com catálogo paginado, escolha manual das três fontes e HLS.js com qualidade fixa ou automática.

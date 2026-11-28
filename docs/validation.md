@@ -253,3 +253,41 @@ node --test tests/portal-unit.mjs
 Quando os pools de endereços estiverem esgotados, use `PORTAL_TEST_NETWORK` para uma rede ABR/portal de laboratório previamente verificada e com zero endpoints. O executor valida rótulo e disponibilidade antes de subir serviços. `PORTAL_TEST_FOCUS=faults` restringe o navegador aos casos dirigidos. `PORTAL_TEST_REUSE` permite ler um fixture sintético já gerado por outra execução, no caminho de laboratório registrado. A estação conservou os logs, artefatos HLS e volumes de teste. Portal, Origin, catálogo, Edges e Chrome foram encerrados. O inventário final mostrou zero contêineres ativos ou pausados, zero endpoints de laboratório e zero perfis temporários de Chrome da etapa.
 
 O relatório correlacionado, JSONs de sessões e inventário são mantidos no repositório acadêmico sob `evidence/phase04/20261128-portal-local/`. [Operação e definições](portal.md)
+
+## Fase 04.4 — gerador HTTP
+
+**Data** 28/11/2026. **Ambiente** Debian 12.9 x86_64 no WSL2, Docker Engine 29.9.3, Compose 5.7.1, Nginx 1.30.8, Python 3.13.11 e aiohttp 3.14.5. A rodada principal usou dois VOD sintéticos, fixo e ABR, em um catálogo de duas páginas com o contrato público. Origin e Edges utilizaram as configurações Nginx do projeto.
+
+| Gate | Estado | Evidência observada |
+|---|---|---|
+| L01 | PASSOU | A CLI executou 1, 5 e 10 clientes. A API alterou grupos no mesmo motor. Master, variante 480p, EXTINF, ritmado, saturação, rajada, misto e carga dirigida foram exercitados. |
+| L02 | PASSOU | O replay conservou o trace e inverteu os destinos. Entradas graduais em 0, 0,3 e 0,6 s. A mesma seed repetiu a chegada aleatória no teste dirigido. A API adicionou grupo, aumentou o principal e, ao reduzir, cancelou `principal-0003` e `principal-0004`. |
+| L03 | PASSOU | A bridge interna tinha cinco endpoints e zero portas publicadas. Ambos os upstreams efetivos apontaram para `http://origin`. URI externa, traversal, live e chaves foram recusados. Houve HTTP 503 e timeout com duas tentativas cada, HTTP 302 sem follow e cancelamento em trânsito que o servidor observou. Orçamento de 1 MiB, espera pelo pool e exclusão mútua CLI/API testados. |
+| C01 | PASSOU | Schema compartilhado pela CLI e API, instalação fixada com `pip check` e GETs limitados ao Origin e aos dois Edges isolados. |
+| C02 | PASSOU | A demanda completa das três rodadas congeladas recebeu 6, 30 e 66 respostas. Cada objeto transferido teve o SHA-256 conferido contra o arquivo sintético. O campo de cache foi conferido no log do Edge com URI, status e bytes. |
+| C03 | PASSOU | Duas tarefas HTTP disputaram uma única conexão no teste dirigido, com espera acima de 100 ms. A rodada consolidada forneceu 186 correspondências por ID, URI, status e bytes, incluindo replay e exploração. A rodada dirigida final acrescentou 11. |
+
+| Execução | Clientes configurados | GETs de demanda | Cache observado |
+|---|---:|---|---|
+| `load-one` | 1 | 6 no Origin | Indisponível |
+| `load-five` | 5 | 30 no Edge 01 | 24 HIT, 6 MISS |
+| `load-ten` | 10 | 45 no Edge 01, 21 no Edge 02 | 52 HIT, 14 MISS |
+| `load-replay` | 10 | 21 no Edge 01, 45 no Edge 02 | 60 HIT, 6 MISS |
+
+Na rodada de 10 clientes, 14.867.116 bytes úteis em 7,607 s equivaleram a 15,63 Mb/s e 8,68 requisições/s. O p50/p95/p99 do tempo total de tentativas bem-sucedidas foi 3,83/9,00/10,41 ms. A mediana do atraso até a admissão foi 611,66 ms, sob os limites configurados. O hit ratio foi 78,79% por requisições e 76,43% por bytes. A rodada principal observou pico de uma tentativa admitida pendente de cada vez, apesar de dez consumidores concorrentes. Os caches aqueceram durante a rodada, por isso a inversão dos destinos verificou o replay e a distribuição, sem comparação de desempenho entre os Edges.
+
+O gerador estava limitado a 1 CPU e 256 MiB. A RSS de pico entre os cinco runs foi de 53.652 KiB. No cenário de 10 clientes, a CPU acumulada durante o run cresceu 0,284 s e o maior atraso amostrado no loop foi 2,18 ms. O `docker stats` após a carga registrou 41,7 MiB do contêiner ocioso. Essas amostras caracterizam o piloto. Capacidade sustentada e gargalos sob cargas maiores ficam por medir.
+
+### Reproduzir
+
+~~~bash
+timeout -k 65s 9m bash tests/run-phase04-4.sh "/tmp/carga-044-$(date +%s)"
+LOAD_FOCUS=final timeout -k 65s 6m bash tests/run-phase04-4.sh "/tmp/trava-044-$(date +%s)"
+node --test tests/portal-unit.mjs
+~~~
+
+A regressão do portal passou seis testes sem navegador. Em um contêiner sem rede, 19 testes Python de recuperação e ABR passaram. Três que dependem de fixtures FFmpeg e tmpfs específicos ficaram **NÃO EXECUTADOS** nesta rodada, com evidências anteriores preservadas. O Compose de laboratório, Edges e portal passou por validação de configuração. As evidências brutas, inventários e logs sanitizados estão no repositório acadêmico em `evidence/phase04/20261128-loadgen-local/`.
+
+Os dois grupos de cinco contêineres de laboratório foram parados ao final de cada rodada. Nenhum contêiner ficou rodando ou pausado. Foram preservadas as seis volumes de cache e resultados e a rede interna dedicada, sem endpoints. O objeto HTTP local permitiu observar a atividade do pool e o cancelamento, com TLS indisponível. O teste mede entrega HTTP. QoE real, ABR simulado, capacidade sustentada, offload exato e a campanha A/B/C/D permanecem fora do escopo.
+
+[Operação, dados e denominadores](loadgen.md)

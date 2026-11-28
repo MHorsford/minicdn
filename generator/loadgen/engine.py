@@ -1,0 +1,356 @@
+
+"""Planejamento determinístico, grupos e ciclo de vida do gerador."""
+import asyncio
+from collections import Counter
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import platform
+import random
+import resource
+
+import aiohttp
+
+from . import hls
+from .http import NetworkError, Transport, require_lab
+from .report import dump, render
+
+
+def utc():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def cpu_seconds():
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    return usage.ru_utime + usage.ru_stime
+
+
+def rss_bytes():
+    for line in Path("/proc/self/status").read_text().splitlines():
+        if line.startswith("VmRSS:"):
+            return int(line.split()[1]) * 1024
+    return None
+
+
+def rng(seed, group, number, purpose):
+    key = f"{seed}/{group}/{number}/{purpose}".encode()
+    return random.Random(int.from_bytes(hashlib.sha256(key).digest()[:8], "big"))
+
+
+def asset_key(asset):
+    return asset.media_id, asset.version, asset.profile
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def make_plan(group, number, seed, library, selected_at=0):
+    r = rng(seed, group.id, number, "asset")
+    weights = [rank**-group.zipf_alpha for rank in range(1,len(group.assets)+1)] if group.popularity == "zipf" else None
+    asset = r.choices(group.assets, weights, k=1)[0]
+    manifests, segments = library[asset_key(asset)]
+    arrival = group.offset_s if selected_at == 0 else selected_at
+    if group.arrival == "gradual":
+        arrival += group.spread_s * (number-1) / max(1, group.clients-1) if selected_at == 0 else group.spread_s/max(1,group.clients)
+    elif group.arrival == "random":
+        arrival += rng(seed,group.id,number,"arrival").uniform(0,group.spread_s)
+    mode = group.pacing if group.workload in ("mixed","directed") else group.workload
+    objects = []
+    media_time = 0.0
+    sequence = 0
+
+    def item(path, when, kind, duration=None, checksum=None):
+        objects.append(dict(path=path, at_s=None if when is None else round(when,6), kind=kind,
+                            extinf_s=duration, expected_sha=checksum))
+
+    for path, manifest in manifests:
+        item(path, arrival if mode != "saturation" else None, "manifest", checksum=hashlib.sha256(manifest).hexdigest())
+    while len(objects) < group.max_requests:
+        for path, duration in segments:
+            relative = sequence*group.interval_s if mode == "burst" else max(0,media_time-group.prefetch_s)
+            if len(objects) >= group.max_requests or (mode != "saturation" and relative >= group.duration_s):
+                break
+            item(path, None if mode == "saturation" else arrival + relative, "segment", duration)
+            media_time += duration
+            sequence += 1
+        else:
+            if group.loop and len(objects) < group.max_requests:
+                continue
+        break
+    return {"client_id": f"{group.id}-{number:04d}", "group_id": group.id,
+            "asset": asset.model_dump(), "arrival_s": round(arrival,6), "objects": objects}
+
+
+class Run:
+    def __init__(self, run_id, scenario, directory, trace=None):
+        self.id = run_id
+        self.scenario = scenario
+        require_lab()
+        root = Path(directory)
+        self.execution_lock = (root/".execution.lock").open("a")
+        try:
+            fcntl.flock(self.execution_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            self.execution_lock.close()
+            raise ValueError("O gerador já tem uma execução ativa.") from error
+        self.directory = root/run_id
+        try:
+            self.directory.mkdir(mode=0o700, parents=False, exist_ok=False)
+        except OSError:
+            self.execution_lock.close()
+            raise
+        self.trace_in = trace
+        self.library = {}
+        self.plans = []
+        self.events = []
+        self.groups = {}
+        self.loop = asyncio.get_running_loop()
+        self.clock = self.loop.time
+        self.started = self.clock()
+        self.changed = asyncio.Event()
+        self.lock = asyncio.Lock()
+        self.status = "preparing"
+        self.active_run = None
+        self.transport = None
+        self.samples = []
+        self.edit_task = None
+        self.start_wall = utc()
+        self.epoch = None
+        self.reason = None
+        self.rows = 0
+
+    def event(self, action, **fields):
+        self.events.append(dict(action=action, timestamp_utc=utc(), offset_ms=round((self.clock()-self.started)*1000,4), **fields))
+
+    def record(self, row):
+        self.rows += 1
+        self.output.write(json.dumps({"run_id":self.id,"scenario":self.scenario.name,"seed":self.scenario.seed,**row})+"\n")
+        self.output.flush()
+        group = self.groups.get(row.get("group_id"))
+        if group:
+            client = group["clients"].get(row["client_id"])
+            if client:
+                client["attempts"] += int(row["requested"])
+                client["bytes"] += row["bytes"]
+
+    async def control(self, path, destination="origin"):
+        return await self.transport.get(destination,path,{"phase":"preflight","demand_id":None,
+                                                            "group_id":None,"client_id":None},planning=True)
+
+    async def prepare(self, spec):
+        for asset in spec.assets:
+            key = asset_key(asset)
+            if key not in self.library:
+                self.library[key] = await hls.inspect(asset,self.catalog,self.control)
+
+    def add_initial(self, spec):
+        self.groups[spec.id] = {"spec":spec,"target":spec.clients,"clients":{},"cohort":[],
+                                "next":1,"stopped":False}
+
+    def allocate(self, group, amount, at, launch=True):
+        for _ in range(amount):
+            number=group["next"]
+            group["next"] += 1
+            plan=make_plan(group["spec"],number,self.scenario.seed,self.library,at)
+            self.plans.append(plan)
+            client={"state":"starting","attempts":0,"bytes":0,"error":None,"task":None,"plan":plan}
+            group["clients"][plan["client_id"]] = client
+            group["cohort"].append(plan["client_id"])
+            if launch:
+                self.launch(group,client)
+
+    def launch(self, group, client):
+        client["task"]=asyncio.create_task(self.consume(group["spec"],client))
+        client["task"].add_done_callback(lambda _task: self.changed.set())
+
+    async def consume(self, group, client):
+        plan=client["plan"]
+        arrival=self.epoch+plan["arrival_s"]
+        deadline=min(arrival+group.duration_s,self.epoch+self.scenario.cap(group.destination).duration_s,
+                     self.started+self.scenario.global_limits.duration_s)
+        try:
+            async with asyncio.timeout_at(deadline):
+                await asyncio.sleep(max(0,arrival-self.clock()))
+                client["state"]="active"
+                for order,item in enumerate(plan["objects"],1):
+                    target=None if item["at_s"] is None else self.epoch+item["at_s"]
+                    if target is not None:
+                        await asyncio.sleep(max(0,target-self.clock()))
+                    await self.transport.get(group.destination,item["path"],{
+                        "phase":"demand","group_id":group.id,"client_id":plan["client_id"],
+                        "demand_id":f'{plan["client_id"]}:{order}',"kind":item["kind"],
+                        "media_id":plan["asset"]["media_id"],"version":plan["asset"]["version"],
+                        "representation":plan["asset"]["profile"],"extinf_s":item["extinf_s"],
+                        "planned_ms":None if target is None else self.transport.offset(target),
+                    },expected_sha=item["expected_sha"])
+                client["state"]="completed"
+        except TimeoutError:
+            client["state"]="completed"
+            client["error"]="duration-limit"
+        except NetworkError as error:
+            client.update(state="failed",error=str(error))
+        except asyncio.CancelledError:
+            client["state"]="cancelled"
+            raise
+
+    def tasks(self):
+        return [client["task"] for g in self.groups.values() for client in g["clients"].values()
+                if client["task"] is not None and not client["task"].done()]
+
+    def snapshot(self):
+        groups={}
+        for key,g in self.groups.items():
+            counts=Counter(c["state"] for c in g["clients"].values())
+            groups[key] = dict(configured=g["target"], destination=g["spec"].destination,
+                               workload=g["spec"].workload, stopped=g["stopped"],
+                               **{name:counts[name] for name in ("starting","active","completed","failed","cancelled")},
+                               attempts=sum(c["attempts"] for c in g["clients"].values()),
+                               bytes=sum(c["bytes"] for c in g["clients"].values()),
+                               errors=dict(Counter(c["error"] for c in g["clients"].values() if c["error"])))
+        return {"run_id":self.id,"status":self.status,"reason":self.reason,"groups":groups,"records":self.rows}
+
+    def guard(self):
+        if self.scenario.mode != "exploratory" or self.status != "running":
+            raise ValueError("Alteração permitida apenas em execução exploratória ativa.")
+
+    async def cancel_clients(self, clients):
+        tasks=[]
+        for client in clients:
+            task=client["task"]
+            if task and not task.done():
+                client["state"]="cancelled"
+                task.cancel()
+                tasks.append(task)
+        await asyncio.gather(*tasks,return_exceptions=True)
+
+    async def resize(self, key, count, stop=False):
+        async with self.lock:
+            self.guard()
+            group=self.groups[key]
+            old=group["target"]
+            if group["stopped"] and not stop:
+                raise ValueError("Grupo encerrado.")
+            if old == count and (not stop or group["stopped"]):
+                return
+            self.scenario.check_capacity([(g["spec"].destination,count if name==key else g["target"])
+                                          for name,g in self.groups.items()])
+            if count > old:
+                if len(self.plans) + count-old > 60:
+                    raise ValueError("Limite de admissões históricas.")
+                self.allocate(group,count-old,self.clock()-self.epoch)
+                selected=group["cohort"][old:]
+            else:
+                selected=group["cohort"][count:]
+                del group["cohort"][count:]
+            group["target"]=count
+            group["stopped"]=stop
+            self.event("stop_group" if stop else "resize",group_id=key,before=old,after=count,clients=selected)
+            if count < old:
+                await self.cancel_clients([group["clients"][name] for name in reversed(selected)])
+            self.changed.set()
+
+    async def add_group(self, spec):
+        async with self.lock:
+            self.guard()
+            if spec.id in self.groups:
+                if self.groups[spec.id]["spec"] == spec:
+                    return
+                raise ValueError("ID de grupo já utilizado.")
+            if len(self.groups) >= 10 or len(self.plans)+spec.clients > 60:
+                raise ValueError("Limite histórico de grupos/clientes.")
+            self.scenario.check_capacity([(g["spec"].destination,g["target"]) for g in self.groups.values()]
+                                         + [(spec.destination,spec.clients)])
+            self.edit_task = asyncio.current_task()
+            try:
+                async with asyncio.timeout_at(self.started+self.scenario.global_limits.duration_s):
+                    await self.prepare(spec)
+            finally:
+                self.edit_task = None
+            self.guard()
+            self.add_initial(spec)
+            self.allocate(self.groups[spec.id],spec.clients,self.clock()-self.epoch)
+            self.event("add_group",group_id=spec.id,group=spec.model_dump())
+            self.changed.set()
+
+    def sample(self, lag=None):
+        self.samples.append(dict(offset_ms=round((self.clock()-self.started)*1000,4),
+                                 cpu_s=cpu_seconds(),rss_bytes=rss_bytes(),loop_lag_ms=lag))
+
+    async def monitor(self):
+        while True:
+            mark=self.clock()
+            await asyncio.sleep(.25)
+            self.sample(max(0,(self.clock()-mark-.25)*1000))
+
+    async def execute(self):
+        try:
+            return await self._execute()
+        finally:
+            self.execution_lock.close()
+
+    async def _execute(self):
+        self.event("start")
+        self.sample()
+        monitor=asyncio.create_task(self.monitor())
+        with (self.directory/"requests.jsonl").open("w",encoding="utf-8") as output:
+            self.output=output
+            async with Transport(self.scenario,self.record,self.started) as transport:
+                self.transport=transport
+                try:
+                    async with asyncio.timeout_at(self.started+self.scenario.global_limits.duration_s):
+                        self.catalog=await hls.catalogue(lambda path:self.control(path,"catalog"))
+                        for spec in self.scenario.groups:
+                            await self.prepare(spec)
+                            self.add_initial(spec)
+                            self.allocate(self.groups[spec.id],spec.clients,0,launch=False)
+                        if self.trace_in is not None and self.trace_in != self.plans:
+                            raise ValueError("Trace congelado diverge do plano recompilado.")
+                        self.initial_digest=digest(self.plans)
+                        self.epoch=self.clock()
+                        self.status="running"
+                        self.event("demand_start",trace_sha256=self.initial_digest)
+                        for group in self.groups.values():
+                            for client in group["clients"].values():
+                                self.launch(group,client)
+                        while self.tasks() or self.scenario.mode == "exploratory":
+                            self.changed.clear()
+                            await self.changed.wait()
+                        self.status="completed"
+                except TimeoutError:
+                    self.status,self.reason=("completed","duration-limit") if self.epoch else ("failed","preflight-timeout")
+                except asyncio.CancelledError:
+                    self.status = "cancelled"
+                except (KeyError,TypeError,ValueError,NetworkError) as error:
+                    self.status,self.reason="failed",str(error)
+                finally:
+                    if self.edit_task is not None:
+                        self.edit_task.cancel()
+                    async with self.lock:
+                        pass
+                    await self.cancel_clients([c for g in self.groups.values() for c in g["clients"].values()])
+                    monitor.cancel()
+                    await asyncio.gather(monitor,return_exceptions=True)
+        elapsed = round((self.clock()-self.epoch)*1000,4) if self.epoch is not None else None
+        self.event("finish",status=self.status)
+        self.sample()
+        dump(self.directory/"trace.json",self.plans)
+        dump(self.directory/"events.json",self.events)
+        dump(self.directory/"resources.json",self.samples)
+        dump(self.directory/"clients.json",[
+            dict(client_id=cid,group_id=gid,state=c["state"],error=c["error"],attempts=c["attempts"],bytes=c["bytes"])
+            for gid,g in self.groups.items() for cid,c in g["clients"].items()
+        ])
+        dump(self.directory/"manifest.json",{
+            "runtime":{"python":platform.python_version(),"aiohttp":aiohttp.__version__},
+            "schema_version":1,"run_id":self.id,"scenario":self.scenario.model_dump(),"started_utc":self.start_wall,
+            "ended_utc":utc(),"demand_window_ms":elapsed,
+            "planned_count":sum(len(p["objects"]) for p in self.plans) if self.epoch is not None else 0,
+            "trace_sha256":digest(self.plans),"initial_trace_sha256":getattr(self,"initial_digest",None),
+            "peak_inflight_gets":self.transport.peak,"bytes_admitted":self.transport.total,
+            "bytes_by_destination":self.transport.used,"generator_peak_rss_kib":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            "active_at_close":self.transport.active,"state":self.snapshot(),
+        })
+        return render(self.directory)

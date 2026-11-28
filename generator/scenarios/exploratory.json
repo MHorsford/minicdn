@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "exploratory",
+  "seed": 44,
+  "groups": [
+    {
+      "id": "principal",
+      "clients": 3,
+      "destination": "edge-01",
+      "workload": "paced",
+      "assets": [
+        {
+          "media_id": "00000000000000000000000000000001",
+          "version": "00000000000000000000000000000044",
+          "profile": "fixed"
+        }
+      ],
+      "arrival": "gradual",
+      "spread_s": 2,
+      "loop": true
+    }
+  ],
+  "mode": "exploratory"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "segundo",
+  "clients": 2,
+  "destination": "edge-02",
+  "workload": "burst",
+  "assets": [
+    {
+      "media_id": "00000000000000000000000000000002",
+      "version": "00000000000000000000000000000044",
+      "profile": "480p"
+    }
+  ],
+  "arrival": "random",
+  "spread_s": 1,
+  "interval_s": 0.5
+}
