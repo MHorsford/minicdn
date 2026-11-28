@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from .catalog import Catalog
 from .config import Settings
 from .jobs import Jobs
+from .public_catalog import router as public_catalog
 from .security import require_admin, require_mutation
 from .storage import exclusive_state
 from .uploads import receive_upload
@@ -45,6 +46,7 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory="static"), name="static")
+app.include_router(public_catalog)
 
 
 @app.middleware("http")

@@ -40,3 +40,7 @@ No Chrome, use um perfil separado e o argumento `--host-resolver-rules="MAP admi
 ## Acesso SSH de outro integrante
 
 Se houver necessidade de operar a VPS, o integrante gera um par individual com `ssh-keygen -t ed25519` em sua máquina e envia somente o arquivo `.pub` ao administrador. O administrador confirma o fingerprint, cria uma conta própria sob autorização específica e configura `~/.ssh` com 0700 e `authorized_keys` com 0600, ambos pertencentes à conta. Evite `sudo` ou grupo `docker` para quem só precisa do painel. O integrante verifica o fingerprint do servidor por canal confiável e testa a própria sessão; a sessão já validada do operador serve de contingência.
+
+## Catálogo público e credenciais
+
+A implementação 04.1 define duas rotas GET de catálogo público. A API administrativa em `/api/media` continua protegida. Quando houver implantação autorizada, mantenha o proxy do catálogo restrito, o CORS do portal explícito e a conta do painel fora dos clientes de leitura. [Fronteiras e limites](public-catalog.md)

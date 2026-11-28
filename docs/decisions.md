@@ -57,3 +57,7 @@ O operador já tinha Nginx e Certbot funcionais no Debian. Reaproveitamos o prox
 ## ADR — Dois Edge caches Nginx por demanda
 
 Dois contêineres locais, template compartilhado, volumes independentes e política estrita por padrão. Um proxy sem cache separa o custo do salto adicional do efeito do reuso. A política resiliente é configurável para comparar disponibilidade sob falha. Range e condicionais contornam o cache, preservando o corpo integral como unidade de armazenamento. O TLS do Origin é verificado por CA e hostname. Como a autorização remota é de leitura, a correlação com logs do Origin é feita na fixture. [Fundamentos operacionais](edges.md)
+
+## ADR — Expor catálogo por duas rotas estritas
+
+A mesma aplicação FastAPI e a tabela SQLite de publicação fornecem o estado dos vídeos. Uma projeção SQL e modelos públicos separam a leitura do contrato administrativo. O proxy no host encaminha somente as rotas GET de catálogo. Expor esse proxy dentro do contêiner Origin adicionaria uma dependência a um serviço hoje independente. CORS usa origens explícitas e o cache do catálogo fica desligado. [Contrato e evidências](public-catalog.md)

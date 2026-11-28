@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-27 — Fase 04.1
+
+- Catálogo público paginado para listagem e detalhe de HLS fixo publicado, com modelos próprios e sem migração do SQLite.
+- Modelo de proxy restrito a GETs de catálogo, limites e log dedicados. CORS do Origin inclui a origem do portal e preserva o Admin.
+- Suite local isolada com P01–P03, regressão de publicação/HLS/exclusão e limpeza verificável de contêineres. [Catálogo público](public-catalog.md)
+
 ## 2026-11-27 — Configuração compartilhada dos Edges
 
 - Versiona o `.env.edges` revisado e alinha o exemplo ao Origin HTTPS da VPS.

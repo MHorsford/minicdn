@@ -55,6 +55,10 @@ Se surgir `Cannot connect to the Docker daemon`, confira o Docker Desktop, a int
 
 Para a topologia HTTPS, as variáveis de produção, a recuperação e o acesso direto por HTTPS ao painel com Basic Auth, consulte o [manual de implantação](docs/deployment-vps.md) e o [guia de segurança e acesso SSH](docs/security.md).
 
+## Catálogo público em desenvolvimento
+
+A revisão local oferece listagem e detalhe de mídias publicadas em `/api/v1/catalog`. Consulte o contrato, a política CORS e o teste isolado. [Catálogo público](docs/public-catalog.md)
+
 ## Edges locais
 
 O `.env.edges` vem no checkout e aponta para o Origin HTTPS da VPS. Inicie os Edges em loopback nas portas 8081 e 8082.

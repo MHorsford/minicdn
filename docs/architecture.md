@@ -116,3 +116,7 @@ flowchart LR
 ~~~
 
 Cada Edge é um Nginx separado com volume próprio e rede Compose dos Edges. O Media Manager publica no Origin e fica fora do caminho de distribuição. A mesma configuração admite um Origin local de teste, por HTTP ou HTTPS. Os dois Edges compartilham a máquina física. [Configuração, estados e sequência](edges.md)
+
+## Catálogo público — 04.1
+
+O proxy do host encaminha exclusivamente os GETs de lista e detalhe públicos ao Manager. Mídia HLS permanece no Origin de leitura. CORS da API se aplica no proxy, CORS de mídia no Origin e nos Edges. A ausência do Manager deixa o catálogo indisponível e a leitura de arquivos publicados continua. [Fluxo e fronteiras](public-catalog.md)

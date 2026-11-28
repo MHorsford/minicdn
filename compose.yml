@@ -48,7 +48,8 @@ services:
     environment:
       PLAYER_ORIGIN: ${MANAGER_URL:-http://127.0.0.1:8083}
       ORIGIN_MAX_AGE: ${ORIGIN_MAX_AGE:-3600}
-      NGINX_ENVSUBST_FILTER: '^(PLAYER_ORIGIN|ORIGIN_MAX_AGE)$'
+      PORTAL_ORIGIN: ${PORTAL_ORIGIN:-http://127.0.0.1:8090}
+      NGINX_ENVSUBST_FILTER: '^(PLAYER_ORIGIN|PORTAL_ORIGIN|ORIGIN_MAX_AGE)$'
     volumes:
       - ./origin/nginx.conf:/etc/nginx/templates/default.conf.template:ro
       - type: volume

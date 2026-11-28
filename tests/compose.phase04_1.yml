@@ -1,0 +1,16 @@
+services:
+  media-manager:
+    restart: "no"
+  origin:
+    restart: "no"
+  catalog-proxy:
+    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    restart: "no"
+    ports:
+      - "127.0.0.1:47089:80"
+    mem_limit: 96m
+    cpus: 0.25
+    volumes:
+      - ./tests/catalog-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./origin/catalog-http.conf:/etc/nginx/minicdn/catalog-http.conf:ro
+      - ./origin/catalog-location.conf:/etc/nginx/minicdn/catalog-location.conf:ro

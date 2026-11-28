@@ -1,6 +1,12 @@
 # Modelo para o Nginx do host, incluído no contexto http {}.
 # Substitua os hostnames e os caminhos dos certificados existentes antes de usar.
 # Preserve o webroot ACME e os demais virtual hosts do ambiente.
+# Instale os dois includes do catálogo em /etc/nginx/minicdn ao habilitar a API.
+include /etc/nginx/minicdn/catalog-http.conf;
+
+upstream minicdn_catalog_backend {
+    server 127.0.0.1:8083;
+}
 limit_req_zone $binary_remote_addr zone=minicdn_admin_req:10m rate=5r/s;
 limit_conn_zone $binary_remote_addr zone=minicdn_admin_conn:10m;
 limit_conn_zone $server_name zone=minicdn_admin_total:1m;
@@ -50,6 +56,8 @@ server {
     ssl_certificate /etc/letsencrypt/live/origin.example.invalid/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/origin.example.invalid/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+
+    include /etc/nginx/minicdn/catalog-location.conf;
 
     location / {
         proxy_pass http://127.0.0.1:8080;

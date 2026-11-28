@@ -88,3 +88,7 @@ O backup e seu checksum pertencem ao usuário executor. Use `sudo sha256sum` ou 
 - Leitura do backup sintético com `sudo -n cat` sobre SSH para a verificação da cópia externa. Alterações de autenticação, usuários, firewall, DNS e sudoers pertencem ao administrador.
 
 O operador relatou a revogação da exceção temporária de sudo e a verificação de que o comando passou a exigir senha. Os comandos de manutenção acima usam o sudo convencional. A confirmação do firewall no hPanel e o teste do console de recuperação também foram fornecidos pelo operador.
+
+## Preparação para a 04.1
+
+A revisão de desenvolvimento acrescenta `catalog-http.conf` e `catalog-location.conf` ao modelo de proxy HTTPS. O primeiro pertence ao contexto `http`. O segundo pertence exclusivamente ao vhost de mídia. Para uma implantação futura, alinhe a origem do portal, preserve o vhost Admin e valide backup, rollback e sintaxe antes de recarregar. A VPS segue a revisão de aplicação registrada acima. [Contrato e modelo do catálogo](public-catalog.md)

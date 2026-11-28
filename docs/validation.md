@@ -140,3 +140,15 @@ Resultados provenientes do runbook do operador. A persistência desse teste se r
 | E08 | PASSOU no escopo de leitura autorizado. No HTTPS remoto, manifesto e cinco segmentos coincidiram por SHA-256. Edge 1 fez seis MISS e seis HIT, Edge 2 apresentou independência e dois GETs em DISABLED. Evidência do upstream vem dos logs dos Edges. Consultas ao Origin foram contadas diretamente na fixture. |
 
 A implementação foi verificada em Docker Desktop e Debian WSL2, x86_64, Engine 29.9.3 e Compose 5.7.1. O início exigiu recuperar a disponibilidade do Docker Desktop local. O primeiro ensaio de limpeza demorou além do TTL de 120 s e o Edge 2 revalidou. A repetição usou frescor longo, mantendo TTL curto apenas na expiração. Os códigos 502/504 de indisponibilidade dependem da falha e do DNS. Esses ensaios demonstram mecanismos sob cenários específicos. A comparação quantitativa de desempenho e QoE permanece para a fase prevista. [Comandos, contratos e limitações](edges.md)
+
+## Fase 04.1 — catálogo público e CORS, 27/11/2026
+
+| Gate | Resultado observado |
+|---|---|
+| P01 | **PASSOU.** Lista vazia, página com cursor, limite de 100, detalhe, campos públicos explícitos e metadados ausentes como `null`. IDs inválidos, inexistentes, falhos e excluídos ficaram fora da leitura. O teste SQLite isolado verificou todos os estados privados. |
+| P02 | **PASSOU no recorte local.** Proxy aceitou GET apenas nas rotas previstas. Rotas administrativas seguiram fora do host de mídia e Admin preservou 401/403. O catálogo manteve `no-store`, CORS permitido/negado e ausência de credenciais. No HLS, Admin e portal tiveram CORS autorizado. O proxy registrou 429 de taxa e de conexões por IP. |
+| P03 | **PASSOU.** Após parar o Manager de teste, o catálogo devolveu 504. O manifesto e os quatro segmentos conservaram SHA-256 no acesso direto ao Origin e via proxy. |
+| Regressão O02–O05 e exclusão | **PASSOU no recorte.** Upload autenticado, publicação HLS fixa, FFmpeg decodificando por HTTP, MIME, condicionais, Range, CORS e exclusão de outra mídia sintética. |
+| Modelo HTTPS | **Sintaxe aprovada.** `nginx -t` em contêiner sem rede, com certificado sintético e os mesmos includes de catálogo. |
+
+O limite total do virtual host está configurado e passou na validação de sintaxe. O ensaio de conexões exercitou o limite por IP, sem forçar o limite total com múltiplas origens. Os tempos são limites operacionais iniciais e a validação não estabelece capacidade da VPS. Aplicação remota e comportamento no portal dependem de entregas próprias. [Reprodução e contrato](public-catalog.md)

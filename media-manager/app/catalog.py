@@ -3,6 +3,15 @@ import sqlite3
 from threading import Lock
 
 
+_PUBLIC_MEDIA = """
+    SELECT id, version, title, profile, segment_seconds, duration, width, height, bitrate, segments
+    FROM media
+    WHERE status = 'publicado'
+      AND length(id) = 32 AND id NOT GLOB '*[^0-9a-f]*'
+      AND length(version) = 32 AND version NOT GLOB '*[^0-9a-f]*'
+"""
+
+
 class Catalog:
     def __init__(self, path):
         self.path = path
@@ -59,6 +68,17 @@ class Catalog:
         with self.connect() as db:
             rows = db.execute(query + " ORDER BY created_at DESC, rowid DESC").fetchall()
         return [dict(row) for row in rows]
+
+    def public_page(self, after, limit):
+        with self.connect() as db:
+            rows = db.execute(
+                _PUBLIC_MEDIA + " AND id > ? ORDER BY id LIMIT ?", (after, limit + 1)
+            ).fetchall()
+        return rows
+
+    def public_item(self, media_id):
+        with self.connect() as db:
+            return db.execute(_PUBLIC_MEDIA + " AND id = ?", (media_id,)).fetchone()
 
     def update(self, media_id, **values):
         # Os nomes das colunas são definidos exclusivamente pelas chamadas internas.

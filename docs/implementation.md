@@ -87,3 +87,7 @@ A recuperação ampliada, as transições, o protocolo de restauração e os ens
 | `tests/browser-edges.cjs` | Exercita HLS no navegador por meio de uma página descartável de teste. |
 
 A composição de publicação continua independente. [Guia das diretivas e fluxo HTTP](edges.md)
+
+## Catálogo público — 04.1
+
+O módulo `public_catalog.py` fornece modelos, serialização e router próprios. `Catalog.public_page` e `Catalog.public_item` projetam colunas públicas no SQLite, sem duplicar a base ou migrar o esquema. O modelo HTTPS incorpora dois fragmentos Nginx restritos ao catálogo. O Origin mantém a montagem somente leitura e usa `PORTAL_ORIGIN` além da origem do Admin. [Implementação e diretivas](public-catalog.md)
