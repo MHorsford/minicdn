@@ -75,6 +75,22 @@ docker compose --env-file .env.edges -f compose.edges.yml up -d --wait
 
 Use um `.env.edges.local` ignorado pelo Git para substituir o upstream ou a origem web do player na sua máquina. [Manual dos Edges](docs/edges.md)
 
+## Portal de streaming
+
+No Debian WSL2, abra `http://127.0.0.1:8090` depois de iniciar o portal. Para usar os Edges locais, inicie-os na mesma estação.
+
+~~~bash
+EDGE_BROWSER_CACHE=no-store docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml up -d --wait
+docker compose -p minicdn-portal --env-file .env.edges -f compose.portal.yml up -d --build --wait
+~~~
+
+~~~bash
+docker compose -p minicdn-portal --env-file .env.edges -f compose.portal.yml stop
+docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml stop
+~~~
+
+Selecione vídeo, fonte e qualidade, inicie a sessão e exporte o JSON pelo histórico. Para usar somente Origin, inicie só o portal. [Configuração local, métricas e diagnóstico](docs/portal.md)
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)

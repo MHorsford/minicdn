@@ -137,3 +137,7 @@ python3 -u tests/edges.py "$scratch/httpsrun" --remote-manifest "$MANIFESTO_AUTO
 O Edge da 04.2 aceita o master e as rotas `360p|480p|720p/index.m3u8` e `360p|480p|720p/segmentNNNNN.ts` sob a versão. A URI completa já é parte da chave. Um MISS em 360p pode coexistir com um HIT em 480p. Os limites, CORS, headers, verificação TLS e a ausência de coordenação entre caches continuam valendo.
 
 Para validar com um Origin local, use upstream local explícito e cache de laboratório. O helper de aquecimento da 03 continua voltado ao layout fixo. Para verificar um ABR manualmente, faça GET repetido na mesma rota de mídia versionada e observe o cabeçalho X-Cache-Status em cada Edge. [Ensaios locais](validation.md)
+
+## Política de cache do navegador no portal
+
+`EDGE_BROWSER_CACHE=no-store` fornece um cabeçalho downstream que impede armazenamento pelo navegador e conserva TTL, chave e armazenamento interno dos Edges. O padrão `inherit` acompanha o Cache-Control da origem. O Edge expõe Timing-Allow-Origin para a origem configurada e mantém X-Request-ID e X-Cache-Status. O portal usa esses dados e Resource Timing para atribuir respostas de rede ao histórico. [Operação e evidência](portal.md)

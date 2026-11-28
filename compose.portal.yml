@@ -1,0 +1,27 @@
+
+name: minicdn-portal
+services:
+  portal:
+    build:
+      context: .
+      dockerfile: portal/Dockerfile
+    init: true
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:${PORTAL_PORT:-8090}:8000"
+    environment:
+      PORTAL_CATALOG_ORIGIN: ${PORTAL_CATALOG_ORIGIN:-${EDGE_UPSTREAM:-}}
+      PORTAL_DIRECT_ORIGIN: ${PORTAL_DIRECT_ORIGIN:-}
+      PORTAL_EDGE_01: ${PORTAL_EDGE_01:-http://127.0.0.1:${EDGE1_PORT:-8081}}
+      PORTAL_EDGE_02: ${PORTAL_EDGE_02:-http://127.0.0.1:${EDGE2_PORT:-8082}}
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 32
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 12

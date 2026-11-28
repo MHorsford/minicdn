@@ -1,0 +1,381 @@
+
+import {getCatalog, mediaPath, observedLoader} from "./network.mjs";
+import {continuousBuffer, Session} from "./session.mjs";
+
+const $ = id => document.getElementById(id);
+const video = $("video");
+const run = crypto.randomUUID();
+const number = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 1});
+const clock = new Intl.DateTimeFormat("pt-BR", {timeStyle: "medium"});
+const format = (value, unit) => value == null ? "—" : number.format(value) + unit;
+const profileName = name => name === "auto" ? "Automática (ABR)" : name === "fixed" ? "Fixa" : name ?? "—";
+const view = {items: [], byId: new Map(), refreshing: false, catalogAt: null, catalogError: null};
+let sources = [];
+let catalogOrigin;
+let current;
+let activePlayer;
+let eventsRendered = 0;
+let requestsRendered = 0;
+
+function option(name, value, disabled = false) {
+  const result = new Option(name, value);
+  result.disabled = disabled;
+  return result;
+}
+
+function item() { return view.byId.get($("asset").value); }
+
+function updateForm() {
+  const active = Boolean(activePlayer);
+  $("start").disabled = !item() || !sources.length || active;
+  $("stop").disabled = !active;
+  $("asset").disabled = !view.items.length || active;
+  $("source").disabled = !sources.length || active;
+  $("quality").disabled = (activePlayer?.item ?? item())?.stream_type !== "adaptive";
+  $("export").disabled = !current;
+}
+
+function qualitySelect() {
+  const selected = item();
+  const quality = $("quality");
+  const previous = quality.value;
+  const choices = selected?.stream_type === "adaptive" ? [
+    option("Automática (ABR)", "auto"),
+    ...selected.qualities.map(q => option(q.profile + " · " + q.width + " × " + q.height, q.profile)),
+  ] : [option("Fixa", "fixed")];
+  const details = $("media-details");
+  details.hidden = !selected;
+  if (selected) {
+    details.textContent = [selected.stream_type === "adaptive" ? "HLS adaptativo" : "HLS fixo",
+      format(selected.duration_seconds, " s de mídia"), format(selected.segment_seconds, " s por segmento alvo")].join(" · ");
+  }
+  quality.replaceChildren(...choices);
+  if (choices.some(o => o.value === previous)) quality.value = previous;
+  updateForm();
+}
+
+function renderCatalogStatus() {
+  const label = $("catalog-status");
+  if (view.catalogError) {
+    const age = view.catalogAt === null ? "" : " Cópia desatualizada de " + clock.format(view.catalogAt) +
+      " (" + Math.floor((Date.now() - view.catalogAt) / 1000) + " s atrás).";
+    label.textContent = view.catalogError + age;
+  } else if (view.catalogAt !== null) {
+    label.textContent = view.items.length ? view.items.length + " no catálogo · " + clock.format(view.catalogAt) :
+      "Catálogo vazio · " + clock.format(view.catalogAt);
+  }
+}
+
+async function refreshCatalog() {
+  if (!catalogOrigin || view.refreshing) return;
+  view.refreshing = true;
+  $("refresh").disabled = true;
+  try {
+    const items = await getCatalog(catalogOrigin);
+    const previous = $("asset").value;
+    view.items = items;
+    view.byId = new Map(items.map(row => [row.id, row]));
+    view.catalogAt = Date.now();
+    view.catalogError = null;
+    if (activePlayer) return;
+    displayCatalog(previous);
+  } catch (error) {
+    view.catalogError = error.message.startsWith("Catálogo") || error.message.startsWith("O catálogo") ?
+      error.message : "Não foi possível atualizar o catálogo.";
+  } finally {
+    view.refreshing = false;
+    $("refresh").disabled = false;
+    renderCatalogStatus();
+  }
+}
+
+function displayCatalog(previous) {
+  $("asset").replaceChildren(...(view.items.length ? view.items.map(row => option(row.title, row.id)) :
+    [option(view.catalogAt ? "Sem vídeos publicados" : "Aguardando catálogo", "")]));
+  if (view.byId.has(previous)) $("asset").value = previous;
+  qualitySelect();
+}
+
+function renderHistory(id, rows, getText) {
+  $(id).replaceChildren(...rows.slice(-40).reverse().map(row => {
+    const li = document.createElement("li");
+    li.textContent = format(row.offset_ms / 1000, " s") + " • " + getText(row);
+    return li;
+  }));
+}
+
+const eventLabels = {
+  start: "Ação de iniciar", first_playing: "Início da reprodução", first_frame: "Primeiro quadro",
+  playing: "Retomada", waiting: "Espera sinalizada", stall_start: "Interrupção confirmada",
+  stall_end: "Fim da interrupção", paused: "Pausa", seeking: "Busca na linha do tempo",
+  seeked: "Busca concluída", quality_requested: "Qualidade solicitada", quality_downloaded: "Qualidade baixada",
+  quality_presented: "Qualidade apresentada", fragment_changed: "Fragmento no cursor",
+  hls_error: "Erro HLS", ended: "Fim do vídeo", stopped: "Sessão encerrada",
+  error: "Falha da sessão", "autoplay-blocked": "Reprodução bloqueada pelo navegador",
+};
+
+function render() {
+  renderCatalogStatus();
+  if (!current) return;
+  const s = current.summary();
+  $("startup").textContent = format(s.startup_ms, " ms");
+  $("buffer").textContent = format(s.buffer_seconds, " s");
+  $("stalls").textContent = format(s.stall_count, "");
+  $("stall-time").textContent = format(s.stall_seconds, " s");
+  $("ratio").textContent = format(s.rebuffering_ratio_percent, "%");
+  $("resolution").textContent = s.effective_resolution ?
+    s.effective_resolution.width + " × " + s.effective_resolution.height : "—";
+  $("bitrate").textContent = format(s.avg_played_bitrate_bps == null ? null : s.avg_played_bitrate_bps / 1e6, " Mb/s");
+  $("throughput").textContent = format(s.last_segment_throughput_bps == null ? null : s.last_segment_throughput_bps / 1e6, " Mb/s");
+  $("switches").textContent = format(s.quality_switches, "");
+  $("abr-estimate").textContent = format(s.abr_estimate_bps == null ? null : s.abr_estimate_bps / 1e6, " Mb/s");
+  $("errors").textContent = format(s.request_errors, "");
+  $("cache").textContent = s.last_segment_cache_status ?? "—";
+  $("requested").textContent = profileName(s.requested_quality);
+  $("downloaded").textContent = profileName(s.downloaded_quality);
+  $("presented").textContent = profileName(s.played_quality);
+  if (eventsRendered !== current.events.length) {
+    renderHistory("events", current.events, row =>
+      (eventLabels[row.type] ?? row.type) + (row.profile ? " · " + profileName(row.profile) : "") +
+      (row.detail ? " · " + row.detail : ""));
+    eventsRendered = current.events.length;
+  }
+  if (requestsRendered !== current.requests.length) {
+    renderHistory("requests", current.requests, row => {
+      const tail = row.path?.split("/").at(-1) ?? "Objeto recusado";
+      return (row.representation ? row.representation + "/" : "") + tail + " · " +
+        (row.status ?? row.error ?? "—") + (row.cache_status ? " · " + row.cache_status : "") +
+        (row.request_id ? " · " + row.request_id : "");
+    });
+    requestsRendered = current.requests.length;
+  }
+}
+
+function levelQuality(player, level) {
+  if (player.item.stream_type === "fixed") {
+    const q = player.item.qualities[0];
+    return {profile: q.profile ?? "fixed", width: q.width, height: q.height, bitrate: q.average_bandwidth_bps};
+  }
+  const variant = player.hls.levels[level];
+  const q = player.item.qualities.find(q => q.width === variant?.width && q.height === variant?.height);
+  return q ? {profile:q.profile, width:q.width, height:q.height, bitrate:q.average_bandwidth_bps} : null;
+}
+
+function applyQuality(player, requested, initial = false) {
+  if (player.item.stream_type !== "adaptive") return;
+  const level = requested === "auto" ? -1 : player.hls.levels.findIndex(
+    (_entry, index) => levelQuality(player, index)?.profile === requested);
+  if (requested !== "auto" && level < 0) {
+    finish("error", "A qualidade escolhida não consta no manifesto.");
+    return;
+  }
+  if (initial && level >= 0) player.hls.startLevel = level;
+  player.hls.currentLevel = level;
+}
+
+function matches(quality, width, height) {
+  return quality && (!quality.width || Math.abs(quality.width - width) <= 2) &&
+    (!quality.height || quality.height === height);
+}
+
+function bindFrames(player) {
+  const onFrame = (now, frame) => {
+    if (activePlayer !== player) return;
+    const width = video.videoWidth || frame.width;
+    const height = video.videoHeight || frame.height;
+    const pos = frame.mediaTime;
+    const f = player.fragment;
+    const fragMatches = f && pos >= f.start - .10 && pos <= f.start + f.duration + .10;
+    const quality = player.item.stream_type === "fixed" ? levelQuality(player, 0) :
+      fragMatches ? levelQuality(player, f.level) : null;
+    player.session.frame(now, matches(quality, width, height) ? quality : null, width, height);
+    player.frameId = video.requestVideoFrameCallback(onFrame);
+  };
+  player.frameId = video.requestVideoFrameCallback(onFrame);
+}
+
+function collect(player, now = performance.now()) {
+  player.session.sample({
+    now, position: video.currentTime, paused: video.paused, seeking: video.seeking,
+    rate: video.playbackRate, buffer: video.readyState ? continuousBuffer(video.buffered, video.currentTime) : null,
+  });
+}
+
+function finish(status, detail) {
+  const player = activePlayer;
+  if (!player) return;
+  collect(player);
+  player.session.end(status, performance.now(), detail);
+  activePlayer = null;
+  clearTimeout(player.deadline);
+  clearInterval(player.interval);
+  video.cancelVideoFrameCallback(player.frameId);
+  player.hls.destroy();
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  $("idle").hidden = false;
+  $("player-status").textContent = detail ?? (status === "ended" ? "Reprodução concluída." : "Sessão encerrada.");
+  displayCatalog(player.item.id);
+  render();
+}
+
+function start() {
+  const start = performance.now();
+  const selected = item();
+  const source = sources.find(source => source.id === $("source").value);
+  if (!selected || !source || activePlayer) return;
+  const asset = mediaPath(selected.manifest_path);
+  const session = new Session({
+    run_id: run, session_id: crypto.randomUUID(), media_id: selected.id, media_version: asset.version,
+    stream_type: selected.stream_type, selection: {policy: "manual", source_id: source.id},
+    quality: $("quality").value, catalog_snapshot_utc: new Date(view.catalogAt).toISOString(),
+    catalog_snapshot_stale: view.catalogError !== null, hls_js_version: globalThis.Hls?.version ?? null,
+  }, start);
+  current = session;
+  eventsRendered = -1;
+  requestsRendered = -1;
+  if (!globalThis.Hls?.isSupported() || !video.requestVideoFrameCallback) {
+    session.end("error", performance.now(), "Use um navegador com MSE e suporte à observação de quadros.");
+    $("player-status").textContent = "Navegador sem suporte à reprodução instrumentada.";
+    updateForm();
+    render();
+    return;
+  }
+  const hls = new Hls({
+    loader: observedLoader(source.url, asset, row => {
+      session.addRequest(row);
+      if (activePlayer?.session === session) render();
+    }),
+    enableWorker: false, progressive: false, lowLatencyMode: false, maxBufferLength: 6,
+    maxMaxBufferLength: 10, backBufferLength: 20, startFragPrefetch: false, startLevel: 0,
+  });
+  const player = {item: selected, hls, session, fragment: null};
+  activePlayer = player;
+  $("idle").hidden = true;
+  $("player-status").textContent = "Carregando de " + source.label + "…";
+  updateForm();
+  hls.on(Hls.Events.MANIFEST_PARSED, () => {
+    if (activePlayer !== player) return;
+    applyQuality(player, session.requested, true);
+    if (activePlayer !== player) return;
+    video.play().catch(error => {
+      if (activePlayer !== player) return;
+      if (error.name === "NotAllowedError") finish("autoplay-blocked", "O navegador bloqueou a reprodução. Inicie uma nova sessão.");
+      else finish("error", "Não foi possível iniciar a reprodução.");
+    });
+  });
+  hls.on(Hls.Events.FRAG_LOADED, (_type, data) => {
+    if (activePlayer !== player || data.frag.type !== "main") return;
+    const profile = levelQuality(player, data.frag.level)?.profile ?? null;
+    session.downloaded = profile;
+    const estimate = hls.bandwidthEstimate;
+    if (selected.stream_type === "adaptive" && Number.isFinite(estimate) && estimate > 0) {
+      session.abrEstimate = estimate;
+    }
+    session.event("quality_downloaded", {profile, media_start_s: data.frag.start,
+      abr_estimate_bps: session.abrEstimate ?? null});
+  });
+  hls.on(Hls.Events.FRAG_CHANGED, (_type, {frag}) => {
+    if (activePlayer !== player || frag.type !== "main") return;
+    player.fragment = frag;
+    session.event("fragment_changed", {media_start_s:frag.start, profile:levelQuality(player, frag.level)?.profile ?? null});
+  });
+  hls.on(Hls.Events.ERROR, (_type, data) => {
+    if (activePlayer !== player) return;
+    session.event("hls_error", {detail:data.details, fatal:Boolean(data.fatal)});
+    if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && !video.paused && !video.seeking) {
+      session.wait(performance.now(), video.currentTime);
+    }
+    if (data.fatal) finish("error", "Falha ao reproduzir de " + source.label + " (" + data.details + ").");
+  });
+  player.deadline = setTimeout(() => {
+    if (activePlayer === player && session.firstPlaying == null) finish("error", "Tempo para iniciar esgotado.");
+  }, 20000);
+  player.interval = setInterval(() => { collect(player); render(); }, 120);
+  bindFrames(player);
+  hls.attachMedia(video);
+  hls.loadSource(source.url + selected.manifest_path);
+  render();
+}
+
+video.addEventListener("playing", () => {
+  if (!activePlayer) return;
+  clearTimeout(activePlayer.deadline);
+  activePlayer.session.playing(performance.now());
+  $("player-status").textContent = "Reproduzindo.";
+});
+video.addEventListener("pause", () => {
+  if (activePlayer && !video.ended && !video.seeking) {
+    activePlayer.session.suspend("paused", performance.now());
+    $("player-status").textContent = "Em pausa.";
+  }
+});
+video.addEventListener("seeking", () => activePlayer?.session.suspend("seeking", performance.now()));
+video.addEventListener("seeked", () => {
+  if (!activePlayer) return;
+  activePlayer.session.event("seeked");
+  if (!video.paused && video.readyState >= 3) activePlayer.session.playing(performance.now());
+});
+for (const type of ["waiting", "stalled"]) {
+  video.addEventListener(type, () => {
+    if (activePlayer && !video.paused && !video.seeking && !video.ended) activePlayer.session.wait(performance.now(), video.currentTime);
+  });
+}
+video.addEventListener("ended", () => finish("ended"));
+video.addEventListener("error", () => finish("error", "O navegador não conseguiu decodificar o vídeo."));
+$("quality").addEventListener("change", () => {
+  if (!activePlayer) return;
+  const quality = $("quality").value;
+  activePlayer.session.requested = quality;
+  activePlayer.session.event("quality_requested", {profile:quality});
+  if (activePlayer.hls.levels.length) applyQuality(activePlayer, quality);
+  render();
+});
+$("asset").addEventListener("change", qualitySelect);
+$("refresh").addEventListener("click", refreshCatalog);
+$("start").addEventListener("click", start);
+$("stop").addEventListener("click", () => finish("stopped"));
+$("export").addEventListener("click", () => {
+  if (!current) return;
+  const asset = URL.createObjectURL(new Blob([JSON.stringify(current.export(), null, 2)], {type:"application/json"}));
+  const link = document.createElement("a");
+  link.href = asset;
+  link.download = "minicdn-" + current.fields.session_id + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(asset), 1000);
+});
+
+function navigate() {
+  const target = document.getElementById(location.hash.slice(1));
+  const selected = target?.classList.contains("area") ? target.id : "streaming";
+  for (const area of document.querySelectorAll(".area")) area.hidden = area.id !== selected;
+  for (const link of document.querySelectorAll("nav a")) {
+    if (link.hash === "#" + selected) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (selected !== "streaming" && activePlayer) video.pause();
+}
+window.addEventListener("hashchange", navigate);
+navigate();
+window.addEventListener("pagehide", () => finish("stopped"));
+
+async function init() {
+  try {
+    const response = await fetch("/config.json", {credentials:"omit", redirect:"error", signal:AbortSignal.timeout(4000)});
+    if (!response.ok) throw new Error("Configuração indisponível");
+    const config = await response.json();
+    // new URL normaliza a porta padrão para manter a comparação textual no loader.
+    sources = config.sources.map(source => ({...source, url:new URL(source.url).origin}));
+    catalogOrigin = new URL(config.catalog_origin).origin;
+    $("source").replaceChildren(...sources.map(source => option(source.label, source.id)),
+      option("Seleção automática de servidor (futura)", "future", true));
+    await refreshCatalog();
+  } catch {
+    view.catalogError = "Configuração do portal indisponível. Confira o serviço e recarregue a página.";
+    renderCatalogStatus();
+  }
+  updateForm();
+}
+init();
+setInterval(() => { if (document.visibilityState === "visible") refreshCatalog(); }, 60000);

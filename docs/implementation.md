@@ -106,3 +106,16 @@ O módulo `public_catalog.py` fornece modelos, serialização e router próprios
 | `origin/nginx.conf` e `edges/nginx.conf.template` | As regexes autorizam os caminhos exatos. `disable_symlinks` protege a pasta publicada e `proxy_cache_key` mantém a URI inteira em cada Edge. |
 
 [Fluxo, cálculo de taxas e limitações](adaptive-hls.md)
+
+## Módulos do portal
+
+| Arquivo | Símbolo e responsabilidade |
+|---|---|
+| `compose.portal.yml` e `portal/Dockerfile` | Serviço independente, bind em loopback, filesystem somente leitura e biblioteca HLS.js 1.7.4 local, conferida por SHA-512. O build reaproveita as versões Python fixadas do projeto. |
+| `portal/app.py` | `source` valida URL de cada fonte. `/config.json` publica o conjunto admitido e o middleware limita conexões em CSP. |
+| `portal/static/network.mjs` | `getCatalog` atravessa páginas com timeout e valida cursores. `validateTarget` exige mesma fonte, mídia e versão. `observedLoader` lê o corpo diretamente e exporta métricas e metadados da entrega. |
+| `portal/static/session.mjs` | `Session` aplica as definições de startup, interrupção, resolução, bitrate ponderado e exportação. `continuousBuffer` mede o intervalo ao redor da posição corrente. |
+| `portal/static/portal.mjs` | `start` cria a sessão antes do primeiro GET. `bindFrames` combina tempo do fragmento e raster. `finish` encerra temporizadores, leitura e decodificação. |
+| Nginx dos Edges e Origin | Os Edges configuram o cache downstream independentemente do cache interno. Timing-Allow-Origin dá visibilidade ao navegador. Na configuração do repositório, Origin e Edges expõem sua identificação de requisição em mídia HLS. |
+
+[Definições, unidades e limitações](portal.md)

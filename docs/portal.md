@@ -1,0 +1,71 @@
+
+# Portal multimídia e métricas de reprodução
+
+## Iniciar e parar
+
+Execute os comandos na raiz do repositório no Debian WSL2. O arquivo compartilhado dos Edges indica o Origin HTTPS autorizado. O portal fica em **http://127.0.0.1:8090**. Essa origem deve coincidir com a política CORS do catálogo e das três fontes.
+
+~~~bash
+EDGE_BROWSER_CACHE=no-store docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml up -d --wait
+docker compose -p minicdn-portal --env-file .env.edges -f compose.portal.yml up -d --build --wait
+~~~
+
+~~~bash
+docker compose -p minicdn-portal --env-file .env.edges -f compose.portal.yml stop
+docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml stop
+~~~
+
+Parar mantém os volumes de cache. Se usar somente Origin direto, suba só o portal. O navegador consulta a API e usa a fonte escolhida para cada objeto HLS. A configuração no Docker é pública e limitada às origens HTTP(S) declaradas. O painel administrativo continua independente.
+
+### Ambiente local isolado
+
+A suíte em tests/run-phase04-3.sh cria Origin, catálogo, portal e Edges efêmeros com HLS sintético, portas de loopback e caches exclusivos. Ela encerra os ambientes após o ensaio. Para uso interativo com um Origin local já configurado, aponte PORTAL_CATALOG_ORIGIN para o proxy local com catálogo e PORTAL_DIRECT_ORIGIN para o Origin estático. Aponte o upstream dos Edges locais ao mesmo Origin por uma rede de laboratório compartilhada. Use projetos e caches separados dos Edges que apontam para a VPS.
+
+Por exemplo, com o catálogo local em 47089, o Origin local em 47080 e os Edges desse laboratório em 47181/47182:
+
+~~~bash
+PORTAL_CATALOG_ORIGIN=http://127.0.0.1:47089 \
+PORTAL_DIRECT_ORIGIN=http://127.0.0.1:47080 \
+PORTAL_EDGE_01=http://127.0.0.1:47181 \
+PORTAL_EDGE_02=http://127.0.0.1:47182 \
+docker compose -p minicdn-portal-local -f compose.portal.yml up -d --build --wait
+~~~
+
+~~~bash
+docker compose -p minicdn-portal-local -f compose.portal.yml stop
+~~~
+
+A origem do navegador continua 8090. Antes de testar outro portal, pare o projeto que usa essa porta. A suíte verifica o espaço de redes Docker antes de iniciar os contêineres. PORTAL_TEST_NETWORK permite reutilizar uma bridge vazia de laboratório identificada por rótulo. Nenhum cache definitivo é usado no teste.
+
+## Usar o Streaming
+
+1. Selecione um vídeo, uma fonte manual e, para ABR, a qualidade inicial. Automática (ABR) permite ao HLS.js decidir a qualidade do vídeo ao longo da reprodução. A futura seleção automática de servidor está indicada com a opção desabilitada.
+2. Inicie a sessão. A primeira requisição HLS só é feita depois da ação. A escolha de vídeo ou fonte vale para a sessão inteira. Encerre para selecionar outro destino. Em ABR, altere a qualidade sem trocar a fonte.
+3. Use os controles do vídeo para pausar e buscar. Observe as três etapas de qualidade e os eventos. Exporte JSON durante a sessão ou depois do encerramento.
+4. Consulte o estado do catálogo. A atualização consulta todas as páginas e substitui a lista após a última página. A cada 60 s com a aba visível, a aplicação tenta atualizar. A falha mantém a última cópia completa em memória e exibe sua idade. Uma página nova começa com a consulta pública.
+
+Infraestrutura CDN, Clientes virtuais, Laboratório experimental e Resultados estão disponíveis na navegação como áreas previstas.
+
+## Como interpretar as medições
+
+| Métrica | Método e limite |
+|---|---|
+| Startup | Relógio monotônico da ação até o primeiro evento playing. O primeiro quadro é uma medida adicional. Falha ou bloqueio de autoplay antes do início deixam startup e stalls indisponíveis. |
+| Interrupção | Espera após o primeiro playing com relógio de mídia parado e até 0,12 s de buffer contínuo, confirmada por uma amostra após 300 ms. A duração começa no sinal de espera e termina quando o relógio avança ou a sessão muda de estado. Pausa, seek e fim têm eventos próprios. A cadência de coleta é nominalmente 120 ms. |
+| Rebuffering ratio | 100 × segundos em interrupção / (segundos ativos + segundos em interrupção). O tempo ativo é estimado pela progressão de mídia dividida pela velocidade de reprodução. |
+| Buffer | Fim do único intervalo que contém o playhead menos a posição atual, em segundos. Sem intervalo contíguo, retorna 0 observado. Antes de haver estado de vídeo, fica indisponível. |
+| Qualidade | Solicitada pela seleção, baixada pelo evento de fragmento concluído e apresentada pela concordância entre fragmento no cursor, timestamp e dimensões do quadro. O raster apresentado pode estar disponível enquanto a representação é indeterminada. |
+| Bitrate reproduzido | Média ponderada pelo tempo de mídia amostrado em cada qualidade, usando a taxa média do catálogo para aquela representação. O JSON inclui os segundos cobertos. É estimativa de bitrate do conteúdo, com incerteza nas trocas e nos intervalos sem atribuição. |
+| Throughput | Para cada segmento com ida à rede confirmada, bits de corpo divididos pelo tempo entre a primeira leitura do corpo e seu término. O JSON distingue tempo até headers, primeira leitura de corpo e tempo total. Trata-se de goodput observado pelo navegador, incluindo efeitos do cliente, sem estimar capacidade de enlace. |
+| Estimativa de ABR | Valor interno do HLS.js depois de receber fragmentos, em bit/s. É separado do throughput observado e do bitrate de conteúdo. |
+| Cache e correlação | Timing-Allow-Origin permite observar Resource Timing. A entrega só recebe estado de cache e X-Request-ID atribuídos a esta sessão quando a transferência pela rede é confirmada. Um cabeçalho vindo de objeto possivelmente armazenado fica registrado separadamente como leitura bruta. |
+
+O arquivo exportado tem versão de esquema, run_id, session_id, UTC e offsets monotônicos. Registra a mídia por ID e versão, fonte manual, estado de conclusão, métricas, eventos e requisições. Inclui o erro observado e mantém null para dados indisponíveis. A sessão conserva no máximo 2.500 eventos e 2.500 requisições e informa descartes. A interface mostra os 40 registros mais recentes de cada série.
+
+## Controle do cache
+
+O loader usa GET sem cache-buster, sem credenciais, sem cabeçalhos de controle de cache e sem redirecionamentos. A rota aceita apenas os caminhos HLS canônicos da versão escolhida e os destinos declarados. O modo EDGE_BROWSER_CACHE=no-store altera o cabeçalho downstream dos Edges e conserva TTL, chave e armazenamento interno do Nginx. Em dois acessos de rede ao mesmo objeto, o primeiro pode registrar MISS e o segundo HIT. Use contexto de navegador novo para comparar ensaios.
+
+A aplicação usa o cache habitual do navegador no Origin. Na versão da VPS implantada no F04-DEPLOY, o Origin oferece Timing-Allow-Origin e seu X-Request-ID não está exposto ao cliente. A configuração atual do repositório passa a expor o ID no Origin local. As operações produzidas nesta subetapa ficam locais, e o smoke remoto é somente leitura.
+
+[Validação](validation.md#fase-043--portal-e-qoe) · [HLS.js API](https://github.com/video-dev/hls.js/blob/v1.7.4/docs/API.md) · [W3C Resource Timing](https://www.w3.org/TR/resource-timing/)

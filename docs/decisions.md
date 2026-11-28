@@ -71,3 +71,13 @@ A mesma aplicação FastAPI e a tabela SQLite de publicação fornecem o estado 
 **Decisão.** Codificar sequencialmente e calcular o master com o resultado medido. Gravar as qualidades como JSON validado no registro do SQLite, dentro da intenção de publicação. Preservar o layout fixo e executar o retorno à versão antiga exclusivamente em volumes novos restaurados com `restore-fixed`.
 
 **Consequências.** Conversão dura a soma dos trabalhos e a mesma mídia ocupa mais espaço. O prazo e o disco têm um orçamento compartilhado. Em rollback, dados posteriores ao snapshot ficam sob a revisão compatível e exigem reconciliação se houver nova escrita. [Guia e limitações](adaptive-hls.md)
+
+## ADR — portal local com medição no navegador
+
+**Contexto.** O catálogo e as mídias já são servidos pelo Origin e pelos Edges. O navegador precisa acessar os objetos e correlacionar suas respostas sem gerar BYPASS por cabeçalhos experimentais.
+
+**Alternativas.** Proxy de mídia no backend do portal, HLS nativo e coleta pontual, ou HLS.js com loader HTTP instrumentado e apresentação de quadros observada.
+
+**Decisão.** HLS.js fixado, backend estático separado, GET direto às origens declaradas. A classificação usa Resource Timing e cabeçalhos expostos por CORS. O cabeçalho downstream opcional separa o cache de navegador do cache interno do Edge.
+
+**Consequências.** O portal não consome banda de retransmissão de mídia. CORS, o decoder do navegador e a exposição de cabeçalhos delimitam as medições. A qualidade automática é escolha de bitrate pelo HLS.js. A seleção manual de Edge permanece produzindo o mesmo contrato de sessão para a futura integração. [Método](portal.md)

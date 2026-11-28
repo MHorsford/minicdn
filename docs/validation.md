@@ -221,3 +221,35 @@ Na pré-inspeção, F04-DEPLOY ficou bloqueado pelo acesso administrativo. Os 42
 | Limpeza e recuperação | Os dois sintéticos saíram do catálogo e suas URLs retornaram 404 no Origin. Ficou a mídia legada. Apenas os dois contêineres de `minicdn-abr` permanecem ativos na VPS. Zero one-offs, FFmpeg de teste, portas de homologação, Chrome de teste e contêineres ativos ou pausados no Docker local. |
 
 O resultado mede o funcionamento e o consumo durante um smoke sequencial curto. Capacidade sustentada, QoE experimental, saturação e NetEm ficam nas etapas apropriadas. Os fragmentos de cache dos sintéticos seguem o TTL normal. O ensaio preservou os caches definitivos. [Implantação e retorno compatível](deployment-vps.md#ativação-do-catálogo-e-do-abr-em-27112026)
+
+## Fase 04.3 — portal e QoE
+
+**Data:** 28/11/2026. **Ambiente:** Debian WSL2, Docker Engine 29.9.3, Compose 5.7.1, Origin e Edges Nginx 1.30.8, Python 3.13.11, Chrome 158.0.8127.37 no Windows e HLS.js 1.7.4. O catálogo de ensaio paginou duas publicações sintéticas. O Origin serviu diretamente o HLS gerado pelo código fixo e adaptativo do projeto. Os Edges usaram caches exclusivos. O portal e a mídia foram acessados por loopback.
+
+| Gate | Estado | Evidência observada |
+|---|---|---|
+| U01 | PASSOU | O navegador percorreu as páginas do catálogo e reproduziu o fixo e o ABR no Origin, Edge 01 e Edge 02, com fonte manual. O portal respondeu 404 para `/api/media`. Em HTTP 503 do catálogo, a lista em memória se manteve sinalizada como desatualizada e voltou a atualizar quando o serviço respondeu. |
+| U02 | PASSOU | O comando de início precedeu a primeira requisição e o relógio registrou o primeiro playing. O Chrome apresentou uma mudança entre as duas qualidades sintéticas de ABR. Pausa, seek e encerramento normal passaram sem falso stall. Um segmento retido no ensaio produziu uma interrupção de 1,932 s e taxa observada de 30,82% naquela sessão parcial. HTTP 503 de manifesto e autoplay bloqueado foram exportados como sessões incompletas, com startup e stalls nulos. |
+| U03 | PASSOU | O navegador exportou o JSON com IDs, UTC, offsets, erros e cache. Houve MISS e HIT sem BYPASS nas amostras correlacionadas. Foram conferidos `X-Request-ID`, URI e status de 21 respostas do Origin local, 18 do Edge 01 e sete do Edge 02. Dezessete requisições ficaram sem atribuição HTTP confirmada. O cenário com atraso dirigido foi separado dos ensaios de cache. |
+| C06 · parcela 04.3 | PASSOU | Seis sessões completas e exportadas, com fixo e ABR em cada uma das três fontes. O portal mostrou o raster efetivo, distinguiu a estimativa do HLS.js e manteve a navegação responsiva no viewport móvel de 390 px. |
+
+Os seis startups observados ficaram entre 227,2 ms e 392,4 ms. São amostras funcionais independentes das campanhas comparativas. A suíte unitária executou seis casos de URLs, paginação e semântica de QoE. Uma primeira tentativa de stall ficou inconclusiva porque a espera não durou até a parada efetiva. Foi substituída pela retenção de um segmento até o esgotamento do buffer. Na rodada das três fontes, um seletor ambíguo no teste interrompeu somente os passos seguintes ao stall. Uma rodada dirigida validou o tratamento do erro, o bloqueio de autoplay injetado, a estimativa ABR e a liberação após o stall.
+
+O smoke remoto usou somente seis pedidos HTTPS GET/HEAD. Conferiu catálogo, manifesto fixo, HEAD de segmento, master ABR e HEAD de uma variante, todos com CORS de 8090. A reprodução e a falha dirigidas ocorreram no laboratório. As demais validações de produção continuam registradas em F04-DEPLOY.
+
+### Reproduzir
+
+Informe caminhos existentes para Node, Playwright e Chrome. Na instalação com Node do Windows, forneça o caminho Linux até node.exe, caminhos Windows para Chrome/Playwright e um diretório `PORTAL_TEST_BROWSER_TMP` acessível por ambos.
+
+~~~bash
+export PORTAL_TEST_NODE=/caminho/para/node
+export PORTAL_TEST_CHROME=/caminho/para/chrome
+export PORTAL_TEST_PLAYWRIGHT=/caminho/para/node_modules/playwright
+timeout -k 65s 7m bash tests/run-phase04-3.sh /tmp/minicdn-portal-evidencia
+python3 tests/portal-evidence.py /tmp/minicdn-portal-evidencia
+node --test tests/portal-unit.mjs
+~~~
+
+Quando os pools de endereços estiverem esgotados, use `PORTAL_TEST_NETWORK` para uma rede ABR/portal de laboratório previamente verificada e com zero endpoints. O executor valida rótulo e disponibilidade antes de subir serviços. `PORTAL_TEST_FOCUS=faults` restringe o navegador aos casos dirigidos. `PORTAL_TEST_REUSE` permite ler um fixture sintético já gerado por outra execução, no caminho de laboratório registrado. A estação conservou os logs, artefatos HLS e volumes de teste. Portal, Origin, catálogo, Edges e Chrome foram encerrados. O inventário final mostrou zero contêineres ativos ou pausados, zero endpoints de laboratório e zero perfis temporários de Chrome da etapa.
+
+O relatório correlacionado, JSONs de sessões e inventário são mantidos no repositório acadêmico sob `evidence/phase04/20261128-portal-local/`. [Operação e definições](portal.md)

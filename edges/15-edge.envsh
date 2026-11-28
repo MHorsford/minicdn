@@ -21,6 +21,8 @@ case "$EDGE_CACHE_MODE" in
     disabled) export EDGE_NGINX_CACHE=off ;;
     *) edge_config_error EDGE_CACHE_MODE ;;
 esac
+case "${EDGE_BROWSER_CACHE:=inherit}" in inherit|no-store) ;; *) edge_config_error EDGE_BROWSER_CACHE ;; esac
+export EDGE_BROWSER_CACHE
 case "$EDGE_CACHE_LOCK" in on|off) ;; *) edge_config_error EDGE_CACHE_LOCK ;; esac
 case "$EDGE_CACHE_STALE" in
     strict) export EDGE_NGINX_STALE=off ;;

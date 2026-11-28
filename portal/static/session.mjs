@@ -1,0 +1,196 @@
+
+const CAP = 2500;
+const STALL_MS = 300;
+const LOW_BUFFER_S = 0.12;
+
+export function continuousBuffer(ranges, position) {
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.start(i) <= position && ranges.end(i) >= position) {
+      return ranges.end(i) - position;
+    }
+  }
+  return 0;
+}
+
+export class Session {
+  constructor(fields, start = performance.now()) {
+    this.start = start;
+    this.utc = new Date().toISOString();
+    this.fields = fields;
+    this.events = [];
+    this.requests = [];
+    this.droppedEvents = 0;
+    this.droppedRequests = 0;
+    this.firstPlaying = null;
+    this.firstFrame = null;
+    this.active = 0;
+    this.mediaSeconds = 0;
+    this.bitrateSeconds = 0;
+    this.weightedBits = 0;
+    this.stalls = [];
+    this.qualityChanges = 0;
+    this.requested = fields.quality;
+    this.downloaded = null;
+    this.presented = null;
+    this.resolution = null;
+    this.buffer = null;
+    this.position = null;
+    this.status = "starting";
+    this.finished = false;
+    this.last = null;
+    this.expect = false;
+    this.event("start", {}, start, this.utc);
+  }
+
+  event(type, values = {}, time = performance.now(), utc = new Date().toISOString()) {
+    if (this.events.length >= CAP) {
+      this.droppedEvents++;
+      return;
+    }
+    this.events.push({type, offset_ms: time - this.start, utc, ...values});
+  }
+
+  addRequest(row) {
+    if (this.requests.length >= CAP) {
+      this.droppedRequests++;
+      return;
+    }
+    const {started_ms, ...rest} = row;
+    this.requests.push({...rest, offset_ms: started_ms - this.start});
+  }
+
+  playing(now) {
+    if (this.firstPlaying === null) {
+      this.firstPlaying = now;
+      this.event("first_playing", {}, now);
+    } else if (!this.expect || this.pending != null) {
+      this.event("playing", {}, now);
+    }
+    this.expect = true;
+    this.status = "playing";
+  }
+
+  wait(now, position = this.position) {
+    if (this.expect && this.firstPlaying !== null && this.pending == null) {
+      this.pending = now;
+      this.pendingPosition = position;
+      this.event("waiting", {}, now);
+    }
+  }
+
+  finishStall(now, reason) {
+    if (this.confirmed) {
+      const duration = Math.max(0, now - this.pending);
+      this.stalls.push(duration);
+      this.event("stall_end", {duration_ms: duration, reason}, now);
+    }
+    this.pending = null;
+    this.pendingPosition = null;
+    this.confirmed = false;
+  }
+
+  suspend(type, now) {
+    this.finishStall(now, type);
+    this.expect = false;
+    this.last = null;
+    this.status = type;
+    this.event(type, {}, now);
+  }
+
+  frame(now, quality, width, height) {
+    if (!width || !height) return;
+    if (this.firstFrame === null) {
+      this.firstFrame = now;
+      this.event("first_frame", {width, height}, now);
+    }
+    this.resolution = {width, height};
+    if (!quality) {
+      this.presented = null;
+      return;
+    }
+    if (this.lastQuality !== quality.profile) {
+      const previous = this.lastQuality ?? null;
+      if (previous !== null) this.qualityChanges++;
+      this.event("quality_presented", {profile: quality.profile, previous, width, height}, now);
+      this.lastQuality = quality.profile;
+    }
+    this.presented = quality;
+  }
+
+  sample({now, position, buffer, paused, seeking, rate}) {
+    this.buffer = buffer;
+    this.position = position;
+    const valid = this.expect && !paused && !seeking && rate > 0;
+    const last = this.last;
+    this.last = valid ? {time: now, position, profile: this.presented?.profile} : null;
+    if (!valid || !last) return;
+
+    const delta = position - last.position;
+    const wall = (now - last.time) / 1000;
+    if (delta > 0.012 && delta <= wall * rate + 0.20) {
+      // Sem intervalos de seek e sem contar espera como reprodução ativa.
+      this.active += delta / rate;
+      this.mediaSeconds += delta;
+      if (last.profile && last.profile === this.presented?.profile && this.presented.bitrate > 0) {
+        this.bitrateSeconds += delta;
+        this.weightedBits += delta * this.presented.bitrate;
+      }
+      if (this.pending != null && (this.pendingPosition == null || position > this.pendingPosition + 0.012)) {
+        this.finishStall(now, "progress");
+      }
+    } else if (Math.abs(delta) <= 0.012 && buffer !== null && buffer <= LOW_BUFFER_S &&
+               this.pending != null && !this.confirmed && now - this.pending >= STALL_MS) {
+      this.confirmed = true;
+      this.event("stall_start", {from_offset_ms: this.pending - this.start}, now);
+    }
+  }
+
+  end(status, now = performance.now(), detail) {
+    if (this.finished) return;
+    this.finishStall(now, status);
+    this.expect = false;
+    this.status = status;
+    this.finished = true;
+    this.endedUtc = new Date().toISOString();
+    this.event(status, detail ? {detail} : {}, now, this.endedUtc);
+  }
+
+  summary(now = performance.now()) {
+    const started = this.firstPlaying !== null;
+    const pending = this.confirmed ? now - this.pending : 0;
+    const stallMs = this.stalls.reduce((sum, ms) => sum + ms, pending);
+    const denominator = this.active * 1000 + stallMs;
+    const segment = this.requests.findLast(r => r.kind === "segment" && !r.error);
+    return {
+      startup_ms: started ? this.firstPlaying - this.start : null,
+      first_frame_ms: this.firstFrame === null ? null : this.firstFrame - this.start,
+      stall_count: started ? this.stalls.length + (this.confirmed ? 1 : 0) : null,
+      stall_seconds: started ? stallMs / 1000 : null,
+      active_seconds: started ? this.active : null,
+      rebuffering_ratio_percent: started && denominator > 0 ? 100 * stallMs / denominator : null,
+      buffer_seconds: this.buffer,
+      effective_resolution: this.resolution,
+      avg_played_bitrate_bps: this.bitrateSeconds > 0 ? this.weightedBits / this.bitrateSeconds : null,
+      bitrate_media_seconds: this.bitrateSeconds,
+      media_seconds_sampled: this.mediaSeconds,
+      quality_switches: this.lastQuality ? this.qualityChanges : null,
+      abr_estimate_bps: this.abrEstimate ?? null,
+      last_segment_throughput_bps: segment?.throughput_bps ?? null,
+      last_segment_cache_status: segment?.cache_status ?? null,
+      request_errors: this.requests.length ? this.requests.filter(r => r.error && r.error !== "cancelled").length : null,
+      requested_quality: this.requested, downloaded_quality: this.downloaded,
+      played_quality: this.presented?.profile ?? null,
+    };
+  }
+
+  export() {
+    const ids = {run_id: this.fields.run_id, session_id: this.fields.session_id};
+    const withIds = row => ({...ids, ...row});
+    return {
+      schema_version: 1, ...this.fields, started_utc: this.utc, ended_utc: this.endedUtc ?? null,
+      status: this.status, incomplete: this.status !== "ended",
+      summary: this.summary(), events: this.events.map(withIds), requests: this.requests.map(withIds),
+      dropped_events: this.droppedEvents, dropped_requests: this.droppedRequests,
+    };
+  }
+}

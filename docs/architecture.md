@@ -147,3 +147,19 @@ sequenceDiagram
 ~~~
 
 O caminho fixo conserva `index.m3u8` direto na raiz da versão. O ABR usa `master.m3u8` e um subdiretório por representação. O SQLite descreve a mídia lógica e o volume armazena todos os objetos. O Origin e os Edges não consultam SQLite para respostas HLS. O proxy externo consulta o Manager exclusivamente para o catálogo público. [Contrato e segurança do catálogo](public-catalog.md)
+
+## Portal local da 04.3
+
+~~~mermaid
+flowchart LR
+    P[Portal FastAPI em 127.0.0.1:8090] -->|HTML, JS, CSS, configuração pública| B[Navegador HLS.js]
+    B -->|GET da lista paginada| C[Proxy público de catálogo]
+    B -->|GET HLS seleção manual| O[Origin]
+    B -->|GET HLS seleção manual| E1[Edge 01]
+    B -->|GET HLS seleção manual| E2[Edge 02]
+    E1 -->|MISS ou revalidação| O
+    E2 -->|MISS ou revalidação| O
+    B -->|JSON| A[Arquivo experimental]
+~~~
+
+O portal expõe somente ativos, configuração pública e saúde. O contêiner usa a bridge padrão para servir o loopback. O navegador usa CORS e a política de destinos da página para atravessar a fronteira entre portal e fontes. HLS e catálogo seguem pelo plano de dados existente. Os dados de sessão ficam no navegador até a exportação. As outras quatro áreas são pontos de navegação para etapas autorizadas separadamente. [Guia do portal](portal.md)

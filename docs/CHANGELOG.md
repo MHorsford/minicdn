@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-28 — Fase 04.3
+
+- Adiciona o portal local de Streaming com catálogo paginado, escolha manual das três fontes e HLS.js com qualidade fixa ou automática.
+- Registra métricas e eventos QoE/QoS, correlação HTTP e exportação JSON. Os Edges oferecem política de cache downstream sem alterar o armazenamento interno.
+- Prepara navegação para as outras quatro áreas e documenta operação isolada e critérios de medição.
+
 ## 2026-11-27 — F04-DEPLOY
 
 - Implanta catálogo e ABR no projeto `minicdn-abr` a partir de snapshot externo verificado.
