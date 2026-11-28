@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-27 — F04-DEPLOY
+
+- Implanta catálogo e ABR no projeto `minicdn-abr` a partir de snapshot externo verificado.
+- Confirma hashes legados, Admin, CORS, reprodução fixa e adaptativa e MISS/HIT dos dois Edges. Preserva o projeto anterior, a revisão e seus volumes.
+- Registra cotas, resultados, procedimento de rollback e encerramento dos recursos de teste.
+
 ## F04-DEPLOY — pré-inspeção
 
 - Verifica a candidata, o SSH, a revisão vigente, a saúde externa, o HTTPS e sinais do Certbot. Registra as precondições privilegiadas pendentes.

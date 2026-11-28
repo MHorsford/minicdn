@@ -1,8 +1,12 @@
 # Implantação do Origin na VPS
 
-## Estado de 27/11/2026
+## Estado atual
 
-A revisão de aplicação implantada é `dfca774a2ae54c422f683bc32cf726c04022014b`, conferida na `main` do repositório de produção antes da transferência. A produção usa dois contêineres Compose, com o Nginx do Debian terminando TLS e o Origin em Docker entregando HLS. O painel está acessível diretamente por HTTPS com Basic Auth desde a mudança manual de 27/11/2026. O proxy aplica limites de requisições e conexões. Use `VPS`, `origin.example.invalid` e `admin.example.invalid` como placeholders neste documento.
+Em 27/11/2026, a revisão `40f3ba6fd8272bdc6195d01e5fdfc6843d7dde26` passou a operar como projeto `minicdn-abr`. Origin e Manager estão saudáveis nos binds de loopback originais. O projeto `minicdn` anterior está parado com seus volumes intactos. [Execução do F04-DEPLOY e rollback efetivo](#ativação-do-catálogo-e-do-abr-em-27112026)
+
+## Implantação original de 27/11/2026
+
+A revisão implantada na Fase 02 foi `dfca774a2ae54c422f683bc32cf726c04022014b`, conferida na `main` do repositório de produção antes da transferência. A produção usa dois contêineres Compose, com o Nginx do Debian terminando TLS e o Origin em Docker entregando HLS. O painel está acessível diretamente por HTTPS com Basic Auth desde a mudança manual de 27/11/2026. O proxy aplica limites de requisições e conexões. Use `VPS`, `origin.example.invalid` e `admin.example.invalid` como placeholders neste documento.
 
 ### Preparação informada pelo operador
 
@@ -91,11 +95,11 @@ O operador relatou a revogação da exceção temporária de sudo e a verificaç
 
 ## Preparação para a 04.1
 
-A revisão de desenvolvimento acrescenta `catalog-http.conf` e `catalog-location.conf` ao modelo de proxy HTTPS. O primeiro pertence ao contexto `http`. O segundo pertence exclusivamente ao vhost de mídia. Para uma implantação futura, alinhe a origem do portal, preserve o vhost Admin e valide backup, rollback e sintaxe antes de recarregar. A VPS segue a revisão de aplicação registrada acima. [Contrato e modelo do catálogo](public-catalog.md)
+A revisão de desenvolvimento acrescenta `catalog-http.conf` e `catalog-location.conf` ao modelo de proxy HTTPS. O primeiro pertence ao contexto `http`. O segundo pertence exclusivamente ao vhost de mídia. Para uma implantação futura, alinhe a origem do portal, preserve o vhost Admin e valide backup, rollback e sintaxe antes de recarregar. Naquele momento, a VPS ainda usava a revisão da Fase 02. [Contrato e modelo do catálogo](public-catalog.md)
 
 ## Atualização conjunta do catálogo e do ABR
 
-Este procedimento requer autorização específica para a VPS. A validação da 04.2 é local. Use as revisões e os nomes de volume verificados para a implantação real. O roteiro usa `minicdn` como projeto atual e `minicdn-abr` como projeto novo. Confira com `docker compose ls` e `docker volume ls`; um nome igual ao existente invalida o isolamento.
+Este procedimento requer autorização específica para a VPS. Os testes locais da 04.2 precedem a janela de produção. Use as revisões e os nomes de volume verificados para a implantação real. O roteiro usa `minicdn` como projeto atual e `minicdn-abr` como projeto novo. Confira com `docker compose ls` e `docker volume ls`; um nome igual ao existente invalida o isolamento.
 
 1. Empacote a revisão limpa pelo `git archive`, verifique SHA-256 antes e depois da transferência e construa o Manager candidato. Registre a revisão, imagem, projeto, data e checksum. Salve a configuração ativa do Nginx do host e a revisão anterior. Se possível, ensaie em portas de loopback diferentes com `ORIGIN_URL` e `MANAGER_URL` locais.
 2. Abra uma janela de manutenção, suspenda os uploads, confirme que a fila terminou e pare os serviços atuais para fazer um snapshot coerente. Exporte com `scripts/backup.sh backup`, conferindo o projeto e o arquivo de ambiente. Faça uma cópia privada em outro host e verifique novamente o SHA-256. Mantenha espaço para o dump, a extração e dois conjuntos de volumes. O modo `restore` exige volumes vazios.
@@ -129,7 +133,7 @@ Trocar apenas a pasta ou o symlink da revisão, mantendo os volumes ABR sob o Ma
 
 A autorização da 04.1 e da 04.2 cobre a implantação controlada. Na primeira inspeção, `/srv/minicdn/revision` e `readlink -f /srv/minicdn/current` apontaram para `dfca774a2ae54c422f683bc32cf726c04022014b`. O SHA da candidata `40f3ba6fd8272bdc6195d01e5fdfc6843d7dde26` foi conferido no Git local e no GitHub. O pacote foi gerado por `git archive` e mantido na estação.
 
-SSH via conta administrativa e host key ED25519 fixada passou. O daemon Docker exige privilégio, e `sudo -n docker version` estava indisponível para a conta de implantação. O serviço antigo continuou ativo durante a inspeção. Nenhuma janela de manutenção foi aberta. Backup, restauração, cutover e testes de produção permanecem pendentes da liberação administrativa.
+SSH via conta administrativa e host key ED25519 fixada passou. O daemon Docker exige privilégio, e `sudo -n docker version` estava indisponível para a conta de implantação. O serviço antigo continuou ativo durante a inspeção. Nenhuma janela de manutenção foi aberta. Backup, restauração, cutover e testes aguardaram a liberação administrativa. A sessão seguinte concluiu esses itens.
 
 ### Precondições e ordem para retomar
 
@@ -138,3 +142,43 @@ SSH via conta administrativa e host key ED25519 fixada passou. O daemon Docker e
 3. Suspender mutações no Admin com resposta temporária 503, deixar os trabalhos pendentes terminarem e exportar o estado consistente. Conferir SHA-256 e validar a cópia externa antes de restaurar nos volumes novos de `minicdn-abr`. Validar a migração e os HLS legados no loopback, com portas alternativas durante a coexistência se necessário.
 4. Na troca, o projeto antigo fica parado e com a revisão, configuração e volumes originais preservados. Ativar uma única infraestrutura em 8080/8083, ambas no loopback. Rodar `nginx -t` antes de cada reload. Preservar HTTPS, ACME, renovação e limites do Admin. Manter a suspensão de mutações públicas até o smoke do candidato, com upload sintético por canal administrativo controlado.
 5. No rollback, bloquear novas escritas, fazer novo backup externo do estado candidato se houve publicações e preservar os dois conjuntos de volumes. Repor o vhost anterior e subir o `minicdn` com a revisão antiga somente em seus volumes pré-migração. Validar URLs e hashes antes de reabrir o Admin. Eventuais dados novos continuam recuperáveis com o Manager compatível no projeto `minicdn-abr`.
+
+## Ativação do catálogo e do ABR em 27/11/2026
+
+O operador confirmou a permissão temporária. O Codex conferiu a host key, usou SSH com chave e `sudo -n` para Docker, Nginx e recargas, e executou somente a implantação autorizada. A pré-inspeção privilegiada confirmou 44.824.485.888 bytes livres frente a uma reserva estimada de 6.448.308.224 bytes, banco íntegro no esquema 0, uma mídia publicada e fila vazia. Os nomes reservados para `minicdn-abr` estavam livres. O build da revisão candidata terminou antes da janela de manutenção.
+
+| Ativo | Estado final |
+|---|---|
+| Arquivo de revisão e link ativo | `/srv/minicdn/revision` e `/srv/minicdn/current` apontam para `40f3ba6fd8272bdc6195d01e5fdfc6843d7dde26`. O pacote transferido conferiu por SHA-256 `e9a845a1e024a754e85663596788c10331a52150acca48ad2821f1fc01eb7d40`. |
+| Projeto em produção | `minicdn-abr`, rede `minicdn-abr_default`, volumes `minicdn-abr_media` e `minicdn-abr_catalog`. Origin em 127.0.0.1:8080 e Manager em 127.0.0.1:8083. Imagem do Manager `sha256:94bc86750f995f1500b122a7e4ee45eb152cb91feebfbd4bbb199f48b1e65d7f`. |
+| Projeto original | `minicdn` parado. Release `dfca774a2ae54c422f683bc32cf726c04022014b`, rede `minicdn_default` e volumes `minicdn_media` e `minicdn_catalog` preservados. O laboratório da Fase 02 também continuou parado. |
+| Snapshot pré-ABR | `backups/f04-pre-40f3ba6.tar.gz` na VPS e cópia privada externa no WSL. Tamanho de 2.865.624 bytes e SHA-256 igual nos dois lados, `be817a99c52f4903837ffd5bb3b1fc36740b8d178d08e164677f3fa6ec5edeb3`. Arquivo e checksum ficam fora do Git. |
+| Proxy de retorno | `/srv/minicdn/deploy-04-40f3ba6/proxy-original.conf`. SHA-256 `d65e5f0867617e6be881c72ec3f1c07b455d7ed155100e9166c91d1f65e57a9f`. A cópia original e as variantes de manutenção ficaram em diretório privado. |
+
+### Comandos e ordem executados
+
+1. Inventário com `docker compose ls --all`, `docker volume ls`, `docker network ls`, `docker inspect`, `docker stats` e consulta SQLite em modo somente leitura. O arquivo `.env` permaneceu privado e foi reutilizado no host como parâmetro absoluto de Compose.
+2. `git archive` e transferência SSH do pacote versionado. `sha256sum`, `tar -xpzf`, `docker compose -p minicdn-abr ... config --quiet` e `build media-manager` prepararam a candidata.
+3. `install`, `nginx -t` e `systemctl reload nginx` ativaram uma resposta 503 temporária para mutações públicas no Admin. Após conferir a fila, `docker compose -p minicdn ... stop` parou os dois serviços. `run --rm --no-deps -T media-manager python -m app.backup export` produziu o backup. O Origin antigo voltou sozinho enquanto o checksum e o gzip da cópia externa eram conferidos.
+4. A imagem nova executou `app.backup import` nos volumes novos. O Manager migrou o SQLite para o esquema 1 e classificou o registro anterior como fixo. O ensaio em 18080/18083 preservou seis hashes. Na troca, o Origin antigo ficou desligado, a candidata subiu nos binds definitivos e os seis hashes foram conferidos novamente no loopback e pelo HTTPS público. As portas de homologação foram encerradas.
+5. Os fragmentos do catálogo foram instalados com `install` e o vhost recebeu apenas as rotas públicas e o upstream para 8083. A sintaxe passou antes de cada recarga. O Admin autenticado, TLS, HTTP 301 e tratamento da rota ACME foram verificados. O timer continuou ativo. A validação usou um caminho ACME ausente para confirmar o 404 da localização, com emissão e renovação simulada já documentadas na Fase 02.
+6. Dois uploads sintéticos foram executados sequencialmente pelo canal administrativo local do Manager. O progresso, hashes, modo fixo, ABR e reprodução foram verificados. Depois do smoke, somente esses IDs foram excluídos. O proxy voltou a aceitar escritas, o painel autenticado respondeu 200 e `current` e `revision` foram atualizados. A credencial administrativa foi usada no próprio contêiner para a verificação HTTPS e permaneceu fora de arquivos de evidência, terminal e Git.
+
+### Retorno ao projeto original
+
+Congele escritas no proxy e aguarde a fila. Pare o projeto `minicdn-abr` com `docker compose ... stop`. Se houver publicações ou mudanças desde a troca, exporte o estado desse projeto com `scripts/backup.sh backup`, usando `COMPOSE_PROJECT_NAME=minicdn-abr` e `COMPOSE_ENV_FILES=/srv/minicdn/.env` no diretório da release nova. Use um nome novo de arquivo, valide o checksum e confira a cópia externa antes de ativar a coleção anterior. Os volumes `minicdn-abr_*` ficam preservados.
+
+Com a escrita suspensa, as portas liberadas e o backup verificado, confira que o projeto parado usa os mounts `minicdn_media` e `minicdn_catalog`. Execute a release anterior sobre esses volumes e restaure o proxy original.
+
+~~~sh
+old=/srv/minicdn/releases/dfca774a2ae54c422f683bc32cf726c04022014b
+sudo docker compose -p minicdn --project-directory "$old" --env-file /srv/minicdn/.env up -d --no-build --wait
+sudo install -m 0644 -o root -g root /srv/minicdn/deploy-04-40f3ba6/proxy-original.conf /etc/nginx/sites-available/minicdn
+sudo nginx -t && sudo systemctl reload nginx
+~~~
+
+Confira HTTPS, Admin e SHA-256 legados. Atualize `current` e `revision` para a release anterior depois da validação. O proxy original retira a rota pública de catálogo ao voltar para a release da Fase 02.
+
+O ensaio local anterior comprovou a recusa de backup ABR por `restore-fixed`. Nesta operação houve restauração do snapshot original e preparação do retorno com a release, os mounts antigos e o proxy preservados. A produção permaneceu na candidata após validar o corte. Um retorno depois de novas alterações exige conciliar os dois pontos de recuperação separadamente.
+
+A revogação da permissão temporária de sudo cabe ao operador. [Resultados e limites](validation.md#f04-deploy--validação-operacional)

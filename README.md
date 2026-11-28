@@ -55,7 +55,7 @@ Se surgir `Cannot connect to the Docker daemon`, confira o Docker Desktop, a int
 
 Para a topologia HTTPS, as variáveis de produção, a recuperação e o acesso direto por HTTPS ao painel com Basic Auth, consulte o [manual de implantação](docs/deployment-vps.md) e o [guia de segurança e acesso SSH](docs/security.md).
 
-O estado do gate F04-DEPLOY e as precondições de ativação estão no [manual de atualização](docs/deployment-vps.md#pré-inspeção-da-ativação-conjunta--f04-deploy).
+O catálogo e o ABR estão em produção na revisão `40f3ba6`. Use `docker compose -p minicdn-abr --env-file /srv/minicdn/.env` ao operar na release ativa da VPS. O projeto original está parado e preservado. [Ativação e rollback](docs/deployment-vps.md#ativação-do-catálogo-e-do-abr-em-27112026)
 
 ## Streaming adaptativo
 

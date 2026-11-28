@@ -4,7 +4,7 @@
 
 O Media Manager oferece `GET /api/v1/catalog` e `GET /api/v1/catalog/{id}` sem credenciais. A leitura consulta a mesma tabela SQLite usada pelo painel. O SQL seleciona apenas `status='publicado'` e colunas públicas. O manifesto relativo pode ser combinado com a base do Origin ou com a de um Edge. O catálogo não transporta vídeo.
 
-No ambiente de desenvolvimento, a API fica no Manager (porta padrão 8083). A validação usa um proxy local em 47089 que reúne a API e o caminho de mídia. O modelo HTTPS do host prevê publicar essas rotas no mesmo domínio do Origin quando houver uma implantação autorizada.
+No ambiente de desenvolvimento, a API fica no Manager (porta padrão 8083). A validação usa um proxy local em 47089 que reúne a API e o caminho de mídia. Na VPS, o proxy HTTPS publica essas rotas no domínio do Origin desde o F04-DEPLOY. [Validação na VPS](validation.md#f04-deploy--validação-operacional)
 
 ~~~sh
 curl -fsS 'http://127.0.0.1:8083/api/v1/catalog?limit=2'

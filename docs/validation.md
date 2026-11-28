@@ -205,4 +205,19 @@ Taxa de codificação, uso de memória, duração e tamanho dos fixtures não es
 | Precondições privilegiadas | NÃO EXECUTADO | Falta autorização para consultar o daemon Docker, confirmar nomes de projeto e volumes, medir a coleção, a fila e conferir sintaxe/configuração ativa com privilégio. |
 | Backup, restore, ativação e smoke operacional | NÃO EXECUTADO | Janela de manutenção pendente das precondições anteriores. P01–P03 e B01–B06 seguem válidos no laboratório. |
 
-F04-DEPLOY está bloqueado pelo acesso administrativo. Os 42 GiB livres no filesystem são uma medição do host. O cálculo de coexistência depende dos volumes em uso. [Operação da atualização](deployment-vps.md#pré-inspeção-da-ativação-conjunta--f04-deploy)
+Na pré-inspeção, F04-DEPLOY ficou bloqueado pelo acesso administrativo. Os 42 GiB livres no filesystem são uma medição do host. O cálculo de coexistência depende dos volumes em uso. [Operação da atualização](deployment-vps.md#pré-inspeção-da-ativação-conjunta--f04-deploy)
+
+## F04-DEPLOY — validação operacional
+
+**PASSOU em 27/11/2026.** A produção roda `40f3ba6fd8272bdc6195d01e5fdfc6843d7dde26` em `minicdn-abr`. A pré-inspeção acima foi completada após o operador liberar sudo.
+
+| Verificação | Resultado observado |
+|---|---|
+| Precondições, backup e restore | Serviços saudáveis, fila vazia, projetos separados e espaço suficiente no recorte medido. Snapshot externo verificado por SHA-256. Migração 0→1 feita nos volumes novos. Seis objetos legados iguais na homologação, no bind definitivo e pelo HTTPS público. |
+| Catálogo e Admin | GET de lista e detalhe, esquema público, paginação e CORS de `http://127.0.0.1:8090`. Outra origem recebeu resposta sem CORS. HEAD/POST do catálogo retornaram 405, o caminho administrativo no Origin retornou 404, o Admin anônimo retornou 401 e o login HTTPS retornou 200. |
+| Publicação e navegador | Dois vídeos sintéticos de 4,5 s. Fixo com três segmentos em 3,09 s do POST à confirmação. ABR com três segmentos por variante em 5,91 s, na ordem 360p → 480p → 720p. O Chrome 158 com HLS.js 1.7.4 reproduziu fixo e ABR, com troca real de 640 × 360 para 854 × 480. |
+| Integridade e Edges | Quatro objetos fixos e treze ABR verificados com MIME, CORS e SHA-256 pelo Origin. Sete objetos ABR passaram de MISS para HIT em cada Edge, conferidos contra o Origin. Os caches definitivos foram reutilizados e os dois Edges voltaram ao estado parado. |
+| Limites e consumo | Manager com 1 vCPU, 768 MiB e 96 PIDs. Pico de 285.597.696 bytes (272,4 MiB), 12,13 s de CPU acumulada desde a partida da instância e zero períodos de throttling na amostra. No inventário final, Manager em 36,84 MiB e Origin em 2,74 MiB. |
+| Limpeza e recuperação | Os dois sintéticos saíram do catálogo e suas URLs retornaram 404 no Origin. Ficou a mídia legada. Apenas os dois contêineres de `minicdn-abr` permanecem ativos na VPS. Zero one-offs, FFmpeg de teste, portas de homologação, Chrome de teste e contêineres ativos ou pausados no Docker local. |
+
+O resultado mede o funcionamento e o consumo durante um smoke sequencial curto. Capacidade sustentada, QoE experimental, saturação e NetEm ficam nas etapas apropriadas. Os fragmentos de cache dos sintéticos seguem o TTL normal. O ensaio preservou os caches definitivos. [Implantação e retorno compatível](deployment-vps.md#ativação-do-catálogo-e-do-abr-em-27112026)

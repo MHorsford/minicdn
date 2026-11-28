@@ -99,15 +99,17 @@ O restore escreve primeiro em staging privado. O marcador `/state/.restore-incom
 
 Abra o hostname HTTPS do Admin no navegador e autentique-se com a conta compartilhada do painel e siga o mesmo fluxo de publicação e exclusão do ambiente local. Para diagnóstico, confirme primeiro o HTTPS do Origin e depois os dois health checks internos. Use sempre `--env-file /srv/minicdn/.env` ao operar na pasta `/srv/minicdn/current`. Se precisar reiniciar o Manager, confirme no catálogo que nenhuma conversão está ativa. Se o HTTPS falhar após uma mudança de proxy, valide o Nginx e restaure sua cópia anterior. [Comandos de implantação, backup e reversão](deployment-vps.md)
 
+Na VPS, inclua sempre `-p minicdn-abr` nos comandos Compose da release ativa. Para o script de backup, passe `COMPOSE_PROJECT_NAME=minicdn-abr` e `COMPOSE_ENV_FILES=/srv/minicdn/.env` explicitamente. O nome do projeto seleciona os volumes de produção e mantém os volumes originais reservados para rollback.
+
 ### Trocar a senha compartilhada
 
 Em janela sem uploads ou conversões, edite somente `ADMIN_PASSWORD` em `/srv/minicdn/.env` pelo SSH e mantenha o arquivo privado. Use uma senha forte e exclusiva de pelo menos 16 caracteres ASCII. Valide a configuração e recrie somente o Manager para o processo ler o valor novo.
 
 ~~~sh
 cd /srv/minicdn/current
-sudo docker compose --env-file /srv/minicdn/.env config --quiet
-sudo docker compose --env-file /srv/minicdn/.env up -d --no-deps --no-build --force-recreate --wait media-manager
-sudo docker compose --env-file /srv/minicdn/.env ps
+sudo docker compose -p minicdn-abr --env-file /srv/minicdn/.env config --quiet
+sudo docker compose -p minicdn-abr --env-file /srv/minicdn/.env up -d --no-deps --no-build --force-recreate --wait media-manager
+sudo docker compose -p minicdn-abr --env-file /srv/minicdn/.env ps
 ~~~
 
 Confirme o login em uma janela privada do navegador para evitar credenciais Basic Auth em cache. O operador relatou que o Manager voltou saudável após a troca e o Origin permaneceu ativo. Um GET sem credencial no Admin deve receber 401 em condições normais. Se receber 429, aguarde e reduza a concorrência. Consulte os logs `/var/log/nginx/minicdn-admin-access.log` e `/var/log/nginx/minicdn-admin-error.log` na VPS. [Acesso e rollback](security.md)
@@ -118,7 +120,7 @@ Use `compose.edges.yml` com o `.env.edges` compartilhado para consultar a VPS. P
 
 ## Catálogo público — 04.1
 
-Use o catálogo somente para leitura da lista e dos detalhes publicados. Ele não exige a senha do painel. O teste isolado cobre paginação, filtros, proxy/CORS, limites e a falha do Manager com HLS preservado. O modelo de publicação do catálogo por HTTPS requer autorização própria de implantação. [Comandos e contrato](public-catalog.md)
+Use o catálogo somente para leitura da lista e dos detalhes publicados. Ele não exige a senha do painel. O teste isolado cobre paginação, filtros, proxy/CORS, limites e a falha do Manager com HLS preservado. O proxy HTTPS do Origin está ativo com as duas rotas públicas previstas. [Comandos e contrato](public-catalog.md)
 
 ## Publicação adaptativa — 04.2
 
