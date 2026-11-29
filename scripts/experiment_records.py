@@ -18,6 +18,11 @@ def fingerprint(obj):
     return sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def placement_key(load):
+    """Identifica a atribuição planejada dos grupos sem alterar a identidade da demanda."""
+    return fingerprint({row["id"]: row["destination"] for row in load["groups"]})
+
+
 def ndjson(file):
     if not file.exists():
         return []
@@ -131,6 +136,7 @@ def attribution(directory, spec, models):
     result = {"demand_start_utc": start, "demand_end_utc": finish, "origin": orig_counts, "edges": edge_counts,
               "cache_observed_expected": verifies if check else None,
               "comparison_key": compare_key if clean else None,
+              "placement_key": placement_key(load) if clean else None,
               "upstream_responses_expected": len(upstream_expected),
               "upstream_responses_reconciled": len(upstream_expected & upstream_logged),
               "note": "IDs correlacionam demanda, aquecimento e preparação. Diagnósticos usam rota separada. "

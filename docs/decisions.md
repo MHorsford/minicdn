@@ -101,3 +101,10 @@ O Docker Desktop deixou portas de contêineres exclusivamente internos sem publi
 O Runner precisa administrar um projeto Docker limitado e acessível também por CLI. Montar o socket no portal daria à aplicação autoridade sobre outros contêineres. A fila local de operações tipadas permite manter a autoridade no processo iniciado explicitamente pelo operador. O mesmo daemon serve a UI e a CLI e usa travas de workspace e de execução no motor.
 
 Para cache frio, diretórios e zonas exclusivos separam rodadas da zona comum. O Nginx valida cada configuração e recarrega no mesmo projeto. O caminho normal volta no encerramento. Essa alternativa preserva arquivos antigos e evita reiniciar a plataforma a cada condição. A comparação rejeita tráfego sem atribuição e a coleta permanece local. [Operação](experiment-lab.md)
+
+## 04.6.1 — Pool no upstream e validade das comparações
+
+- **Contexto.** Cada segmento em MISS abriu nova conexão TCP/TLS no baseline local. Trace idêntico também escondia topologia diferente em B em relação a C/D.
+- **Decisão.** Usar grupo upstream com DNS dinâmico, SNI explícito e pequeno pool por worker. Preservar distribuição fixa em B/C/D e verificar a chave do mapeamento em comparações entre Edges. Manter failover limitado com diagnóstico dedicado no navegador.
+- **Alternativas.** Fixar IP bloquearia atualização por DNS. Alterar buffering ou cache lock trataria hipóteses sem evidência específica. Incorporar destino à chave de demanda impediria comparar o baseline A com os Edges.
+- **Consequências.** O HIT conserva a chave e o caminho local. A comparação Edge–Edge de históricos anteriores exige metadados de distribuição. Ganhos remotos e comportamento sob saturação exigem ensaios próprios. [Relatório](performance-stability.md)

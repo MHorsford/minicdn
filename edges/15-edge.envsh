@@ -14,6 +14,20 @@ edge_http_origin() {
 }
 
 edge_http_origin "$EDGE_UPSTREAM" || edge_config_error EDGE_UPSTREAM
+EDGE_UPSTREAM_SCHEME=${EDGE_UPSTREAM%%://*}
+EDGE_UPSTREAM_AUTHORITY=${EDGE_UPSTREAM#*://}
+EDGE_UPSTREAM_HOST=${EDGE_UPSTREAM_AUTHORITY%%:*}
+case "$EDGE_UPSTREAM_SCHEME" in
+    https) edge_default_port=443 ;;
+    http) edge_default_port=80 ;;
+esac
+case "$EDGE_UPSTREAM_AUTHORITY" in
+    *:*) edge_port=${EDGE_UPSTREAM_AUTHORITY##*:} ;;
+    *) edge_port=$edge_default_port ;;
+esac
+[ "$edge_port" -ge 1 ] && [ "$edge_port" -le 65535 ] || edge_config_error EDGE_UPSTREAM
+EDGE_UPSTREAM_ADDRESS="$EDGE_UPSTREAM_HOST:$edge_port"
+export EDGE_UPSTREAM_SCHEME EDGE_UPSTREAM_AUTHORITY EDGE_UPSTREAM_HOST EDGE_UPSTREAM_ADDRESS
 edge_http_origin "$EDGE_PLAYER_ORIGIN" || edge_config_error EDGE_PLAYER_ORIGIN
 case "$EDGE_ID" in edge-01|edge-02) ;; *) edge_config_error EDGE_ID ;; esac
 case "$EDGE_CACHE_MODE" in

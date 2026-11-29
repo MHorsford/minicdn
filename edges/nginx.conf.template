@@ -1,3 +1,13 @@
+# O DNS do Docker atualiza o grupo sem reiniciar o Edge.
+upstream edge_origin_backend {
+    zone edge_origin_backend 64k;
+    resolver 127.0.0.11 valid=30s ipv6=off;
+    resolver_timeout 3s;
+    server ${EDGE_UPSTREAM_ADDRESS} resolve max_fails=0;
+    keepalive 8 local;
+    keepalive_timeout 15s;
+}
+
 proxy_cache_path /var/cache/nginx/hls levels=1:2 keys_zone=hls:10m
                  max_size=${EDGE_CACHE_SIZE} inactive=${EDGE_CACHE_INACTIVE} use_temp_path=off;
 
@@ -108,10 +118,9 @@ server {
 
         access_log /dev/stdout edge_json;
         include /etc/nginx/lab-log/*.conf;
-        resolver 127.0.0.11 valid=30s ipv6=off;
-        resolver_timeout 3s;
         set $edge_origin "${EDGE_UPSTREAM}";
-        proxy_pass $edge_origin$uri;
+        # A URI original já passou pela igualdade request_uri/uri acima.
+        proxy_pass ${EDGE_UPSTREAM_SCHEME}://edge_origin_backend;
         proxy_http_version 1.1;
         proxy_connect_timeout 3s;
         proxy_send_timeout 15s;
@@ -120,14 +129,15 @@ server {
         proxy_redirect off;
 
         proxy_ssl_server_name on;
-        proxy_ssl_name $proxy_host;
+        proxy_ssl_name ${EDGE_UPSTREAM_HOST};
+        proxy_ssl_session_reuse on;
         proxy_ssl_verify on;
         proxy_ssl_verify_depth 4;
         proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
 
         proxy_pass_request_headers off;
         proxy_pass_request_body off;
-        proxy_set_header Host $proxy_host;
+        proxy_set_header Host ${EDGE_UPSTREAM_AUTHORITY};
         proxy_set_header Connection "";
         proxy_set_header Content-Length "";
         proxy_set_header Range $http_range;

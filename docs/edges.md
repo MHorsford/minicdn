@@ -141,3 +141,7 @@ Para validar com um Origin local, use upstream local explícito e cache de labor
 ## Política de cache do navegador no portal
 
 `EDGE_BROWSER_CACHE=no-store` fornece um cabeçalho downstream que impede armazenamento pelo navegador e conserva TTL, chave e armazenamento interno dos Edges. O padrão `inherit` acompanha o Cache-Control da origem. O Edge expõe Timing-Allow-Origin para a origem configurada e mantém X-Request-ID e X-Cache-Status. O portal usa esses dados e Resource Timing para atribuir respostas de rede ao histórico. [Operação e evidência](portal.md)
+
+## Pool de conexões upstream
+
+O entrypoint separa protocolo, Host, SNI e autoridade da URL de upstream. Em mídia canônica, o template encaminha a URI ao grupo `edge_origin_backend`. A zona compartilhada usa DNS Docker com `resolve`. O pool mantém até oito conexões ociosas por worker por até 15 s. HTTPS conserva verificação de cadeia e de hostname. As entradas existentes de cache conservam a mesma chave por Origin e URI. Um HIT continua sem abrir conexão upstream. Para rollback local, restaure em conjunto os dois arquivos do Edge da revisão anterior e recrie apenas os Edges em uma janela autorizada, preservando os volumes de cache. [Medições comparativas](performance-stability.md#o-custo-de-um-miss)

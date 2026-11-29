@@ -26,17 +26,21 @@ async function test() {
     return v.currentTime>.5 && route.includes("Edge 01") ? {position_s:v.currentTime,route} : null;
   })()`),13000);
   const held = await until(() => pausedRequests[0],13000);
-  fs.writeFileSync(path.join(syncDir,"trigger.json"),JSON.stringify(initial));
+  const beforeStop = await evaluate('document.querySelector("video").currentTime');
+  fs.writeFileSync(path.join(syncDir,"trigger.json"),JSON.stringify({...initial,before_stop_position_s:beforeStop}));
   await until(() => fs.existsSync(path.join(syncDir,"edge-stopped")),22000);
-  await send("Fetch.continueRequest",{requestId:held.requestId});
+  const releaseAt = Date.now();
+  await send("Fetch.failRequest",{requestId:held.requestId,errorReason:"ConnectionRefused"});
   await send("Fetch.disable");
-  let resumed = false;
+  let resumed = false, verifiedAt = null;
   try {
     await until(() => evaluate(`(() => {
       const v=document.querySelector("video"), route=document.querySelector("#route-detail").textContent;
-      return route.includes("Edge 02") && !v.paused && v.currentTime > 3 ? v.currentTime : null;
+      return route.includes("Edge 02") && !v.paused && v.readyState>=2 && v.currentTime>6.05 &&
+        document.querySelector("#player-status").textContent==="Reproduzindo." ? v.currentTime : null;
     })()`),52000);
     resumed = true;
+    verifiedAt = Date.now();
   } catch (error) {
     if (error.message !== "Prazo do teste no navegador esgotado.") throw error;
   }
@@ -58,13 +62,13 @@ async function test() {
   const restart = data.events.find(event=>event.type==="route_resumed");
   await evaluate(`document.querySelector("#stop").click();
     fetch("/api/sessions/${reservation.session_id}",{method:"DELETE",headers:{"X-MiniCDN-Control":"1"}});true`);
-  console.log(JSON.stringify({initial,last,resumed,held:new URL(held.request.url).pathname,
+  console.log(JSON.stringify({initial,before_stop_position_s:beforeStop,last,resumed,release_to_verified_ms:verifiedAt == null ? null : verifiedAt - releaseAt,held:new URL(held.request.url).pathname,
     failure,reassignment,restart,session_id:data.session_id, summary:data.summary, requests:data.requests,
     events:data.events,dashboard,response_count:responses.length},null,2));
   assert(resumed && failure && reassignment && restart, "Retomada não confirmada no prazo; observações preservadas.");
   assert.equal(failure.source_id,"edge-01");
   assert.equal(reassignment.source_id,"edge-02");
-  assert(data.requests.some(row=>row.edge_id==="edge-02" && row.status===200));
+  assert(data.requests.some(row=>row.edge_id==="edge-02" && row.status===200 && row.kind==="segment"));
 }
 
 run(test,120000);

@@ -87,13 +87,13 @@ def scenario(raw):
         if mode == "scientific":
             need(group["destination"] != "automatic", "A matriz A/B/C/D exige rotas fixas por grupo.")
     need(clients <= caps["clients"], "Quantidade de clientes supera a cota do cenário.")
-    # A e B mantêm os IDs e a demanda. A condição escolhe apenas o caminho de dados.
-    if mode == "scientific" and condition in ("A", "B"):
+    # A preserva a demanda e usa a origem. B/C/D mantêm a mesma distribuição pelos Edges.
+    if mode == "scientific" and condition == "A":
         for group in groups:
-            group["destination"] = "origin" if condition == "A" else "edge-01"
-    if mode == "scientific" and condition in ("C", "D"):
+            group["destination"] = "origin"
+    if mode == "scientific" and condition in ("B", "C", "D"):
         need(all(group["destination"] in {"edge-01", "edge-02"} for group in groups),
-             "C e D exigem rotas fixas nos Edges.")
+             "B, C e D exigem rotas fixas nos Edges.")
     rounds = repetitions
     byte_cap = caps["mib"] * rounds * 1024**2
     need(byte_cap <= 384 * 1024**2, "Orçamento total da campanha excedido.")

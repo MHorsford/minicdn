@@ -353,10 +353,22 @@ async function start() {
   startPlayer(selected, source, session, route, null);
 }
 
+function localAutomaticLoadPolicies() {
+  // O Controller confirma a falha do Edge antes de autorizar uma única reatribuição.
+  // Um retry cobre falhas transitórias e evita que o HLS.js prolongue a detecção.
+  return Object.fromEntries(["manifestLoadPolicy", "playlistLoadPolicy", "fragLoadPolicy"].map(key => {
+    const policy = Hls.DefaultConfig[key].default;
+    const limit = retry => retry && {...retry, maxNumRetry: Math.min(retry.maxNumRetry, 1)};
+    return [key, {default: {...policy, errorRetry: limit(policy.errorRetry), timeoutRetry: limit(policy.timeoutRetry)}}];
+  }));
+}
+
 function startPlayer(selected, source, session, route, reconnect) {
   const asset = mediaPath(selected.manifest_path);
   routeMessage(route);
   const hls = new Hls({
+    ...(route && route.policy !== "manual" && session.fields.browser_cache_mode === "experimental"
+      ? localAutomaticLoadPolicies() : {}),
     loader: observedLoader(source.url, asset, row => {
       session.addRequest({...row, source_id: source.id, decision_id: route?.decision_id ?? null});
       if (route && player.samples.length < 24) {
@@ -413,7 +425,7 @@ function startPlayer(selected, source, session, route, reconnect) {
     }
   });
   player.deadline = setTimeout(() => {
-    if (activePlayer === player && !player.ready) finish("error", "Tempo para iniciar esgotado.");
+    if (activePlayer === player && !player.ready && !player.failing) finish("error", "Tempo para iniciar esgotado.");
   }, 20000);
   player.interval = setInterval(() => { collect(player); render(); }, 120);
   if (route) {
@@ -440,6 +452,7 @@ function startPlayer(selected, source, session, route, reconnect) {
 async function failover(player) {
   if (player.failing) return;
   player.failing = true;
+  player.hls.stopLoad();
   const position = Number.isFinite(video.currentTime) ? video.currentTime : 0;
   const started = performance.now();
   player.session.suspend("route_reconnecting", started);
@@ -454,9 +467,11 @@ async function failover(player) {
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
       if (activePlayer !== player) return;
       try {
+        player.session.event("route_reassign_attempt", {source_id: player.route.edge_id});
         route = await control(leasePath(player.route, "/reassign"), "POST", {decision_id: player.route.decision_id});
         break;
       } catch (error) {
+        player.session.event("route_reassign_rejected", {status: error.status ?? null});
         if (error.status !== 409) throw error;
       }
     }
@@ -481,8 +496,9 @@ video.addEventListener("playing", () => {
   clearTimeout(activePlayer.deadline);
   if (!activePlayer.ready && activePlayer.reconnect) {
     const {position, started} = activePlayer.reconnect;
+    const recovery = performance.now() - started;
     activePlayer.session.event("route_resumed", {requested_position_s: position,
-      actual_position_s: video.currentTime, interruption_ms: performance.now() - started});
+      actual_position_s: video.currentTime, recovery_ms: recovery, interruption_ms: recovery});
   }
   activePlayer.ready = true;
   activePlayer.session.playing(performance.now());

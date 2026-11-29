@@ -318,9 +318,17 @@ async function results() {
   const other = history.find(run => run.id === compared);
   const compareKeys = run => new Set(run.rounds.map(round => round.attribution?.comparison_key));
   const keys = compareKeys(current);
+  const edgeOnly = run => ["B", "C", "D"].includes(run.condition);
+  const placement = run => new Set(run.rounds.map(round => round.attribution?.placement_key));
+  const samePlacement = (left, right) => {
+    const keys = placement(left);
+    return keys.size === 1 && !keys.has(null) && !keys.has(undefined) &&
+      [...placement(right)].every(key => keys.has(key));
+  };
   const comparable = other && current.id !== other.id && current.state === "completed" && other.state === "completed" &&
     current.rounds.length === other.rounds.length && keys.size === 1 && !keys.has(null) && !keys.has(undefined) &&
-    [...compareKeys(other)].every(key => keys.has(key));
+    [...compareKeys(other)].every(key => keys.has(key)) &&
+    (!edgeOnly(current) || !edgeOnly(other) || samePlacement(current, other));
   $("results-status").textContent = `${names[current.state]} · ${current.name} · Condição ${current.condition} · seed ${current.seed}` +
     (other ? comparable ? " · Parâmetros e trace compatíveis" : " · Comparação científica indisponível para este par" : "");
   const plan = await file(selected, "run", "scenario.json").then(blob => blob.text()).then(JSON.parse).catch(() => null);

@@ -63,9 +63,9 @@ python3 scripts/experiment.py export "$LAB" "$RUN" r1 requests.csv > /tmp/reques
 
 1. Gravar `planned` e o cenário versionado no histórico.
 2. Em `preparing`, verificar projeto, rótulos, redes, portas e upstream. Solicitar ao motor um plano sem demanda. Essa etapa só lê catálogo e manifestos no Origin. Confrontar SHA-256 dos caminhos selecionados com os arquivos sintéticos.
-3. Selecionar uma condição de cache. **A** usa o Origin direto. **B** força o Edge 01 com cache desabilitado. **C** e **D** usam zonas novas com diretórios por rodada separados da zona normal. O Nginx valida o include e recarrega. `/_diag/cache` confirma a seleção efetiva.
+3. Selecionar uma condição de cache. **A** usa o Origin direto. **B** usa os destinos Edge definidos nos grupos fixos, com cache desabilitado em ambos os nós. **C** e **D** usam zonas novas com diretórios por rodada separados da zona normal. O Nginx valida o include e recarrega. `/_diag/cache` confirma a seleção efetiva.
 4. Em **D**, durante `warming`, fazer exatamente um GET por par Edge/objeto do plano e conferir SHA-256 e MISS. A verificação faz HEAD no mesmo objeto e exige HIT. As duas listas ficam em `warm.json`. Na condição **C**, a primeira ocorrência por par Edge/objeto deve apresentar MISS na demanda.
-5. Salvar baseline e executar o mesmo trace por meio de `Run`. O trace congela objetos, ordem, versões, perfis, seed e instantes. As rotas A/B/C/D mudam pelo contrato e ficam fora do trace. Os limites do gerador prevalecem.
+5. Salvar baseline e executar o mesmo trace por meio de `Run`. O trace congela objetos, ordem, versões, perfis, seed e instantes. A usa o Origin e B/C/D conservam os destinos declarados. As rotas ficam fora da identidade do trace. A comparação de duas condições de Edge verifica a chave de distribuição dos grupos. Os limites do gerador prevalecem.
 6. Em `stopping`, o DELETE da API interna aguarda tarefas e conexões. A coleta copia artefatos, fecha o coletor e restaura a zona de uso normal. A saída persistida é `completed`, `failed` ou `cancelled`.
 
 O navegador de laboratório usa `Cache-Control: no-store` downstream nos Edges. A política não muda a chave nem força BYPASS. A leitura direta do Origin local pede recarregamento no navegador quando o perfil experimental está ativo. O loader não aplica esse parâmetro ao Edge. Os HITs acumulados e as proporções usam somente requisições 200 elegíveis com transferência pela rede confirmada. Volume observado é separado por rede, cache do navegador ou entrega sem confirmação. O X-Request-ID do Origin remoto continua pendente de autorização.
@@ -107,4 +107,8 @@ scripts/experiment_records.py  # SHA-256, correlação e offload
 tests/run-phase04-6.sh         # pilotos e testes dirigidos
 ~~~
 
-O D05 continua como caso de estudo após o ensaio dirigido no Chrome. A reprodução inicial foi observada antes da parada do Edge, e a retomada permaneceu sem confirmação. As conclusões sobre interrupção e posição pós-troca aguardam medição. [Ensaio complementar](validation.md#d05--failover-dirigido-com-reprodução-real)
+O primeiro ensaio D05 da 04.6 continua como caso de estudo. A reprodução inicial foi observada antes da parada do Edge, e a retomada permaneceu sem confirmação. As conclusões sobre interrupção e posição pós-troca aguardam medição. [Ensaio complementar](validation.md#d05--failover-dirigido-com-reprodução-real)
+
+### Preparação da campanha após a 04.6.1
+
+Monte B, C e D a partir do mesmo plano de grupos fixos. Para A, mantenha o plano de demanda e deixe o contrato selecionar o Origin. Arquive ambos os hashes de comparação, a revisão e a topologia do bloco. O teto de três rodadas é por run. Para cinco execuções independentes, submeta runs de uma rodada na ordem sorteada previamente e salve o índice do bloco fora do cenário. A comparação de políticas automáticas exige um protocolo próprio, porque o científico atual reserva a matriz ao roteamento fixo. [Diagnóstico e reprodução](performance-stability.md#runner-e-comparabilidade-científica)

@@ -373,3 +373,20 @@ timeout -k 95s 9m bash tests/run-experiment-failover.sh "$LAB" /tmp/failover-bro
 A checagem usa um workspace sintético previamente preparado pelos testes, precisa das variáveis do navegador descritas acima e para o Edge 01 daquele projeto. O processo encerra o laboratório depois de coletar o resultado.
 
 A regressão dirigida da 04.4 passou no mesmo candidato com o Controller desabilitado. Confirmou seis GETs, exclusão mútua de execução, cancelamento em voo, timeout por destino, orçamento de bytes e espera por conexão. A regressão de JavaScript do portal passou sete testes, incluindo a separação de HITs de rede e cabeçalhos vindos do cache do navegador.
+
+## Fase 04.6.1 — Revisão dirigida de desempenho e estabilidade
+
+Debian WSL2, Docker Engine 29.9.3, Compose 5.7.1, Nginx 1.30.8 e Chrome com HLS.js 1.7.4. As cargas e alterações de infraestrutura deste ensaio ficaram nas redes do laboratório local. Evidências no repositório acadêmico, em `evidence/phase04/20261128-0461-local/`.
+
+| Caso | Resultado local em 28/11/2026 |
+|---|---|
+| A/B/C/D HTTPS comparados ao template anterior | **PASSOU**. Dez segmentos por condição com SHA-256 válido. MISS passou de dez conexões upstream para uma. HIT teve zero solicitação upstream. |
+| Guardas de cache e HTTP | **PASSOU**. CORS, Range 206 com BYPASS, query rejeitada, revalidação 304, uma ida ao Origin para quatro requests concorrentes e separação do cache do navegador. |
+| Resolução dinâmica | **PASSOU**. O Origin mudou de endereço e o Edge o reencontrou após a janela DNS, com SHA-256 idêntico. |
+| Cache do Chrome | **PASSOU**. Quatro sessões e 28 objetos via CDP. Edge MISS → HIT preservado e sem BYPASS. Amostras inconclusivas excluídas. |
+| Failover dirigido no Chrome | **PASSOU** no caso fixo com falha de rede dirigida e parada real do Edge 01. O Chrome retomou no Edge 02, com interrupção medida. O **D05 permanece experimental** fora desse recorte. |
+| Prontidão do Runner | **PASSOU**. Auditoria offline de quatro pilotos e duas rodadas B novas com distribuição igual a C/D e logs reconciliados. Quatro repetições, destino Origin em B e grupo automático científico rejeitados. |
+| Regressão de Streaming | **PASSOU**. Sete testes dirigidos de segurança de escopo, catálogo e instrumentação. |
+| WAN, saturação, migração proativa e campanha da 04.7 | **NÃO EXECUTADO**. Exigem novos recortes autorizados. |
+
+X01–X03 e D01–D04 preservam a validação já registrada. O caso de D05 da 04.6 continua arquivado com seu resultado original. [Método, comandos, números e limitações](performance-stability.md)

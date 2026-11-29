@@ -155,3 +155,7 @@ Use a composição explícita de laboratório para estudar políticas de seleç�
 ## Perfis e recuperação do laboratório
 
 O perfil normal mantém os Edges configurados via `.env.edges`. Para carga e roteamento experimental inicie um workspace com o Runner. Use Ctrl+C para parar seu projeto. Cancele um experimento pelo portal para preservar a interface e restaurar a zona comum. Retome o mesmo workspace com `serve --recover` quando houver uma interrupção inesperada. [Comandos e trilha acadêmica](experiment-lab.md)
+
+## Preparar repetição controlada
+
+Use o laboratório isolado e um Chrome com perfil dedicado. Confira o upstream e as cotas antes dos testes. Use a mesma distribuição pelos Edges em B/C/D, preserve os logs de warm-up e encerre as sessões de navegador antes de uma rodada científica. No histórico preserve o ID do bloco e da revisão junto ao trace. [Comandos de diagnóstico e limites](performance-stability.md#reprodução)

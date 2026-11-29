@@ -77,3 +77,7 @@ No overlay local da 04.5, a escolha de fonte automática habilita o seletor de p
 ## Laboratório experimental e resultados
 
 A 04.6 habilita as cinco áreas no perfil local. Resultados reúne execuções, estados parciais e exportações. Streaming separa HIT e MISS confirmados, transferências de rede, cache do navegador e amostras sem atribuição. Séries mostram buffer, vazão de segmentos e bitrate, com filtros de eventos e requisições. O perfil experimental mantém respostas downstream dos Edges em `no-store` e usa recarregamento somente para Origin direto no navegador. [Operar os perfis](experiment-lab.md)
+
+## Revisão do modo experimental
+
+Abra um perfil de navegador dedicado ao iniciar uma medição e mantenha-o nas repetições controladas. O loader recarrega objetos no Origin direto, e os Edges experimentais usam `Cache-Control: no-store` downstream. A exportação separa observações da rede, cache do navegador e amostras inconclusivas. Em rota automática local, o máximo de uma retentativa por política de manifesto, playlist e segmento reduz o tempo até a falha fatal que pode acionar o Controller. O diário separa falha, decisão, retomada e stalls. [Método, limites e ensaios](performance-stability.md)

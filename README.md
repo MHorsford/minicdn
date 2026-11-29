@@ -109,6 +109,10 @@ O laboratório da 04.5 habilita seleção automática de Edge no portal, observa
 
 O Experiment Runner integra as cinco áreas do portal e a CLI com cenários locais A/B/C/D, controle de grupos e resultados persistentes. Prepare o corpus antes de iniciar o projeto. [Instalação, início, recuperação e parada](docs/experiment-lab.md)
 
+## Revisão 04.6.1
+
+O [relatório de desempenho e estabilidade](docs/performance-stability.md) traz comandos reproduzíveis, comparação HTTPS, controle do cache no navegador, ensaio de failover local e condições para preparar A/B/C/D.
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)

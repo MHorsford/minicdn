@@ -1,5 +1,12 @@
 # Histórico de mudanças
 
+## 2026-11-28 — Fase 04.6.1
+
+- Usa pool de conexões upstream dos Edges com DNS dinâmico e verificação HTTPS preservada.
+- Conserva a distribuição configurada nos cenários B/C/D e verifica essa distribuição antes da comparação.
+- Limita retentativas de HLS no failover automático experimental e registra a detecção, as tentativas e a retomada separadamente.
+- Registra ensaios HTTPS, cache do navegador e prontidão do Runner. [Relatório](performance-stability.md)
+
 ## 2026-11-28 — Fase 04.6
 
 - Integra Experiment Runner, grupos e resultados persistentes ao portal e à CLI.

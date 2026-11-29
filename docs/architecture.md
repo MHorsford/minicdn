@@ -216,3 +216,7 @@ flowchart LR
 ~~~
 
 O Runner valida projeto, endereços e portas antes de permitir demanda. Origin e Edges vivem na bridge interna. O overlay monta uma área de trabalho separada e permite que a interface reinicie somente sua visão de estado. Dados persistentes ficam em arquivos exportáveis, com troca de cache por zona sem recriar o plano de dados. [Manual do laboratório](experiment-lab.md)
+
+## 04.6.1 — Conexões Edge → Origin
+
+O plano de dados de mídia mantém um grupo upstream por Edge com DNS dinâmico e pool de conexões ociosas por worker. O Host e o SNI representam o Origin configurado. As sondas permanecem independentes dos objetos de demanda. A repetição de uma conexão ao Origin economiza novos handshakes nos MISS subsequentes. O plano de controle continua atribuindo sessões e o navegador abre suas requisições diretamente na fonte escolhida. [Configuração e diagnóstico](performance-stability.md)

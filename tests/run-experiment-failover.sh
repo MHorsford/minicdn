@@ -20,6 +20,8 @@ export EXPERIMENT_ROOT="$lab" LOAD_FIXTURE="${config[1]}"
 temp=$(mktemp -d "${EXPERIMENT_BROWSER_TMP:-/tmp}/minicdn-046-failover.XXXXXX")
 runner=
 nodejob=
+cache_status=0
+readiness_status=0
 dc() { timeout -k 5s 34s docker --host unix:///var/run/docker.sock compose --env-file /dev/null -p "$project" -f compose.loadgen.yml -f compose.controller.yml -f compose.experiment.yml "$@"; }
 inventory() {
   date '+%F %T %z'
@@ -60,13 +62,25 @@ for ((n=0; n<280; n++)); do
   sleep 1
 done
 grep -q '^Laboratório local' "$out/runner.txt"
-cp tests/experiment-{browser,failover}.cjs "$temp/"
+cp tests/experiment-{browser,browser-cache,failover}.cjs "$temp/"
 entry="$temp/experiment-failover.cjs"
+cache_entry="$temp/experiment-browser-cache.cjs"
 shared="$temp"
 if [[ "${EXPERIMENT_NODE:?Defina Node}" == *.exe ]]; then
   export WSLENV="${WSLENV:+$WSLENV:}EXPERIMENT_CHROME"
   entry=$(wslpath -w "$entry")
+  cache_entry=$(wslpath -w "$cache_entry")
   shared=$(wslpath -w "$shared")
+fi
+if [[ "${EXPERIMENT_VERIFY_CACHE:-0}" == 1 ]]; then
+  timeout -k 8s 72s "$EXPERIMENT_NODE" "$cache_entry" > "$out/cache-browser.json" 2> "$out/cache-browser.txt" || cache_status=$?
+  printf '%s\n' "$cache_status" > "$out/cache-exit.txt"
+  if [[ "${EXPERIMENT_CACHE_ONLY:-0}" == 1 ]]; then exit "$cache_status"; fi
+fi
+if [[ "${EXPERIMENT_VERIFY_RUNNER:-${EXPERIMENT_VERIFY_CACHE:-0}}" == 1 ]]; then
+  timeout -k 5s 125s python3 tests/experiment-benchmark-readiness.py "$lab" "$out/runner-readiness.json" \
+    > "$out/runner-readiness.txt" 2>&1 || readiness_status=$?
+  printf '%s\n' "$readiness_status" > "$out/runner-readiness-exit.txt"
 fi
 timeout -k 8s 132s "$EXPERIMENT_NODE" "$entry" "$shared" > "$out/failover-browser.json" 2> "$out/browser.txt" &
 nodejob=$!
@@ -82,3 +96,4 @@ date -Ins > "$out/edge-stop.txt"
 touch "$temp/edge-stopped"
 wait "$nodejob"
 nodejob=
+exit $(( cache_status != 0 || readiness_status != 0 ))
