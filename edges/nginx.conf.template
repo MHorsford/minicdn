@@ -23,13 +23,46 @@ map $upstream_http_vary $edge_vary {
     default "$upstream_http_vary, Origin";
 }
 
+# Accept é safelisted por CORS. Só o perfil completo do portal normaliza no-cache.
+map $http_accept $experimental_accept {
+    default 0;
+    application/vnd.minicdn.browser-experimental 1;
+}
+
+map "$experimental_accept|$http_cache_control|$http_pragma" $browser_reload_headers {
+    default 0;
+    "1|no-cache|no-cache" 1;
+}
+
+map "$browser_reload_headers|$player_origin" $browser_cache_policy {
+    default "";
+    "~^1[|].+$" experimental-v1;
+}
+
+map "$experimental_accept|$browser_cache_policy" $invalid_browser_profile {
+    default 0;
+    "1|" 1;
+}
+
+map $edge_vary $browser_vary {
+    "*" "*";
+    "~*(^|,\s*)Accept\s*(,|$)" $edge_vary;
+    default "$edge_vary, Accept";
+}
+
 # A política downstream não altera a decisão de armazenamento do proxy_cache.
-map "${EDGE_BROWSER_CACHE}:$upstream_http_cache_control" $browser_cache_control {
-    "~^no-store:" "no-store";
+map "$browser_cache_policy:${EDGE_BROWSER_CACHE}:$upstream_http_cache_control" $browser_cache_control {
+    "~^experimental-v1:" "no-store";
+    "~^:no-store:" "no-store";
     default $upstream_http_cache_control;
 }
 
-map "$http_range$http_if_range$http_if_none_match$http_if_modified_since$http_if_match$http_if_unmodified_since$http_cache_control$http_pragma" $edge_bypass {
+map $browser_cache_policy $effective_request_cache_headers {
+    experimental-v1 "";
+    default "$http_cache_control$http_pragma";
+}
+
+map "$http_range$http_if_range$http_if_none_match$http_if_modified_since$http_if_match$http_if_unmodified_since$effective_request_cache_headers" $edge_bypass {
     "" 0;
     default 1;
 }
@@ -79,7 +112,8 @@ log_format edge_json escape=json
     '"cache_status":"$sent_http_x_cache_status","request_time_s":$request_time,'
     '"upstream_status":"$upstream_status","upstream_connect_time_s":"$upstream_connect_time",'
     '"upstream_header_time_s":"$upstream_header_time","upstream_response_time_s":"$upstream_response_time",'
-    '"upstream_bytes_received":"$upstream_bytes_received","upstream_response_length":"$upstream_response_length"}';
+    '"upstream_bytes_received":"$upstream_bytes_received","upstream_response_length":"$upstream_response_length",'
+    '"browser_cache_policy":"$browser_cache_policy","upstream_addr":"$upstream_addr","client_protocol":"$server_protocol"}';
 
 include /etc/nginx/lab-status/*.conf;
 
@@ -99,6 +133,19 @@ server {
         return 200 "ok\n";
     }
 
+    location = /_diag/browser-cache {
+        if ($invalid_method) { return 405; }
+        if ($request_uri != $uri) { return 400; }
+        if ($player_origin = "") { return 403; }
+        if ($http_authorization != "") { return 400; }
+        if ($http_cookie != "") { return 400; }
+        default_type text/plain;
+        add_header Access-Control-Allow-Origin $player_origin always;
+        add_header Cache-Control no-store always;
+        add_header Vary Origin always;
+        return 200 "experimental-v1\n";
+    }
+
     location ~ "^/videos/[a-f0-9]{32}/[a-f0-9]{32}/(index\.m3u8|master\.m3u8|segment[0-9]{5}\.ts|(360p|480p|720p)/(index\.m3u8|segment[0-9]{5}\.ts))$" {
         add_header X-Edge-ID ${EDGE_ID} always;
         add_header X-Request-ID $request_id always;
@@ -106,15 +153,18 @@ server {
         add_header Timing-Allow-Origin $player_origin always;
         add_header Cache-Control $browser_cache_control always;
         add_header Allow $allow_methods always;
-        add_header Vary $edge_vary always;
+        add_header Vary $browser_vary always;
+        add_header X-MiniCDN-Browser-Cache $browser_cache_policy always;
         add_header Access-Control-Allow-Origin $player_origin always;
-        add_header Access-Control-Expose-Headers "X-Cache-Status, X-Edge-ID, X-Request-ID, ETag, Content-Range" always;
+        add_header Access-Control-Expose-Headers "X-Cache-Status, X-Edge-ID, X-Request-ID, X-MiniCDN-Browser-Cache, ETag, Content-Range" always;
         add_header X-Content-Type-Options nosniff always;
 
         if ($invalid_method) { return 405; }
         if ($request_uri != $uri) { return 400; }
         if ($http_authorization != "") { return 400; }
         if ($http_cookie != "") { return 400; }
+
+        if ($invalid_browser_profile) { return 400; }
 
         access_log /dev/stdout edge_json;
         include /etc/nginx/lab-log/*.conf;

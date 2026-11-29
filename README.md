@@ -80,7 +80,7 @@ Use um `.env.edges.local` ignorado pelo Git para substituir o upstream ou a orig
 No Debian WSL2, abra `http://127.0.0.1:8090` depois de iniciar o portal. Para usar os Edges locais, inicie-os na mesma estação.
 
 ~~~bash
-EDGE_BROWSER_CACHE=no-store docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml up -d --wait
+docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml up -d --wait
 docker compose -p minicdn-portal --env-file .env.edges -f compose.portal.yml up -d --build --wait
 ~~~
 
@@ -116,6 +116,10 @@ O [relatório de desempenho e estabilidade](docs/performance-stability.md) traz 
 ## Campanha local
 
 A 04.7 usa corpus sintético, projeto Docker de laboratório e protocolo congelado antes das medições. O [relatório da campanha](docs/benchmark-report.md) reúne comandos, métricas, gates e evidências acadêmicas.
+
+## Validação WAN e modo Experimental
+
+Streaming abre com o modo Experimental selecionado. Em uma instalação existente, recrie os contêineres dos Edges para aplicar o template atualizado. Confira os [comandos de atualização que preservam os volumes](docs/portal.md#normal-e-experimental). O [relatório WAN](docs/wan-validation.md) separa as medições do Origin remoto, os testes locais do seletor e os dados exploratórios do operador.
 
 ## Documentação técnica
 

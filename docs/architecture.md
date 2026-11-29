@@ -224,3 +224,7 @@ O plano de dados de mídia mantém um grupo upstream por Edge com DNS dinâmico 
 ## 04.7 — Blocos de medição
 
 O executor de campanha é uma CLI do operador sobre a fila tipada do Runner já existente. Geração HTTP e sessões reais do Chrome são blocos sucessivos. O plano de controle conserva reservas e seleção. O cliente continua entregando cada GET diretamente ao Origin ou Edge escolhido. A análise lê exportações sanitizadas offline. [Protocolo experimental](benchmark-protocol.md)
+
+## 04.7-WAN — Fronteiras de cache
+
+O modo de reprodução pertence ao cliente. Em Experimental, o navegador atravessa seu cache HTTP e chega ao Edge. O Edge preserva sua decisão de armazenamento compartilhado e entrega a mídia diretamente pelo plano de dados. No Origin direto, fetch com `no-store` mantém o controle de cache no cliente. A confirmação de capacidade usa uma rota local fora dos objetos HLS. [Política e observações](wan-validation.md)

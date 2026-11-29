@@ -182,3 +182,9 @@ Confira HTTPS, Admin e SHA-256 legados. Atualize `current` e `revision` para a r
 O ensaio local anterior comprovou a recusa de backup ABR por `restore-fixed`. Nesta operação houve restauração do snapshot original e preparação do retorno com a release, os mounts antigos e o proxy preservados. A produção permaneceu na candidata após validar o corte. Um retorno depois de novas alterações exige conciliar os dois pontos de recuperação separadamente.
 
 A revogação da permissão temporária de sudo cabe ao operador. [Resultados e limites](validation.md#f04-deploy--validação-operacional)
+
+## Inspeção somente leitura da 04.7-WAN
+
+A revisão observável em `/srv/minicdn/revision` e no link ativo foi `40f3ba6fd8272bdc6195d01e5fdfc6843d7dde26`. A chave ED25519 fixada foi verificada, e o SSH executou `cat` e `readlink` da revisão, `uname`, `nproc`, `free`, `df`, `ps -C ffmpeg`, `uptime`, versão de Nginx e testes de legibilidade dos logs. As inspeções observaram zero processos FFmpeg. Os logs de entrada do Origin estavam fora das permissões efetivas da conta. Os GET/HEAD públicos respeitaram a janela autorizada. [Resultados](wan-validation.md)
+
+Para um follow-up de atribuição exata, a proposta é emitir `X-Request-ID` nas respostas de mídia do Origin, incluí-lo no cabeçalho CORS de exposição aplicável e registrar o ID próprio e o recebido do Edge em log dedicado, com método, URI, status e bytes. A validação futura deve preservar TAO/CORS, escopo do vhost, cabeçalhos de segurança e ACME. Exportar somente a janela e os IDs do ensaio, em vez de compartilhar logs integrais da VPS. A mudança de vhost e o acesso a essa extração aguardam autorização específica.

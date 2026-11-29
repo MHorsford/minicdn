@@ -115,3 +115,10 @@ Para cache frio, diretórios e zonas exclusivos separam rodadas da zona comum. O
 - **Decisão.** Usar 12 s e conservar cinco repetições em A/B/C/D. Reiniciar workers do Edge depois de preparar o cache. Roteamento usa bloco R e amostra própria com versões fixas.
 - **Alternativas.** Reduzir repetições diminuiria a medição de dispersão entre runs. Reutilizar a zona padrão eliminaria o controle experimental de estado. Usar o modo exploratório para roteamento permitiria mudanças de demanda durante a comparação.
 - **Consequências.** A evidência trata VOD curto, duas unidades navegáveis por vídeo e efeitos de pequeno porte em rede local. Duração longa, comportamento escalável e ABR sob perturbação permanecem perguntas posteriores. [Protocolo](benchmark-protocol.md)
+
+## 04.7-WAN — Política de cache por sessão do navegador
+
+- **Contexto.** Respostas previamente armazenadas no modo normal podem sobreviver à troca de sessão. O Fetch com `no-store` acrescenta diretivas que o Edge anteriormente tratava como BYPASS.
+- **Decisão.** Identificar o perfil por Accept CORS-safelisted e confirmar no Edge local. Normalizar somente o par exato de diretivas para a origem cadastrada e manter `no-store` na resposta downstream.
+- **Alternativas.** `no-store` apenas na resposta depende de não existir uma entrada anterior. Query busters mudariam a identidade do objeto e introduziriam outro tratamento do cache interno.
+- **Consequências.** O perfil se confirma por sessão e por resposta do Edge. Uma versão legada continua disponível em Normal. Os dados do servidor, a chave do cache e os controles de qualidade e roteamento mantêm seus contratos. [Relatório](wan-validation.md)

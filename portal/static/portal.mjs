@@ -1,5 +1,5 @@
 
-import {getCatalog, mediaPath, observedLoader} from "./network.mjs";
+import {browserCachePolicy, getCatalog, mediaPath, observedLoader} from "./network.mjs";
 import {continuousBuffer, Session} from "./session.mjs";
 import {initLab, playbackPermission, reportPlayback, setLabCatalogue} from "./lab.mjs";
 import {lineChart} from "./charts.mjs";
@@ -38,10 +38,22 @@ function updateForm() {
   $("stop").disabled = !activePlayer;
   $("policy-wrap").hidden = $("source").value !== "automatic";
   $("policy").disabled = active;
+  $("playback-mode").disabled = active;
+  updateModeStatus();
   $("asset").disabled = !view.items.length || active;
   $("source").disabled = !sources.length || active;
   $("quality").disabled = (activePlayer?.item ?? item())?.stream_type !== "adaptive";
   $("export").disabled = !current;
+}
+
+function updateModeStatus() {
+  $("playback-mode-status").textContent = activePlayer ?
+    ({experimental:"Experimental ativo. ", normal:"Normal ativo. "}[activePlayer.session.fields.browser_cache_mode] ??
+      "Modo sem confirmação. ") +
+      "Encerre a sessão para mudar o modo." :
+    $("playback-mode").value === "experimental" ?
+      "Experimental selecionado. A fonte será verificada ao iniciar." :
+      "Normal selecionado. O navegador segue a política da fonte.";
 }
 
 function qualitySelect() {
@@ -301,25 +313,16 @@ async function start() {
     return;
   }
   let route = null;
-  let experiment;
+  let experiment, cachePolicy;
+  const mode = $("playback-mode").value;
   choosing = true;
   updateForm();
+  routeMessage(null);
   try {
     experiment = await playbackPermission();
-  } catch (error) {
-    $("player-status").textContent = error.message;
-    return;
-  } finally {
-    choosing = false;
-    updateForm();
-  }
-  routeMessage(null);
-  if (controllerEnabled && choice !== "origin") {
-    choosing = true;
-    updateForm();
-    $("player-status").textContent = "Solicitando rota local…";
-    const policy = choice === "automatic" ? $("policy").value : "manual";
-    try {
+    if (controllerEnabled && choice !== "origin") {
+      $("player-status").textContent = "Solicitando rota local…";
+      const policy = choice === "automatic" ? $("policy").value : "manual";
       if (choice === "automatic") await probeBrowser(sources);
       route = await control("/api/sessions", "POST", {
         run_id: run, media_id: selected.id, version: asset.version, profile: quality, policy,
@@ -327,22 +330,23 @@ async function start() {
         target: choice === "automatic" ? null : choice,
       });
       source = verifyRoute(route, sources, selected.manifest_path, policy);
-    } catch (error) {
-      $("player-status").textContent = error.message;
-      if (route && /^[a-f0-9]{32}$/.test(route.session_id)) {
-        void control(leasePath(route), "DELETE", undefined, true).catch(() => {});
-      }
-      return;
-    } finally {
-      choosing = false;
-      updateForm();
     }
+    cachePolicy = await browserCachePolicy(source, mode);
+  } catch (error) {
+    $("player-status").textContent = error.message;
+    if (route && /^[a-f0-9]{32}$/.test(route.session_id)) {
+      void control(leasePath(route), "DELETE", undefined, true).catch(() => {});
+    }
+    return;
+  } finally {
+    choosing = false;
+    updateForm();
   }
   const session = new Session({
     run_id: run, session_id: route?.session_id ?? crypto.randomUUID(), media_id: selected.id, media_version: asset.version,
     stream_type: selected.stream_type, selection: {policy: route?.policy ?? "manual", source_id: source.id,
       decision_id: route?.decision_id ?? null, reason: route?.reason ?? null},
-    quality, experiment_id: experiment.run, browser_cache_mode: experiment.experimental ? "experimental" : "normal",
+    quality, experiment_id: experiment.run, browser_cache_mode_requested: mode, browser_cache_mode: mode, browser_cache_policy: cachePolicy,
     catalog_snapshot_utc: new Date(view.catalogAt).toISOString(),
     catalog_snapshot_stale: view.catalogError !== null, hls_js_version: globalThis.Hls.version,
   }, started);
@@ -350,7 +354,7 @@ async function start() {
   eventsRendered = -1;
   requestsRendered = -1;
   seriesRendered = -1;
-  startPlayer(selected, source, session, route, null);
+  startPlayer(selected, source, session, route, null, cachePolicy);
 }
 
 function localAutomaticLoadPolicies() {
@@ -363,11 +367,11 @@ function localAutomaticLoadPolicies() {
   }));
 }
 
-function startPlayer(selected, source, session, route, reconnect) {
+function startPlayer(selected, source, session, route, reconnect, cachePolicy) {
   const asset = mediaPath(selected.manifest_path);
   routeMessage(route);
   const hls = new Hls({
-    ...(route && route.policy !== "manual" && session.fields.browser_cache_mode === "experimental"
+    ...(route && route.policy !== "manual"
       ? localAutomaticLoadPolicies() : {}),
     loader: observedLoader(source.url, asset, row => {
       session.addRequest({...row, source_id: source.id, decision_id: route?.decision_id ?? null});
@@ -375,8 +379,15 @@ function startPlayer(selected, source, session, route, reconnect) {
         const sample = transfer(route, row);
         if (sample) player.samples.push(sample);
       }
+      if (activePlayer === player && row.error === "experimental-policy-unconfirmed") {
+        session.fields.browser_cache_mode = null;
+        session.fields.browser_cache_policy = null;
+        queueMicrotask(() => {
+          if (activePlayer === player) finish("error", "A fonte deixou de confirmar o modo Experimental. Inicie uma nova sessão.");
+        });
+      }
       if (activePlayer === player) render();
-    }, source.id === "origin" && session.fields.browser_cache_mode === "experimental"),
+    }, cachePolicy),
     enableWorker: false, progressive: false, lowLatencyMode: false, maxBufferLength: 6,
     maxMaxBufferLength: 10, backBufferLength: 20, startFragPrefetch: false, startLevel: 0,
     startPosition: reconnect?.position ?? -1,
@@ -481,11 +492,16 @@ async function failover(player) {
       return;
     }
     const source = verifyRoute(route, sources, player.item.manifest_path, player.route.policy);
+    const cachePolicy = await browserCachePolicy(source, player.session.fields.browser_cache_mode);
+    if (activePlayer !== player) {
+      void control(leasePath(route), "DELETE", undefined, true).catch(() => {});
+      return;
+    }
     if (route.session_id !== player.route.session_id || source.id === player.route.edge_id) throw new Error("Troca inválida.");
     activePlayer = null;
     teardown(player);
     player.session.event("route_reassigned", {source_id: source.id, decision_id: route.decision_id, position_s: position});
-    startPlayer(player.item, source, player.session, route, {position, started});
+    startPlayer(player.item, source, player.session, route, {position, started}, cachePolicy);
   } catch (error) {
     if (activePlayer === player) finish("error", error.message);
   }
@@ -536,6 +552,7 @@ $("refresh").addEventListener("click", refreshCatalog);
 $("event-filter").addEventListener("input", () => { eventsRendered = -1; render(); });
 $("request-filter").addEventListener("change", () => { requestsRendered = -1; render(); });
 $("source").addEventListener("change", updateForm);
+$("playback-mode").addEventListener("change", updateModeStatus);
 $("start").addEventListener("click", start);
 $("stop").addEventListener("click", () => finish("stopped"));
 $("export").addEventListener("click", () => {

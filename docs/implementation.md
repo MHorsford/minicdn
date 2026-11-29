@@ -176,3 +176,9 @@ Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB c
 | `scripts/benchmarks/qoe.py` e `player.cjs` | Preparam as quatro condições, abrem Chrome em perfil descartável e exportam o player observado. |
 | `scripts/benchmarks/collect.py` | Empacota metadados e registros por run. Mídias e caches permanecem locais. |
 | `scripts/benchmarks/analyze.py` e `plots.py` | Refazem as métricas a partir dos brutos, mantêm agregados por execução e produzem CSV e figuras. |
+
+## Modo experimental e bancada WAN
+
+- `portal/static/network.mjs::browserCachePolicy` consulta capacidade e seleciona a política de Fetch. `observedLoader` confere a confirmação do Edge por resposta.
+- `edges/nginx.conf.template` aplica a política downstream e normaliza as duas diretivas automáticas somente no perfil declarado.
+- `scripts/wan/experiment.py` executa a matriz serial com saldo cumulativo e mantém os Edges isolados. `tcp_observer.py` conserva metadados de conexão. `analyze.py` cruza os IDs e `plot.py` renderiza as tabelas offline. [Decisões e resultados](wan-validation.md)

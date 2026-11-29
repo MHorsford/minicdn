@@ -41,9 +41,14 @@
             <div class="settings">
               <label>Vídeo<select id="asset" disabled><option value="">Aguardando catálogo</option></select></label>
               <label>Fonte do vídeo<select id="source" disabled></select></label>
+              <label>Modo de reprodução<select id="playback-mode">
+                <option value="experimental" selected>Experimental</option>
+                <option value="normal">Normal</option>
+              </select></label>
               <label>Qualidade HLS<select id="quality" disabled></select></label>
               <label id="policy-wrap" hidden>Política do servidor<select id="policy"></select></label>
             </div>
+            <p id="playback-mode-status" class="annotation" role="status">Experimental selecionado. A fonte será verificada ao iniciar.</p>
             <p id="route-detail" class="annotation" hidden></p>
             <p id="media-details" class="annotation" hidden></p>
             <div class="actions">

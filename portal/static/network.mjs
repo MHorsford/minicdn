@@ -79,7 +79,23 @@ function stats() {
     buffering: {start: 0, first: 0, end: 0}};
 }
 
-export function observedLoader(base, asset, record, directReload = false) {
+const EXPERIMENTAL_ACCEPT = "application/vnd.minicdn.browser-experimental";
+
+export async function browserCachePolicy(source, mode) {
+  if (mode === "normal") return "normal";
+  if (source.id === "origin") return "origin-no-store";
+  const message = "Modo Experimental indisponível nesta fonte. Atualize o Edge ou escolha Normal.";
+  try {
+    const response = await fetch(source.url + "/_diag/browser-cache", {
+      mode: "cors", credentials: "omit", redirect: "error", cache: "no-store",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (response.ok && (await response.text()).trim() === "experimental-v1") return "edge-experimental-v1";
+  } catch { /* A confirmação é obrigatória antes de iniciar o player. */ }
+  throw new Error(message);
+}
+
+export function observedLoader(base, asset, record, policy = "normal") {
   return class Loader {
     constructor() {
       this.stats = stats();
@@ -148,11 +164,20 @@ export function observedLoader(base, asset, record, directReload = false) {
         throw new Error("unexpected-request-headers");
       }
       this.response = await fetch(this.url, {mode: "cors", credentials: "omit", redirect: "error",
-        ...(directReload ? {cache: "reload"} : {}), signal: this.controller.signal});
+        ...(policy === "normal" ? {} : {cache: "no-store"}),
+        ...(policy === "edge-experimental-v1" ? {headers: {Accept: EXPERIMENTAL_ACCEPT}} : {}),
+        signal: this.controller.signal});
       this.headersReceived = performance.now();
       if (!this.response.ok) {
         await this.response.body?.cancel();
         throw new Error("HTTP " + this.response.status);
+      }
+      if (policy === "edge-experimental-v1" &&
+          (this.response.headers.get("X-MiniCDN-Browser-Cache") !== "experimental-v1" ||
+           !/(^|,)\s*no-store\s*(,|$)/i.test(this.response.headers.get("Cache-Control") ?? "") ||
+           this.response.headers.get("X-Cache-Status") === "BYPASS")) {
+        await this.response.body?.cancel();
+        throw new Error("experimental-policy-unconfirmed");
       }
       const reader = this.response.body.getReader();
       const chunks = [];

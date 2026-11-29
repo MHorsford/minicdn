@@ -6,7 +6,7 @@
 Execute os comandos na raiz do repositório no Debian WSL2. O arquivo compartilhado dos Edges indica o Origin HTTPS autorizado. O portal fica em **http://127.0.0.1:8090**. Essa origem deve coincidir com a política CORS do catálogo e das três fontes.
 
 ~~~bash
-EDGE_BROWSER_CACHE=no-store docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml up -d --wait
+docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml up -d --wait
 docker compose -p minicdn-portal --env-file .env.edges -f compose.portal.yml up -d --build --wait
 ~~~
 
@@ -64,9 +64,9 @@ O arquivo exportado tem versão de esquema, run_id, session_id, UTC e offsets mo
 
 ## Controle do cache
 
-O loader usa GET sem cache-buster, sem credenciais, sem cabeçalhos de controle de cache e sem redirecionamentos. A rota aceita apenas os caminhos HLS canônicos da versão escolhida e os destinos declarados. O modo EDGE_BROWSER_CACHE=no-store altera o cabeçalho downstream dos Edges e conserva TTL, chave e armazenamento interno do Nginx. Em dois acessos de rede ao mesmo objeto, o primeiro pode registrar MISS e o segundo HIT. Use contexto de navegador novo para comparar ensaios.
+O loader usa GET para URLs canônicas com credenciais omitidas e redirecionamentos recusados. A rota aceita apenas os caminhos HLS canônicos da versão escolhida e os destinos declarados. O seletor define a política HTTP do navegador para cada sessão. Em dois acessos de rede ao mesmo objeto, o primeiro pode registrar MISS e o segundo HIT. Use um contexto isolado para ensaios completos. [Política atual e testes](wan-validation.md#modo-de-reprodução-no-portal)
 
-A aplicação usa o cache habitual do navegador no Origin. Na versão da VPS implantada no F04-DEPLOY, o Origin oferece Timing-Allow-Origin e seu X-Request-ID não está exposto ao cliente. A configuração atual do repositório passa a expor o ID no Origin local. As operações produzidas nesta subetapa ficam locais, e o smoke remoto é somente leitura.
+No modo Normal, o Origin segue a política de cache habitual do navegador. No modo Experimental, o loader força transferência por Fetch. Na versão da VPS implantada no F04-DEPLOY, o Origin oferece Timing-Allow-Origin e seu X-Request-ID não está exposto ao cliente. O Origin local expõe o ID para as origens configuradas. As operações produzidas nesta subetapa ficam locais, e o smoke remoto é somente leitura.
 
 [Validação](validation.md#fase-043--portal-e-qoe) · [HLS.js API](https://github.com/video-dev/hls.js/blob/v1.7.4/docs/API.md) · [W3C Resource Timing](https://www.w3.org/TR/resource-timing/)
 
@@ -76,8 +76,20 @@ No overlay local da 04.5, a escolha de fonte automática habilita o seletor de p
 
 ## Laboratório experimental e resultados
 
-A 04.6 habilita as cinco áreas no perfil local. Resultados reúne execuções, estados parciais e exportações. Streaming separa HIT e MISS confirmados, transferências de rede, cache do navegador e amostras sem atribuição. Séries mostram buffer, vazão de segmentos e bitrate, com filtros de eventos e requisições. O perfil experimental mantém respostas downstream dos Edges em `no-store` e usa recarregamento somente para Origin direto no navegador. [Operar os perfis](experiment-lab.md)
+A 04.6 habilita as cinco áreas no perfil local. Resultados reúne execuções, estados parciais e exportações. Streaming separa HIT e MISS confirmados, transferências de rede, cache do navegador e amostras sem atribuição. Séries mostram buffer, vazão de segmentos e bitrate, com filtros de eventos e requisições. Na configuração avaliada na 04.6, o perfil experimental manteve respostas downstream dos Edges em `no-store` e usa recarregamento somente para Origin direto no navegador. [Operar os perfis](experiment-lab.md)
 
 ## Revisão do modo experimental
 
-Abra um perfil de navegador dedicado ao iniciar uma medição e mantenha-o nas repetições controladas. O loader recarrega objetos no Origin direto, e os Edges experimentais usam `Cache-Control: no-store` downstream. A exportação separa observações da rede, cache do navegador e amostras inconclusivas. Em rota automática local, o máximo de uma retentativa por política de manifesto, playlist e segmento reduz o tempo até a falha fatal que pode acionar o Controller. O diário separa falha, decisão, retomada e stalls. [Método, limites e ensaios](performance-stability.md)
+Abra um perfil de navegador dedicado ao iniciar uma medição e mantenha-o nas repetições controladas. Na avaliação da 04.6.1, o loader recarregava objetos no Origin direto e os Edges experimentais usavam `Cache-Control: no-store` downstream. A exportação separa observações da rede, cache do navegador e amostras inconclusivas. Em rota automática local, o máximo de uma retentativa por política de manifesto, playlist e segmento reduz o tempo até a falha fatal que pode acionar o Controller. O diário separa falha, decisão, retomada e stalls. [Método, limites e ensaios](performance-stability.md)
+
+## Normal e Experimental
+
+Selecione o modo antes de iniciar uma sessão. Experimental é o padrão e exige confirmação de capacidade no Edge. Se um Edge ainda estiver na versão anterior, recrie os contêineres locais para o Nginx renderizar o template atualizado. Use o mesmo projeto para manter os volumes. Normal pode ser selecionado para uma sessão em fonte legada. Encerre a reprodução antes de trocar de modo. As duas escolhas continuam disponíveis com qualidade fixa ou ABR e com as rotas manuais ou automáticas habilitadas pelo ambiente. [Verificação, exportação e limites](wan-validation.md#modo-de-reprodução-no-portal)
+
+
+Em uma instalação existente, aplique esta atualização local antes de iniciar a próxima sessão.
+
+~~~bash
+docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml up -d --force-recreate --wait
+docker compose -p minicdn-portal --env-file .env.edges -f compose.portal.yml up -d --build --wait
+~~~

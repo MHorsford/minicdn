@@ -407,3 +407,20 @@ As medições ocorreram em 28/11/2026, em Debian WSL2, com Docker Engine 29.9.3,
 A regressão 01/01.1 obteve 14 aprovações no host e a 15.ª em Python 3.13 no contêiner isolado, usando o FastAPI instalado na imagem. O host não tinha a dependência e a primeira tentativa no contêiner usou o diretório de trabalho do portal, que sombrou o módulo do Manager. A execução com diretório de trabalho isolado passou. Em F02, a regressão aplicável foi a renderização da configuração Compose de exemplo. A comparação TLS de F03 passou em laboratório, incluindo identidade de objetos, revalidação, Range, CORS e cache lock. Quatro casos direcionados de publicação e recuperação ABR e sete testes unitários do portal passaram. Backup externo, SSH, DNS público e Certbot conservam suas evidências anteriores de implantação. A 04.7 não reexecutou esses casos operacionais.
 
 [Artefatos e inventários](https://github.com/MHorsford/minicdn-full/tree/main/evidence/phase04/20261128-047-local)
+
+
+## 04.7-WAN e seletor de Streaming — 29/11/2026
+
+| Verificação | Estado | Evidência |
+|---|---|---|
+| Padrão Experimental, seleção, indicação, exportação e troca de modo | PASSOU | Dez sessões Chrome locais com perfil persistente, Origin direto e os dois Edges. |
+| Nova transferência no Origin e nos Edges após sessão Normal | PASSOU | CDP, IDs diferentes e classificação de rede no JSON da sessão. |
+| Política Edge Experimental sem alterar cache interno | PASSOU | MISS seguido de HIT em ambos, zero BYPASS experimental, `no-store` e `Vary` downstream. Fonte sem capacidade recusada. |
+| TLS, Range, condicionais e revalidação | PASSOU | Regressão local HTTPS com REVALIDATED e 304 upstream, Range 206/BYPASS, no-cache comum em BYPASS e marcador incompleto com 400. |
+| A/B/C/D WAN com igualdade de corpos | PASSOU | Dois blocos, quatro segmentos, SHA-256 e tamanhos pareados. Uma falha inicial de cliente registrada antes da retomada. |
+| Reutilização TCP/TLS WAN | PASSOU | Confirmação dirigida com captura bidirecional, SYN e IDs de socket. Um fluxo para dois MISS no Edge atual. |
+| REVALIDATED na WAN | NÃO EXECUTADO | TTL de 3.600 s, acima da janela autorizada. |
+| Offload exato no Origin WAN | NÃO EXECUTADO | Logs do Origin indisponíveis e ID de correlação ausente nas respostas. |
+| Reprodução Chrome WAN e comparação QoE controlada | NÃO EXECUTADO | Exige autorização e orçamento de mídia próprios. |
+
+[Detalhes, comandos, orçamento e registros exploratórios](wan-validation.md).

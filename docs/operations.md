@@ -142,7 +142,7 @@ A limpeza seletiva proposta começa por `minicdn-phase01-1-b64db8-incomplete_def
 
 Use o endereço de loopback publicado e inicie os Edges apenas quando quiser selecioná-los. A página registra dados de reprodução a partir de **Iniciar sessão**. A origem de CORS é `http://127.0.0.1:8090`. Se uma fonte falhar, consulte o histórico e encerre a sessão antes de mudar o destino. Se o catálogo estiver indisponível, a indicação de cópia desatualizada informa a idade e mantém a última lista completa da página.
 
-Use o modo downstream `EDGE_BROWSER_CACHE=no-store` para verificar a ida ao Edge e preservar seu cache interno. Em testes, use contexto isolado e mantenha o formulário com a mesma fonte até concluir ou encerrar. O JSON exportado contém offsets, UTC, códigos HTTP e identificadores que podem ser localizados nos logs. [Comandos de início e parada](portal.md#iniciar-e-parar)
+Selecione Experimental em Streaming para controlar o cache HTTP do navegador. O Edge atualizado precisa confirmar a capacidade antes de iniciar. Em testes, use contexto isolado e mantenha o formulário com a mesma fonte até concluir ou encerrar. O JSON exportado contém offsets, UTC, códigos HTTP e identificadores que podem ser localizados nos logs. [Comandos de início e parada](portal.md#iniciar-e-parar)
 
 ## Operar clientes virtuais
 

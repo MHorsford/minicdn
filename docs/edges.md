@@ -145,3 +145,7 @@ Para validar com um Origin local, use upstream local explícito e cache de labor
 ## Pool de conexões upstream
 
 O entrypoint separa protocolo, Host, SNI e autoridade da URL de upstream. Em mídia canônica, o template encaminha a URI ao grupo `edge_origin_backend`. A zona compartilhada usa DNS Docker com `resolve`. O pool mantém até oito conexões ociosas por worker por até 15 s. HTTPS conserva verificação de cadeia e de hostname. As entradas existentes de cache conservam a mesma chave por Origin e URI. Um HIT continua sem abrir conexão upstream. Para rollback local, restaure em conjunto os dois arquivos do Edge da revisão anterior e recrie apenas os Edges em uma janela autorizada, preservando os volumes de cache. [Medições comparativas](performance-stability.md#o-custo-de-um-miss)
+
+## Perfil Experimental da 04.7-WAN
+
+O Edge confirma a capacidade em `/_diag/browser-cache` para a origem do portal. O marcador CORS-safelisted em Accept identifica a opção de Fetch `no-store`. O Edge aceita como perfil somente a combinação com a origem habilitada e o par de diretivas de navegador esperado. A resposta marcada é `no-store` downstream e declara o perfil aceito. As validações de Range, condicionais, autorização, paths e query continuam. O cache interno conserva a chave e a política de frescor do upstream. É possível deixar `EDGE_BROWSER_CACHE=inherit` para o modo normal. [Fundamentação e validação](wan-validation.md)

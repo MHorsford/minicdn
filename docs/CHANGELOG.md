@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-29 — 04.7-WAN
+
+- Adiciona seletor de modo Normal e Experimental no portal, com Experimental como padrão e confirmação por fonte.
+- Mede Origin HTTPS e Edges locais com cache desabilitado, frio e quente. Registra o baseline anterior ao pool e correlaciona transferência com o tráfego TCP.
+- Documenta os limites da atribuição no Origin, os relatos exploratórios e os inventários. [Relatório](wan-validation.md)
+
 ## 2026-11-28 — Fase 04.7
 
 - Congela desenho pareado de cache HTTP, bloco científico de roteamento e sessões reais do Chrome.

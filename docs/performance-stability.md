@@ -111,3 +111,7 @@ A última linha usa o Chrome indicado por `EXPERIMENT_CHROME`, o Node indicado p
 **Por que um HIT pode aparecer com uma amostra inconclusiva?** O cabeçalho descreve a resposta original. A atribuição depende de evidência de que a resposta atravessou a rede naquela sessão.
 
 **Por que um trace igual ainda não basta para comparar cache?** Se os mesmos objetos e horários forem distribuídos por números diferentes de Edges, variam também a cota agregada e o trabalho por servidor. A comparação de cache controla ambos.
+
+## Continuidade na 04.7-WAN
+
+O ensaio histórico acima preserva a configuração e os resultados da 04.6.1. O seletor posterior usa uma política por sessão inclusive no modo de uso normal do portal. A medição remota moderada levou a comparação do pool HTTPS até o Origin vigente, em volumes locais de teste. [Resultados WAN e nova política](wan-validation.md)

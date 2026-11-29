@@ -12,6 +12,8 @@ ROOT = Path("/fixture/public")
 TLS = ssl.create_default_context(cafile="/fixture/ca.crt")
 TLS.set_alpn_protocols(["http/1.1"])
 CORS = "http://127.0.0.1:8090"
+BROWSER_PROFILE = {"Accept": "application/vnd.minicdn.browser-experimental",
+                   "Cache-Control": "no-cache", "Pragma": "no-cache"}
 
 
 def fetch(connection, target, path, **headers):
@@ -24,6 +26,7 @@ def fetch(connection, target, path, **headers):
     return dict(target=target, path=path, status=response.status,
                 request_id=response.getheader("X-Request-ID"), cache=response.getheader("X-Cache-Status"),
                 cors=response.getheader("Access-Control-Allow-Origin"),
+                browser_policy=response.getheader("X-MiniCDN-Browser-Cache"),
                 cache_control=response.getheader("Cache-Control"), etag=response.getheader("ETag"),
                 bytes=len(body), sha256=sha256(body).hexdigest(),
                 header_ms=(header-start)*1000, body_ms=(end-header)*1000, total_ms=(end-start)*1000)
@@ -55,9 +58,13 @@ def main():
                         assert row["cache_control"] == "no-store", row
                     rows.append(dict(phase=phase, **row))
     with closing(HTTPConnection("new-on", timeout=3)) as connection:
-        partial = fetch(connection, "new-on", first, Range="bytes=0-187")
+        partial = fetch(connection, "new-on", first, Range="bytes=0-187", **BROWSER_PROFILE)
         assert partial["status"] == 206 and partial["bytes"] == 188 and partial["cache"] == "BYPASS", partial
         assert partial["sha256"] == sha256((ROOT / first.lstrip("/")).read_bytes()[:188]).hexdigest()
+        invalid_mode = fetch(connection, "new-on", first, Accept=BROWSER_PROFILE["Accept"])
+        assert invalid_mode["status"] == 400, invalid_mode
+        unmarked = fetch(connection, "new-on", first, **{"Cache-Control": "no-cache"})
+        assert unmarked["cache"] == "BYPASS" and not unmarked["browser_policy"], unmarked
         query = fetch(connection, "new-on", first + "?variant=invalid")
         assert query["status"] == 400, query
         fresh = next(path for path in ROOT.rglob("*.ts") if path.parent.name == "360p")
@@ -73,10 +80,12 @@ def main():
             lock = list(pool.map(parallel_fetch, range(4)))
         assert sorted(row["cache"] for row in lock) == ["HIT", "HIT", "HIT", "MISS"], lock
         sleep(6)
-        revalidated = fetch(connection, "new-on", first)
+        revalidated = fetch(connection, "new-on", first, **BROWSER_PROFILE)
         assert revalidated["status"] == 200 and revalidated["cache"] == "REVALIDATED", revalidated
         assert revalidated["sha256"] == objects[first], revalidated
+        assert revalidated["browser_policy"] == "experimental-v1" and revalidated["cache_control"] == "no-store"
     print(json.dumps({"rows": rows, "guards": {"range": partial, "query": query, "lock": lock,
+                      "invalid_mode": invalid_mode, "unmarked_no_cache": unmarked,
                       "revalidated": revalidated, "direct_rejects_untrusted_ca": True}}, indent=2))
 
 
