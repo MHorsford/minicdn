@@ -97,11 +97,11 @@ def attribution(directory, spec, models):
             outcome = (origin_rows if row["destination"] == "origin" else edge_rows).get(row["request_id"])
             if outcome and outcome["uri"] == row["path"] and outcome["body_bytes_sent"] == row["bytes"]:
                 demand.add(row["request_id"])
-            check.setdefault((row["destination"], row["path"]), []).append((row["started_ms"], row["cache_status"]))
-    states = [cache for seq in check.values() for _, cache in seq]
+            check.setdefault((row["destination"], row["path"]), []).append(row["cache_status"])
+    states = [cache for seq in check.values() for cache in seq]
     verifies = {"A": None, "B": all(item == "DISABLED" for item in states),
-                "C": all(min(items, key=lambda pair: pair[0])[1] == "MISS" for items in check.values()),
-                "D": all(item == "HIT" for item in states)}[spec["condition"]]
+                "C": all(items.count("MISS") == 1 and set(items) <= {"MISS", "HIT"} for items in check.values()),
+                "D": all(item == "HIT" for item in states), "R": all(item == "HIT" for item in states)}[spec["condition"]]
     start = next((row["timestamp_utc"] for row in events if row["action"] == "demand_start"), None)
     finish = next((row["timestamp_utc"] for row in events if row["action"] == "finish"), None)
     bounds = tuple(datetime.fromisoformat(value).timestamp() for value in (start, finish)) if start and finish else None

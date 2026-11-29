@@ -119,3 +119,7 @@ O overlay local habilita `destination: "automatic"` e a escolha de `policy` por 
 ## Runner da 04.6
 
 O Runner consulta o motor existente. `plan_only` produz o trace sem lançar consumidores. A execução congelada recompila e confere a igualdade do trace. As operações exploratórias usam a API ativa pela ponte stdio fixa. O host Runner é quem administra o projeto isolado. [Cenários e histórico](experiment-lab.md)
+
+## Reprodução independente em campanhas
+
+`scripts/benchmarks/campaign.py` usa a fila tipada do Runner e mantém uma rodada por execução para randomizar A/B/C/D. O gerador revalida o trace independente da política. No protocolo R, a demanda ainda é congelada, mesmo que o destino efetivo dependa da decisão do Controller. A coleta distingue `automatico` e `dirigido`. Taxa da janela, vazão por objeto e bitrate codificado continuam sendo campos distintos. [Protocolo](benchmark-protocol.md)

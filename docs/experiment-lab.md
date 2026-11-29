@@ -112,3 +112,9 @@ O primeiro ensaio D05 da 04.6 continua como caso de estudo. A reprodução inici
 ### Preparação da campanha após a 04.6.1
 
 Monte B, C e D a partir do mesmo plano de grupos fixos. Para A, mantenha o plano de demanda e deixe o contrato selecionar o Origin. Arquive ambos os hashes de comparação, a revisão e a topologia do bloco. O teto de três rodadas é por run. Para cinco execuções independentes, submeta runs de uma rodada na ordem sorteada previamente e salve o índice do bloco fora do cenário. A comparação de políticas automáticas exige um protocolo próprio, porque o científico atual reserva a matriz ao roteamento fixo. [Diagnóstico e reprodução](performance-stability.md#runner-e-comparabilidade-científica)
+
+## Modo científico de roteamento
+
+A condição `R` usa o mesmo Runner e motor. O contrato exige um run científico local de uma rodada, um grupo automático, carga dirigida e nenhuma emulação ou navegador. O Runner reinicia somente o Controller do projeto isolado para obter uma geração nova de reservas e decisões. O cache aquece o conjunto integral nos dois Edges, a política varia por condição e o trace recompilado precisa ser o mesmo. A API devolve somente destinos internos autorizados. As decisões do run ficam em `r1/routing.json`.
+
+Antes da demanda congelada, a recarga de workers encerra o pool upstream anterior sem descartar os objetos aquecidos. O registro guarda os PIDs antes e depois. Em cache frio, comprovar um MISS por par Edge/objeto é mais robusto sob cache lock do que ordenar pelo instante de admissão do cliente. [Protocolo](benchmark-protocol.md)

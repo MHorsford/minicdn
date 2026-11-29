@@ -109,3 +109,7 @@ A avaliação futura de migração proativa pode testar redução sustentada de 
 ## Ensaio complementar da 04.6
 
 O failover limitado do gerador da 04.5 continua validado. No Chrome, o ensaio local de parada do Edge atribuído não confirmou retomada no alternativo dentro da janela. O D05 permanece experimental. A sonda de entrega sem cache pode tornar um Edge inelegível durante falha do Origin mesmo quando objetos já armazenados continuam acessíveis diretamente. O dashboard preserva essa distinção entre processo, entrega diagnóstica e observações do corpus. [Ensaio e limites](validation.md#d05--failover-dirigido-com-reprodução-real)
+
+## Comparação local da 04.7
+
+A condição científica R isola seleção inicial e afinidade. Seis sessões de fundo entram no Edge 01. Quatro automáticas usam a política do tratamento um segundo depois. A entrada temporal, o conjunto de objetos e a capacidade se mantêm equivalentes entre as cinco políticas dentro do bloco. O desenho reinicia o registro do Controller a cada execução e aquece os dois Edges. Leituras de `routing.json` mostram quais custos estavam disponíveis, sessões observadas, candidatos e o motivo da decisão. Consulte a [metodologia e tabelas](benchmark-report.md).

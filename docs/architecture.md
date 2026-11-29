@@ -220,3 +220,7 @@ O Runner valida projeto, endereços e portas antes de permitir demanda. Origin e
 ## 04.6.1 — Conexões Edge → Origin
 
 O plano de dados de mídia mantém um grupo upstream por Edge com DNS dinâmico e pool de conexões ociosas por worker. O Host e o SNI representam o Origin configurado. As sondas permanecem independentes dos objetos de demanda. A repetição de uma conexão ao Origin economiza novos handshakes nos MISS subsequentes. O plano de controle continua atribuindo sessões e o navegador abre suas requisições diretamente na fonte escolhida. [Configuração e diagnóstico](performance-stability.md)
+
+## 04.7 — Blocos de medição
+
+O executor de campanha é uma CLI do operador sobre a fila tipada do Runner já existente. Geração HTTP e sessões reais do Chrome são blocos sucessivos. O plano de controle conserva reservas e seleção. O cliente continua entregando cada GET diretamente ao Origin ou Edge escolhido. A análise lê exportações sanitizadas offline. [Protocolo experimental](benchmark-protocol.md)

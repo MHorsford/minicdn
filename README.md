@@ -113,6 +113,10 @@ O Experiment Runner integra as cinco áreas do portal e a CLI com cenários loca
 
 O [relatório de desempenho e estabilidade](docs/performance-stability.md) traz comandos reproduzíveis, comparação HTTPS, controle do cache no navegador, ensaio de failover local e condições para preparar A/B/C/D.
 
+## Campanha local
+
+A 04.7 usa corpus sintético, projeto Docker de laboratório e protocolo congelado antes das medições. O [relatório da campanha](docs/benchmark-report.md) reúne comandos, métricas, gates e evidências acadêmicas.
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)

@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-28 — Fase 04.7
+
+- Congela desenho pareado de cache HTTP, bloco científico de roteamento e sessões reais do Chrome.
+- Aquece as zonas previstas, verifica equivalência de demanda e registra a retirada dos pools upstream anteriores.
+- Produz evidências com hashes, análise reproduzível e protocolo futuro de validação remota. [Campanha](benchmark-report.md)
+
 ## 2026-11-28 — Fase 04.6.1
 
 - Usa pool de conexões upstream dos Edges com DNS dinâmico e verificação HTTPS preservada.

@@ -127,6 +127,28 @@ class Runner:
             time.sleep(.15)
         raise RuntimeError("Cache efetivo diverge da condição planejada.")
 
+    def reset_connection_pools(self, check):
+        """Retira workers antigos após warm-up, preservando as zonas e os arquivos."""
+        def workers(edge):
+            output = self.docker.dc("exec", "-T", edge, "ps", "-o", "pid,args", timeout=12).stdout
+            return {int(line.split()[0]) for line in output.splitlines() if "nginx: worker process" in line}
+
+        previous = {edge: workers(edge) for edge in ("edge1", "edge2")}
+        if any(not group for group in previous.values()):
+            raise RuntimeError("Não foi possível observar os workers antes da troca.")
+        for edge in previous:
+            check()
+            self.docker.dc("exec", "-T", edge, "nginx", "-s", "reload", timeout=12)
+        deadline = time.monotonic()+12
+        while time.monotonic() < deadline:
+            check()
+            current = {edge: workers(edge) for edge in previous}
+            if all(len(current[edge]) == len(old) and not current[edge] & old for edge, old in previous.items()):
+                return {"method": "worker-reload", "old": {k: sorted(v) for k,v in previous.items()},
+                        "current": {k: sorted(v) for k,v in current.items()}, "observed_utc": utc()}
+            time.sleep(.15)
+        raise RuntimeError("Ainda há workers antigos no pool do ensaio.")
+
     def status(self, online=True):
         active = None if self.worker is None or not self.worker.is_alive() else self.job.state
         write_json(self.public / "platform.json",
@@ -143,18 +165,23 @@ class Runner:
         probes = []
         for port, path in ((8090, "/healthz"), (47080, "/healthz"), (47181, "/_diag/media"), (47182, "/_diag/media")):
             job.check()
+            t0 = time.monotonic()
             status, headers, _, size = http_get(port, path, limit=256)
             probes.append({"port": port, "path": path, "status": status, "bytes": size,
-                           "request_id": headers.get("x-request-id"), "utc": utc()})
+                           "request_id": headers.get("x-request-id"), "utc": utc(),
+                           "http_elapsed_ms": (time.monotonic()-t0)*1000})
             job.log("preflight_probe", probe=probes[-1])
             if status != 200:
                 raise RuntimeError("Falha de saúde antes da carga.")
         if job.spec["mode"] == "scientific":
-            req = Request("http://127.0.0.1:8090/api/edges", headers={"X-MiniCDN-Control": "1"})
-            with urlopen(req, timeout=4) as response:
-                dashboard = json.load(response)
+            dashboard = self.controller_dashboard()
             if any(sum(edge["sessions"].values()) for edge in dashboard["edges"]):
                 raise RuntimeError("Encerre as sessões abertas antes da rodada científica.")
+
+    def controller_dashboard(self):
+        req = Request("http://127.0.0.1:8090/api/edges", headers={"X-MiniCDN-Control": "1"})
+        with urlopen(req, timeout=4) as response:
+            return json.load(response)
 
     def sampling(self, job):
         samples = []
@@ -200,7 +227,9 @@ class Runner:
 
     def warm(self, job, directory, trace, models):
         groups = {group["id"]: group["destination"] for group in job.spec["load"]["groups"]}
-        expected = sorted({(groups[row["group_id"]], obj["path"]) for row in trace for obj in row["objects"]})
+        expected = ([(edge, path) for edge in ("edge-01", "edge-02") for path in sorted(models)]
+                    if job.spec["condition"] == "R" else
+                    sorted({(groups[row["group_id"]], obj["path"]) for row in trace for obj in row["objects"]}))
         for edge in ("edge-01", "edge-02"):
             if sum(models[path]["bytes"] for dest, path in expected if dest == edge) > 32 * 1024**2:
                 raise ValueError("Aquecimento ultrapassa 32 MiB únicos no Edge.")
@@ -233,10 +262,26 @@ class Runner:
         try:
             job.update("preparing", round=index, live=None)
             job.check()
+            condition = job.spec["condition"]
+            if condition == "R":
+                self.docker.dc("restart", "-t", "3", "portal", timeout=30)
+                deadline = time.monotonic()+25
+                while True:
+                    job.check()
+                    try:
+                        view = self.controller_dashboard()
+                        if view["catalogue_age_s"] is not None and all(
+                            edge["delivery"]["state"] == "up" for edge in view["edges"]
+                        ):
+                            break
+                    except OSError:
+                        pass
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Controller reiniciado não ficou pronto.")
+                    job.cancel.wait(.35)
             self.preflight(job)
             write_json(job.root / "inventory.json", self.inventory)
-            condition = job.spec["condition"]
-            zone = "off" if condition == "B" else "lab_" + suffix.replace("-", "_") if condition in ("C", "D") else "hls"
+            zone = "off" if condition == "B" else "lab_" + suffix.replace("-", "_") if condition in ("C", "D", "R") else "hls"
             cache = self.apply_cache(zone)
             write_json(part / "cache.json", {"effective": cache, "condition": condition, "utc": utc()})
             job.check()
@@ -249,14 +294,21 @@ class Runner:
                 trace = read_json(planning / "trace.json")
                 models = corpus(trace, self.fixture / "public", job.check)
                 write_json(part / "corpus.json", models)
-            if condition == "D":
+            if condition in ("D", "R"):
                 job.update("warming")
                 self.warm(job, part, trace, models)
+            pool = self.reset_connection_pools(job.check) if job.spec["mode"] == "scientific" else None
             write_json(part / "baseline.json", {"utc": utc(), "cache": cache, "health": self.inventory,
+                                               "connections": pool,
                                                "objects_prepared": len(read_json(part / "warm.json", [])) // 2})
             job.check()
             job.update("running")
             self.run_engine(job, suffix, raw, part, frozen=trace)
+            if condition == "R":
+                view = self.controller_dashboard()
+                decisions = [row for row in view["decisions"] if row["run_id"] == suffix]
+                write_json(part / "routing.json", {"decisions": decisions, "edges": view["edges"],
+                                                  "settings": view["settings"]})
         finally:
             job.update("stopping")
             server_logs(self.docker, started, part)
@@ -406,7 +458,7 @@ class Runner:
                     self.docker.initialize(build)
                 self.inventory = self.docker.verify()
                 self.pipe = Pipe(self.docker)
-                ready = time.monotonic() + 20
+                ready = time.monotonic() + 60
                 while True:
                     try:
                         self.pipe.call("health")

@@ -165,3 +165,14 @@ Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB c
 - `edges/15-edge.envsh` deriva e valida a autoridade. `edges/nginx.conf.template` usa DNS dinâmico e mantém conexões HTTP/1.1 entre requisições de mídia. A chave do cache usa a URL original do upstream.
 - `portal/static/portal.mjs::localAutomaticLoadPolicies` limita as retentativas no laboratório. `failover` para o carregamento antigo, solicita uma reatribuição e recria o player na mesma posição, preservando o identificador da sessão.
 - `scripts/experiment_records.py::placement_key` identifica o mapeamento grupo–Edge. A interface o combina com a chave do trace para comparações de condições de Edge. [Decisões, fórmulas e evidências](performance-stability.md)
+
+## Executor e análise de campanhas da 04.7
+
+| Arquivo | Função |
+|---|---|
+| `scripts/benchmarks/corpus.py` | Gera três sinais, reutiliza as transcodificações fixa e ABR e grava hashes e metadados antes das medições. |
+| `scripts/benchmarks/campaign.py` | Monta blocos pareados, congela seed, cenários e hashes, envia comandos ao Runner e registra resultados terminais. |
+| `scripts/experiment.py` | Verifica topologia, aquece objetos, gira workers para limpar conexões ociosas, captura logs e restaura o cache ao final. |
+| `scripts/benchmarks/qoe.py` e `player.cjs` | Preparam as quatro condições, abrem Chrome em perfil descartável e exportam o player observado. |
+| `scripts/benchmarks/collect.py` | Empacota metadados e registros por run. Mídias e caches permanecem locais. |
+| `scripts/benchmarks/analyze.py` e `plots.py` | Refazem as métricas a partir dos brutos, mantêm agregados por execução e produzem CSV e figuras. |

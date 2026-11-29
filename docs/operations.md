@@ -159,3 +159,7 @@ O perfil normal mantém os Edges configurados via `.env.edges`. Para carga e rot
 ## Preparar repetição controlada
 
 Use o laboratório isolado e um Chrome com perfil dedicado. Confira o upstream e as cotas antes dos testes. Use a mesma distribuição pelos Edges em B/C/D, preserve os logs de warm-up e encerre as sessões de navegador antes de uma rodada científica. No histórico preserve o ID do bloco e da revisão junto ao trace. [Comandos de diagnóstico e limites](performance-stability.md#reprodução)
+
+## Campanha científica local
+
+Prepare corpus e espaço livre, confira as redes isoladas e encerre sessões interativas. Preserve o SHA-256 do protocolo antes de iniciar a matriz. Durante uma rodada use somente a interface para inspeção de baixo impacto, ou acompanhe o índice em disco. Em interrupção, o supervisor encerra Runner e tarefas temporárias. Guarde o run original antes de qualquer repetição e distingua timeout de preparo de falha durante a demanda. [Comandos e recuperação](benchmark-report.md#reprodução)

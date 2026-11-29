@@ -108,3 +108,10 @@ Para cache frio, diretórios e zonas exclusivos separam rodadas da zona comum. O
 - **Decisão.** Usar grupo upstream com DNS dinâmico, SNI explícito e pequeno pool por worker. Preservar distribuição fixa em B/C/D e verificar a chave do mapeamento em comparações entre Edges. Manter failover limitado com diagnóstico dedicado no navegador.
 - **Alternativas.** Fixar IP bloquearia atualização por DNS. Alterar buffering ou cache lock trataria hipóteses sem evidência específica. Incorporar destino à chave de demanda impediria comparar o baseline A com os Edges.
 - **Consequências.** O HIT conserva a chave e o caminho local. A comparação Edge–Edge de históricos anteriores exige metadados de distribuição. Ganhos remotos e comportamento sob saturação exigem ensaios próprios. [Relatório](performance-stability.md)
+
+## 04.7 — Blocos pequenos, cache e conexões independentes
+
+- **Contexto.** O desenho de 180 s exigiria cerca de três horas de demanda ritmada apenas no núcleo. A arquitetura já mede três sinais, locks de cache, conexões e sessões.
+- **Decisão.** Usar 12 s e conservar cinco repetições em A/B/C/D. Reiniciar workers do Edge depois de preparar o cache. Roteamento usa bloco R e amostra própria com versões fixas.
+- **Alternativas.** Reduzir repetições diminuiria a medição de dispersão entre runs. Reutilizar a zona padrão eliminaria o controle experimental de estado. Usar o modo exploratório para roteamento permitiria mudanças de demanda durante a comparação.
+- **Consequências.** A evidência trata VOD curto, duas unidades navegáveis por vídeo e efeitos de pequeno porte em rede local. Duração longa, comportamento escalável e ABR sob perturbação permanecem perguntas posteriores. [Protocolo](benchmark-protocol.md)

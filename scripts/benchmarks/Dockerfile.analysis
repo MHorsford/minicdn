@@ -1,0 +1,7 @@
+FROM python:3.13.11-slim-trixie@sha256:2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e
+WORKDIR /opt/analysis
+ENV MPLBACKEND=Agg MPLCONFIGDIR=/tmp/matplotlib PYTHONDONTWRITEBYTECODE=1
+COPY requirements-analysis.txt .
+RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements-analysis.txt && python -m pip check
+COPY plots.py .
+ENTRYPOINT ["python", "/opt/analysis/plots.py"]

@@ -390,3 +390,20 @@ Debian WSL2, Docker Engine 29.9.3, Compose 5.7.1, Nginx 1.30.8 e Chrome com HLS.
 | WAN, saturação, migração proativa e campanha da 04.7 | **NÃO EXECUTADO**. Exigem novos recortes autorizados. |
 
 X01–X03 e D01–D04 preservam a validação já registrada. O caso de D05 da 04.6 continua arquivado com seu resultado original. [Método, comandos, números e limitações](performance-stability.md)
+
+## Fase 04.7 — Campanha experimental local
+
+As medições ocorreram em 28/11/2026, em Debian WSL2, com Docker Engine 29.9.3, Compose 5.7.1, Nginx 1.30.8, aiohttp 3.14.5 e Chrome 158.0.8127.37. O protocolo, os checksums, as tentativas originais e as figuras foram preservados no repositório acadêmico. [Relatório](benchmark-report.md)
+
+| Gate | Resultado | Evidência |
+|---|---|---|
+| M01 e C04 local | **PASSOU** | 60 runs válidos, cinco por condição e quantidade de clientes. Mesmo trace e corpus por bloco. Um timeout antes da demanda foi repetido uma vez em zona nova. |
+| M02 e C05 | **PASSOU** | Análise a partir dos JSON/JSONL exportados, reconciliação do Origin e dos Edges, CSV, gráficos SVG/PDF/PNG e hash de integridade. Aquecimento e demanda com denominadores separados. |
+| M03 e C06 local | **PASSOU no escopo local** | Cinco políticas com três runs cada e trace equivalente. Um timeout de entrega dirigido retido. Os quatro caminhos do Chrome e o ABR passaram funcionalmente. Houve 12 de 13 sessões exportadas válidas, com duas das três planejadas em D. |
+| C07 | **PASSOU** | Resultados pareados, p95/p99 descritivos, consumo de recursos, distribuição por política, gráficos de QoE e ameaças à validade. |
+| M04 e C08 | **PASSOU no escopo aplicável** | Regressões dirigidas, manual, análise, inventários, protocolos local e remoto futuro. |
+| C04 remoto e emulação | **NÃO EXECUTADO nesta subetapa** | Campanha restrita ao laboratório. O ensaio remoto exige autorização própria. A Fase 05 segue em planejamento. |
+
+A regressão 01/01.1 obteve 14 aprovações no host e a 15.ª em Python 3.13 no contêiner isolado, usando o FastAPI instalado na imagem. O host não tinha a dependência e a primeira tentativa no contêiner usou o diretório de trabalho do portal, que sombrou o módulo do Manager. A execução com diretório de trabalho isolado passou. Em F02, a regressão aplicável foi a renderização da configuração Compose de exemplo. A comparação TLS de F03 passou em laboratório, incluindo identidade de objetos, revalidação, Range, CORS e cache lock. Quatro casos direcionados de publicação e recuperação ABR e sete testes unitários do portal passaram. Backup externo, SSH, DNS público e Certbot conservam suas evidências anteriores de implantação. A 04.7 não reexecutou esses casos operacionais.
+
+[Artefatos e inventários](https://github.com/MHorsford/minicdn-full/tree/main/evidence/phase04/20261128-047-local)

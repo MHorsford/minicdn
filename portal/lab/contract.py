@@ -53,7 +53,7 @@ def scenario(raw):
     need(type(raw["schema_version"]) is int and raw["schema_version"] == 1 and raw["environment"] == "local",
          "Somente o ambiente local e o schema 1 são aceitos.")
     condition, mode = raw["condition"], raw["mode"]
-    need(condition in ("A", "B", "C", "D") and mode in ("scientific", "exploratory"),
+    need(condition in ("A", "B", "C", "D", "R") and mode in ("scientific", "exploratory"),
          "Condição ou modo desconhecido.")
     repetitions = number(raw.setdefault("repetitions", 1), 1, 3, integer=True)
     browser = raw.setdefault("browser", False)
@@ -62,6 +62,9 @@ def scenario(raw):
     need(mode != "exploratory" or (repetitions == 1 and condition != "D"),
          "Exploração usa uma rodada A, B ou C. O aquecimento integral exige destinos congelados.")
     network_plan(raw.setdefault("network_plan", []))
+    if condition == "R":
+        need(mode == "scientific" and repetitions == 1 and not raw["network_plan"] and not raw.get("baseline_id"),
+             "R usa uma rodada científica local, sem baseline A, navegador ou emulação.")
     if raw.get("baseline_id") is not None:
         need(isinstance(raw["baseline_id"], str) and ID.fullmatch(raw["baseline_id"]),
              "Identificador de baseline inválido.")
@@ -84,7 +87,7 @@ def scenario(raw):
         count = group["clients"]
         clients += count
         objects += count * group.get("max_requests", 25)
-        if mode == "scientific":
+        if mode == "scientific" and condition != "R":
             need(group["destination"] != "automatic", "A matriz A/B/C/D exige rotas fixas por grupo.")
     need(clients <= caps["clients"], "Quantidade de clientes supera a cota do cenário.")
     # A preserva a demanda e usa a origem. B/C/D mantêm a mesma distribuição pelos Edges.
@@ -94,14 +97,18 @@ def scenario(raw):
     if mode == "scientific" and condition in ("B", "C", "D"):
         need(all(group["destination"] in {"edge-01", "edge-02"} for group in groups),
              "B, C e D exigem rotas fixas nos Edges.")
+    if condition == "R":
+        auto = [group for group in groups if group["destination"] == "automatic"]
+        need(len(auto) == 1 and len(groups) > 1 and all(group["destination"] != "origin" for group in groups),
+             "R exige um grupo automático e carga dirigida aos Edges.")
     rounds = repetitions
     byte_cap = caps["mib"] * rounds * 1024**2
     need(byte_cap <= 384 * 1024**2, "Orçamento total da campanha excedido.")
     demand_bound = 60 * 80 if mode == "exploratory" else objects
     budget = {"clients": caps["clients"], "initial_clients": clients, "connections": caps["connections"],
               "request_attempts": rounds*demand_bound*(retries+1), "bytes": byte_cap,
-              "warm_bytes_cap": 64 * 1024**2 * rounds if condition == "D" else 0,
-              "demand_seconds": rounds*caps["duration_s"], "warm_seconds_cap": 45*rounds if condition == "D" else 0,
+              "warm_bytes_cap": 64 * 1024**2 * rounds if condition in ("D", "R") else 0,
+              "demand_seconds": rounds*caps["duration_s"], "warm_seconds_cap": 45*rounds if condition in ("D", "R") else 0,
               "repetitions": rounds}
     need(len(json.dumps(raw).encode()) <= MAX_JSON, "Cenário longo demais.")
     return raw, budget
