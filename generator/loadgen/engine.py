@@ -88,7 +88,7 @@ def make_plan(group, number, seed, library, selected_at=0):
 
 
 class Run:
-    def __init__(self, run_id, scenario, directory, trace=None):
+    def __init__(self, run_id, scenario, directory, trace=None, *, plan_only=False):
         self.id = run_id
         self.scenario = scenario
         require_lab()
@@ -106,6 +106,9 @@ class Run:
             self.execution_lock.close()
             raise
         self.trace_in = trace
+        self.plan_only = plan_only
+        self.delivery = {}
+        self.finalized = False
         self.library = {}
         self.plans = []
         self.events = []
@@ -133,6 +136,15 @@ class Run:
         self.rows += 1
         self.output.write(json.dumps({"run_id":self.id,"scenario":self.scenario.name,"seed":self.scenario.seed,**row})+"\n")
         self.output.flush()
+        if row["phase"] == "demand" and row["requested"]:
+            point = row["destination"]
+            delivery = self.delivery.setdefault(point, {"attempts": 0, "bytes": 0, "errors": 0,
+                                                        "cancelled": 0, "cache": Counter()})
+            delivery["attempts"] += 1
+            delivery["bytes"] += row["bytes"]
+            delivery["errors"] += bool(row["error"] and not row["cancelled"])
+            delivery["cancelled"] += row["cancelled"]
+            delivery["cache"][row["cache_status"] or "unavailable"] += 1
         group = self.groups.get(row.get("group_id"))
         if group:
             client = group["clients"].get(row["client_id"])
@@ -262,10 +274,18 @@ class Run:
             groups[key] = dict(configured=g["target"], destination=g["spec"].destination,
                                workload=g["spec"].workload, stopped=g["stopped"],
                                **{name:counts[name] for name in ("starting","active","completed","failed","cancelled")},
+                               routes=dict(Counter(
+                                   (c.get("route") or {}).get("edge_id", g["spec"].destination)
+                                   for c in g["clients"].values() if c["state"] == "active"
+                               )),
                                attempts=sum(c["attempts"] for c in g["clients"].values()),
                                bytes=sum(c["bytes"] for c in g["clients"].values()),
                                errors=dict(Counter(c["error"] for c in g["clients"].values() if c["error"])))
-        return {"run_id":self.id,"status":self.status,"reason":self.reason,"groups":groups,"records":self.rows}
+        elapsed = None if self.epoch is None else max(.001, self.clock() - self.epoch)
+        delivery = {point: {**row, "aggregate_bps": None if elapsed is None else row["bytes"]*8/elapsed}
+                    for point, row in self.delivery.items()}
+        return {"run_id": self.id, "status": self.status, "reason": self.reason,
+                "groups": groups, "records": self.rows, "delivery": delivery, "finalized": self.finalized}
 
     def guard(self):
         if self.scenario.mode != "exploratory" or self.status != "running":
@@ -358,7 +378,7 @@ class Run:
                     async with asyncio.timeout_at(self.started+self.scenario.global_limits.duration_s):
                         if any(group.destination == "automatic" for group in self.scenario.groups) and os.getenv("LOAD_CONTROLLER") != "1":
                             raise ValueError("O destino automatic requer o overlay local do Controller.")
-                        if os.getenv("LOAD_CONTROLLER") == "1":
+                        if os.getenv("LOAD_CONTROLLER") == "1" and not self.plan_only:
                             self.routing = await stack.enter_async_context(Routing(self))
                         self.catalog=await hls.catalogue(lambda path:self.control(path,"catalog"))
                         for spec in self.scenario.groups:
@@ -368,16 +388,9 @@ class Run:
                         if self.trace_in is not None and self.trace_in != self.plans:
                             raise ValueError("Trace congelado diverge do plano recompilado.")
                         self.initial_digest=digest(self.plans)
-                        self.epoch=self.clock()
-                        self.status="running"
-                        self.event("demand_start",trace_sha256=self.initial_digest)
-                        for group in self.groups.values():
-                            for client in group["clients"].values():
-                                self.launch(group,client)
-                        while self.tasks() or self.scenario.mode == "exploratory":
-                            self.changed.clear()
-                            await self.changed.wait()
-                        self.status="completed"
+                        if not self.plan_only:
+                            await self.demand()
+                        self.status = "completed"
                 except TimeoutError:
                     self.status,self.reason=("completed","duration-limit") if self.epoch else ("failed","preflight-timeout")
                 except asyncio.CancelledError:
@@ -412,4 +425,17 @@ class Run:
             "bytes_by_destination":self.transport.used,"generator_peak_rss_kib":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
             "active_at_close":self.transport.active,"state":self.snapshot(),
         })
-        return render(self.directory)
+        result = render(self.directory)
+        self.finalized = True
+        return result
+
+    async def demand(self):
+        self.epoch = self.clock()
+        self.status = "running"
+        self.event("demand_start", trace_sha256=self.initial_digest)
+        for group in self.groups.values():
+            for client in group["clients"].values():
+                self.launch(group, client)
+        while self.tasks() or self.scenario.mode == "exploratory":
+            self.changed.clear()
+            await self.changed.wait()

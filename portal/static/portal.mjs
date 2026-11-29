@@ -1,6 +1,8 @@
 
 import {getCatalog, mediaPath, observedLoader} from "./network.mjs";
 import {continuousBuffer, Session} from "./session.mjs";
+import {initLab, playbackPermission, reportPlayback, setLabCatalogue} from "./lab.mjs";
+import {lineChart} from "./charts.mjs";
 import {control, leasePath, policies, probeBrowser, renderDashboard, transfer, verifyRoute} from "./controller.mjs";
 
 const $ = id => document.getElementById(id);
@@ -20,6 +22,7 @@ let choosing = false;
 let refreshingEdges = false;
 let eventsRendered = 0;
 let requestsRendered = 0;
+let seriesRendered = -1;
 
 function option(name, value, disabled = false) {
   const result = new Option(name, value);
@@ -80,6 +83,7 @@ async function refreshCatalog() {
     const items = await getCatalog(catalogOrigin);
     const previous = $("asset").value;
     view.items = items;
+    setLabCatalogue(items);
     view.byId = new Map(items.map(row => [row.id, row]));
     view.catalogAt = Date.now();
     view.catalogError = null;
@@ -140,14 +144,41 @@ function render() {
   $("requested").textContent = profileName(s.requested_quality);
   $("downloaded").textContent = profileName(s.downloaded_quality);
   $("presented").textContent = profileName(s.played_quality);
+  if (seriesRendered !== current.series.length) {
+    seriesRendered = current.series.length;
+    $("stream-series").replaceChildren(
+      lineChart("Buffer contínuo", current.series.map(row => [row.offset_ms/1000, row.buffer_s]), "s"),
+      lineChart("Vazão do segmento", current.requests.map(row => [row.offset_ms/1000,
+        row.throughput_bps == null ? null : row.throughput_bps/1e6]), "Mb/s"),
+      lineChart("Bitrate reproduzido", current.series.map(row => [row.offset_ms/1000,
+        row.bitrate_bps == null ? null : row.bitrate_bps/1e6]), "Mb/s"));
+  }
+  const total = s.cache_statistics;
+  const amounts = [
+    ["Sessão", current.fields.session_id.slice(0, 12)],
+    ["Duração", format(s.duration_seconds, " s")],
+    ["HIT / MISS confirmados", total.eligible ? total.hits + " / " + total.misses : "—"],
+    ["Hit ratio", format(total.request_hit_percent, "%")], ["Byte hit ratio", format(total.byte_hit_percent, "%")],
+    ...Object.entries(total.stages).map(([key,row]) => [
+      {"network":"Rede confirmada","browser-cache":"Cache do navegador","unconfirmed":"Sem confirmação"}[key],
+      row.requests + " GETs · " + format(row.bytes, " B"),
+    ]),
+  ];
+  $("delivery-totals").replaceChildren(...amounts.map(([name, value]) => {
+    const row = document.createElement("div"), key = document.createElement("dt"), content = document.createElement("dd");
+    key.textContent = name; content.textContent = value; row.append(key, content); return row;
+  }));
   if (eventsRendered !== current.events.length) {
-    renderHistory("events", current.events, row =>
+    const filter = $("event-filter").value.toLowerCase();
+    renderHistory("events", current.events.filter(row => !filter ||
+      ((eventLabels[row.type] ?? row.type) + " " + (row.detail ?? "")).toLowerCase().includes(filter)), row =>
       (eventLabels[row.type] ?? row.type) + (row.profile ? " · " + profileName(row.profile) : "") +
       (row.detail ? " · " + row.detail : ""));
     eventsRendered = current.events.length;
   }
   if (requestsRendered !== current.requests.length) {
-    renderHistory("requests", current.requests, row => {
+    const filter = $("request-filter").value;
+    renderHistory("requests", current.requests.filter(row => !filter || row.transport === filter), row => {
       const tail = row.path?.split("/").at(-1) ?? "Objeto recusado";
       return (row.representation ? row.representation + "/" : "") + tail + " · " +
         (row.status ?? row.error ?? "—") + (row.cache_status ? " · " + row.cache_status : "") +
@@ -215,6 +246,15 @@ function finish(status, detail) {
   activePlayer = null;
   teardown(player);
   if (player.route) void release(player);
+  if (player.session.fields.experiment_id) {
+    const summary = player.session.summary();
+    const {startup_ms, stall_count, stall_seconds, active_seconds, rebuffering_ratio_percent,
+      bytes_received, cache_statistics} = summary;
+    void reportPlayback(player.session.fields.experiment_id, {session_id: player.session.fields.session_id,
+      source_id: player.route?.edge_id ?? player.session.fields.selection.source_id,
+      run_id: player.session.fields.run_id, metrics: {startup_ms, stall_count, stall_seconds, active_seconds,
+        rebuffering_ratio_percent, bytes_received, cache_statistics}}).catch(() => {});
+  }
   $("idle").hidden = false;
   $("player-status").textContent = detail ?? (status === "ended" ? "Reprodução concluída." : "Sessão encerrada.");
   displayCatalog(player.item.id);
@@ -261,6 +301,18 @@ async function start() {
     return;
   }
   let route = null;
+  let experiment;
+  choosing = true;
+  updateForm();
+  try {
+    experiment = await playbackPermission();
+  } catch (error) {
+    $("player-status").textContent = error.message;
+    return;
+  } finally {
+    choosing = false;
+    updateForm();
+  }
   routeMessage(null);
   if (controllerEnabled && choice !== "origin") {
     choosing = true;
@@ -290,12 +342,14 @@ async function start() {
     run_id: run, session_id: route?.session_id ?? crypto.randomUUID(), media_id: selected.id, media_version: asset.version,
     stream_type: selected.stream_type, selection: {policy: route?.policy ?? "manual", source_id: source.id,
       decision_id: route?.decision_id ?? null, reason: route?.reason ?? null},
-    quality, catalog_snapshot_utc: new Date(view.catalogAt).toISOString(),
+    quality, experiment_id: experiment.run, browser_cache_mode: experiment.experimental ? "experimental" : "normal",
+    catalog_snapshot_utc: new Date(view.catalogAt).toISOString(),
     catalog_snapshot_stale: view.catalogError !== null, hls_js_version: globalThis.Hls.version,
   }, started);
   current = session;
   eventsRendered = -1;
   requestsRendered = -1;
+  seriesRendered = -1;
   startPlayer(selected, source, session, route, null);
 }
 
@@ -310,7 +364,7 @@ function startPlayer(selected, source, session, route, reconnect) {
         if (sample) player.samples.push(sample);
       }
       if (activePlayer === player) render();
-    }),
+    }, source.id === "origin" && session.fields.browser_cache_mode === "experimental"),
     enableWorker: false, progressive: false, lowLatencyMode: false, maxBufferLength: 6,
     maxMaxBufferLength: 10, backBufferLength: 20, startFragPrefetch: false, startLevel: 0,
     startPosition: reconnect?.position ?? -1,
@@ -463,6 +517,8 @@ $("quality").addEventListener("change", () => {
 });
 $("asset").addEventListener("change", qualitySelect);
 $("refresh").addEventListener("click", refreshCatalog);
+$("event-filter").addEventListener("input", () => { eventsRendered = -1; render(); });
+$("request-filter").addEventListener("change", () => { requestsRendered = -1; render(); });
 $("source").addEventListener("change", updateForm);
 $("start").addEventListener("click", start);
 $("stop").addEventListener("click", () => finish("stopped"));
@@ -513,6 +569,7 @@ async function init() {
     sources = config.sources.map(source => ({...source, url:new URL(source.url).origin}));
     catalogOrigin = new URL(config.catalog_origin).origin;
     controllerEnabled = config.controller === true;
+    initLab(config);
     $("source").replaceChildren(...sources.map(source => option(source.label, source.id)),
       option("Seleção automática de servidor", "automatic", !controllerEnabled));
     $("policy").replaceChildren(...Object.entries(policies).filter(([key]) => key !== "manual").map(

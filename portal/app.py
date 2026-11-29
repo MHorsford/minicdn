@@ -34,12 +34,16 @@ sources = [
 ]
 allowed = " ".join(sorted({catalog_origin, *(item["url"] for item in sources)}))
 controller_enabled = os.getenv("CONTROLLER_LOCAL") == "1"
+experiment_enabled = os.getenv("EXPERIMENT_LOCAL") == "1" and controller_enabled
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan(controller_enabled))
 if controller_enabled:
     from controller.settings import NODES
     if any(item["url"] != NODES[item["id"]]["browser"] for item in sources if item["id"] in NODES):
         raise ValueError("Controller exige as portas locais dos Edges de laboratório.")
     install(app)
+if experiment_enabled:
+    from lab.api import install as install_lab
+    install_lab(app)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
@@ -63,7 +67,8 @@ def home():
 
 @app.get("/config.json")
 def config():
-    return {"catalog_origin": catalog_origin, "sources": sources, "controller": controller_enabled}
+    return {"catalog_origin": catalog_origin, "sources": sources, "controller": controller_enabled,
+            "experiment": experiment_enabled, "environment": "local" if controller_enabled else "normal"}
 
 
 @app.get("/healthz")

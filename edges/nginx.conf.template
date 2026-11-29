@@ -51,9 +51,15 @@ map $invalid_method $allow_methods {
     1 "GET, HEAD";
 }
 
-map "${EDGE_CACHE_MODE}:$upstream_cache_status" $media_cache_status {
-    "disabled:" DISABLED;
-    "enabled:" NONE;
+include /etc/nginx/experiment/zones/*.conf;
+map $uri $effective_edge_cache {
+    default "${EDGE_NGINX_CACHE}";
+    include /etc/nginx/experiment/selection/*.conf;
+}
+
+map "$effective_edge_cache:$upstream_cache_status" $media_cache_status {
+    "off:" DISABLED;
+    ~^[^:]+:$ NONE;
     default $upstream_cache_status;
 }
 
@@ -141,7 +147,7 @@ server {
         proxy_hide_header Access-Control-Allow-Credentials;
         proxy_hide_header Access-Control-Expose-Headers;
 
-        proxy_cache ${EDGE_NGINX_CACHE};
+        proxy_cache $effective_edge_cache;
         proxy_cache_key "$edge_origin|$uri";
         proxy_cache_convert_head on;
         proxy_cache_bypass $edge_bypass;

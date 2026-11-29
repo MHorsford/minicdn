@@ -2,6 +2,26 @@
 const CAP = 2500;
 const STALL_MS = 300;
 const LOW_BUFFER_S = 0.12;
+const CACHE_ELIGIBLE = new Set(["HIT", "MISS", "EXPIRED", "REVALIDATED", "STALE", "UPDATING"]);
+
+export function deliveryTotals(rows) {
+  const stages = Object.fromEntries(["network", "browser-cache", "unconfirmed"].map(
+    key => [key, {requests: 0, bytes: null}]));
+  let hit = 0, miss = 0, eligible = 0, hitBytes = 0, eligibleBytes = 0;
+  for (const row of rows) {
+    const stage = stages[row.transport] ?? stages.unconfirmed;
+    stage.requests++;
+    if (Number.isFinite(row.bytes)) stage.bytes = (stage.bytes ?? 0) + row.bytes;
+    if (row.transport !== "network" || row.error || row.status !== 200 || !CACHE_ELIGIBLE.has(row.cache_status)) continue;
+    eligible++;
+    eligibleBytes += row.bytes ?? 0;
+    if (row.cache_status === "HIT") { hit++; hitBytes += row.bytes ?? 0; }
+    if (row.cache_status === "MISS") miss++;
+  }
+  return {stages, eligible, hits: eligible ? hit : null, misses: eligible ? miss : null,
+    request_hit_percent: eligible ? hit * 100 / eligible : null,
+    byte_hit_percent: eligibleBytes ? hitBytes * 100 / eligibleBytes : null};
+}
 
 export function continuousBuffer(ranges, position) {
   for (let i = 0; i < ranges.length; i++) {
@@ -19,6 +39,8 @@ export class Session {
     this.fields = fields;
     this.events = [];
     this.requests = [];
+    this.series = [];
+    this.seriesAt = -Infinity;
     this.droppedEvents = 0;
     this.droppedRequests = 0;
     this.firstPlaying = null;
@@ -120,6 +142,10 @@ export class Session {
   sample({now, position, buffer, paused, seeking, rate}) {
     this.buffer = buffer;
     this.position = position;
+    if (now - this.seriesAt >= 450 && this.series.length < CAP) {
+      this.seriesAt = now;
+      this.series.push({offset_ms: now-this.start, buffer_s: buffer, bitrate_bps: this.presented?.bitrate ?? null});
+    }
     const valid = this.expect && !paused && !seeking && rate > 0;
     const last = this.last;
     this.last = valid ? {time: now, position, profile: this.presented?.profile} : null;
@@ -151,6 +177,7 @@ export class Session {
     this.expect = false;
     this.status = status;
     this.finished = true;
+    this.endedAt = now;
     this.endedUtc = new Date().toISOString();
     this.event(status, detail ? {detail} : {}, now, this.endedUtc);
   }
@@ -161,7 +188,12 @@ export class Session {
     const stallMs = this.stalls.reduce((sum, ms) => sum + ms, pending);
     const denominator = this.active * 1000 + stallMs;
     const segment = this.requests.findLast(r => r.kind === "segment" && !r.error);
+    const cache = deliveryTotals(this.requests);
+    const byteCounts = Object.values(cache.stages).map(item => item.bytes).filter(Number.isFinite);
     return {
+      duration_seconds: ((this.endedAt ?? now) - this.start) / 1000,
+      bytes_received: byteCounts.length ? byteCounts.reduce((a,b) => a+b, 0) : null,
+      cache_statistics: cache,
       startup_ms: started ? this.firstPlaying - this.start : null,
       first_frame_ms: this.firstFrame === null ? null : this.firstFrame - this.start,
       stall_count: started ? this.stalls.length + (this.confirmed ? 1 : 0) : null,
@@ -189,7 +221,7 @@ export class Session {
     return {
       schema_version: 1, ...this.fields, started_utc: this.utc, ended_utc: this.endedUtc ?? null,
       status: this.status, incomplete: this.status !== "ended",
-      summary: this.summary(), events: this.events.map(withIds), requests: this.requests.map(withIds),
+      summary: this.summary(), events: this.events.map(withIds), requests: this.requests.map(withIds), series: this.series,
       dropped_events: this.droppedEvents, dropped_requests: this.droppedRequests,
     };
   }

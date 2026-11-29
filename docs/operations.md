@@ -151,3 +151,7 @@ O gerador tem contêiner, volume de resultados e rede próprios. Use os Edges do
 ## CDN Controller local
 
 Use a composição explícita de laboratório para estudar políticas de seleção e assimetria de carga. O portal do perfil padrão continua adequado para seleção manual. Verifique primeiro as duas bridges, os upstreams e o bind das portas. Conserve o mesmo projeto ao parar os serviços. [Início, checagem, execução e parada](controller.md#iniciar-o-laboratório)
+
+## Perfis e recuperação do laboratório
+
+O perfil normal mantém os Edges configurados via `.env.edges`. Para carga e roteamento experimental inicie um workspace com o Runner. Use Ctrl+C para parar seu projeto. Cancele um experimento pelo portal para preservar a interface e restaurar a zona comum. Retome o mesmo workspace com `serve --recover` quando houver uma interrupção inesperada. [Comandos e trilha acadêmica](experiment-lab.md)

@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-28 — Fase 04.6
+
+- Integra Experiment Runner, grupos e resultados persistentes ao portal e à CLI.
+- Prepara zonas de cache por rodada e separa demanda, aquecimento e logs correlacionados.
+- Consolida métricas de Streaming, amostragem de recursos por cota e contratos futuros de rede.
+
 ## 2026-11-28 — Fase 04.5
 
 - Adiciona o Controller local com sessões, sondas por classe, seleção por política e reatribuição limitada.

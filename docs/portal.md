@@ -73,3 +73,7 @@ A aplicação usa o cache habitual do navegador no Origin. Na versão da VPS imp
 ## Seleção automática de servidor e infraestrutura
 
 No overlay local da 04.5, a escolha de fonte automática habilita o seletor de políticas e apresenta Edge, política e motivo da rota. A qualidade Automática (ABR) continua independente. A área Infraestrutura CDN mostra a saúde, amostras das duas classes, distribuição de sessões e decisões. O perfil padrão do portal mantém seleção manual e sinaliza que a infraestrutura exige o Controller local. [Comandos do laboratório](controller.md#iniciar-o-laboratório)
+
+## Laboratório experimental e resultados
+
+A 04.6 habilita as cinco áreas no perfil local. Resultados reúne execuções, estados parciais e exportações. Streaming separa HIT e MISS confirmados, transferências de rede, cache do navegador e amostras sem atribuição. Séries mostram buffer, vazão de segmentos e bitrate, com filtros de eventos e requisições. O perfil experimental mantém respostas downstream dos Edges em `no-store` e usa recarregamento somente para Origin direto no navegador. [Operar os perfis](experiment-lab.md)

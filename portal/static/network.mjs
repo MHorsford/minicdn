@@ -79,7 +79,7 @@ function stats() {
     buffering: {start: 0, first: 0, end: 0}};
 }
 
-export function observedLoader(base, asset, record) {
+export function observedLoader(base, asset, record, directReload = false) {
   return class Loader {
     constructor() {
       this.stats = stats();
@@ -148,7 +148,7 @@ export function observedLoader(base, asset, record) {
         throw new Error("unexpected-request-headers");
       }
       this.response = await fetch(this.url, {mode: "cors", credentials: "omit", redirect: "error",
-        signal: this.controller.signal});
+        ...(directReload ? {cache: "reload"} : {}), signal: this.controller.signal});
       this.headersReceived = performance.now();
       if (!this.response.ok) {
         await this.response.body?.cancel();

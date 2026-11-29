@@ -24,6 +24,8 @@ PORT = 8110
 class Start(Model):
     run_id: Name
     scenario: Scenario
+    trace: list[dict] | None = Field(default=None, max_length=20)
+    plan_only: bool = False
 
 
 class Resize(Model):
@@ -58,12 +60,14 @@ def serve():
         conf = Start.model_validate(await request.json())
         if conf.run_id in runs:
             run = runs[conf.run_id]
-            if run.scenario != conf.scenario:
+            if run.scenario != conf.scenario or run.trace_in != conf.trace or run.plan_only != conf.plan_only:
                 raise ValueError("ID já usado com outro cenário.")
             return web.json_response(run.snapshot())
         if any(opened(run) for run in runs.values()):
             raise ValueError("Uma execução por vez no gerador.")
-        run = Run(conf.run_id,conf.scenario,ROOT)
+        if (conf.trace is not None or conf.plan_only) and conf.scenario.mode != "frozen":
+            raise ValueError("Trace e planejamento exigem modo congelado.")
+        run = Run(conf.run_id, conf.scenario, ROOT, conf.trace, plan_only=conf.plan_only)
         runs[run.id]=run
         run.active_run=asyncio.create_task(run.execute())
         # Deixa o motor registrar a abertura antes de aceitar cancelamento por HTTP.
@@ -106,7 +110,7 @@ def serve():
     async def health(_request):
         return web.json_response({"status":"ok"})
 
-    app=web.Application(middlewares=[errors],client_max_size=65536)
+    app=web.Application(middlewares=[errors],client_max_size=1024 * 1024)
     app.add_routes([web.get("/healthz",health),web.post("/runs",create),web.get("/runs/{run}",status),
                     web.delete("/runs/{run}",stop),web.put("/runs/{run}/groups/{group}",add),
                     web.patch("/runs/{run}/groups/{group}",resize),

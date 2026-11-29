@@ -146,3 +146,16 @@ Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB c
 | `scripts/controller_ingress.py` | Encaminha conexões TCP a endereços do laboratório fixados em código. O relay tem limite de conexões e fechamento por sinal. |
 
 [Políticas, fórmulas e exemplos](controller.md)
+
+## Experiment Runner e interface integrada
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `portal/lab/contract.py` | Envelope do cenário, limites de segurança, comandos e gravação atômica. Os parâmetros do gerador são validados também pelo schema nativo. |
+| `portal/lab/api.py` | API local com guardas de Host, Origin e contexto. Enfileira comandos, lê recibos e serve uma lista fechada de artefatos. |
+| `scripts/experiment.py` | `Runner` adquire o lock, controla as fases, aquece o plano exato, aguarda cancelamento e restaura a seleção de cache. `serve --recover` reabre uma execução interrompida para encerrá-la como falha. |
+| `scripts/experiment_docker.py` | Limita o Docker ao socket Unix local e ao projeto do workspace. Verifica topologia e usa a ponte stdio para a API HTTP loopback do gerador. Obtém CPU e RAM por ID do próprio projeto. |
+| `scripts/experiment_records.py` | Verifica o corpus, reconcilia IDs, bytes e janelas, e condiciona offload à equivalência do trace e dos limites. |
+| `generator/loadgen/engine.py` | Usa `plan_only` antes de emitir demanda e reutiliza os mesmos objetos na execução congelada. Publica estado, rotas e entrega efetivos por consulta. |
+| `portal/static/lab.mjs` | Formulários, controle live, recibos e histórico. Renderiza dados de arquivos reais e rejeita comparações incompatíveis. |
+| `portal/static/session.mjs` | `deliveryTotals` consolida somente amostras elegíveis de rede. As séries exportadas têm offsets monotônicos. |

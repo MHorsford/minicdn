@@ -198,3 +198,21 @@ flowchart LR
 ~~~
 
 O overlay preserva a bridge interna da 04.4 e limita o ingresso a uma bridge dedicada com cinco portas de loopback. A entrada TCP encaminha cada porta a um destino fixo e serve somente o perfil local. A API atribui a rota e registra sessões e métricas. A configuração do Nginx mantém HLS, cache e catálogo independentes. [Manual](controller.md)
+
+## 04.6 — Orquestração do laboratório isolado
+
+~~~mermaid
+flowchart LR
+    Browser[Portal no navegador] -->|JSON local| API[FastAPI e Controller]
+    CLI[CLI no Debian] --> Inbox[(Fila de comandos do workspace)]
+    API --> Inbox
+    Inbox --> Runner[Experiment Runner no Debian]
+    Runner -->|Docker local e operações fixas| Stack[Projeto de experimento]
+    Runner -->|Ponte stdio| Load[API loopback do gerador]
+    Browser -->|GET HLS| Edges[Origin e Edges]
+    Load -->|GET HLS| Edges
+    Runner --> History[(Histórico e evidências)]
+    History -->|Leitura do portal| API
+~~~
+
+O Runner valida projeto, endereços e portas antes de permitir demanda. Origin e Edges vivem na bridge interna. O overlay monta uma área de trabalho separada e permite que a interface reinicie somente sua visão de estado. Dados persistentes ficam em arquivos exportáveis, com troca de cache por zona sem recriar o plano de dados. [Manual do laboratório](experiment-lab.md)

@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+"""Experiment Runner e CLI. O acesso ao Docker existe apenas neste processo."""
+import argparse
+import fcntl
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import sys
+import threading
+import time
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "portal"))
+
+from lab.contract import ID, MAX_JSON, TERMINAL, command, heartbeat_fresh, read_json, scenario, send, write_json
+from experiment_docker import Docker, PORTS, Pipe, Rejected, http_get
+from experiment_records import attribution, corpus, offload, server_logs, utc
+
+ACTIVE = {"planned", "preparing", "warming", "running", "stopping"}
+ERRORS = (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError)
+SAMPLE_INTERVAL = 2.0
+
+
+class Cancelled(RuntimeError):
+    pass
+
+
+def workspace(path, fixture):
+    root = Path(path).resolve()
+    fixture = Path(fixture).resolve()
+    if not (fixture / "catalog.json").is_file() or not (fixture / "public").is_dir():
+        raise ValueError("A fixture local precisa conter catalog.json e public/.")
+    root.mkdir(mode=0o711)
+    project = "minicdn-experiment-" + uuid4().hex[:10]
+    for directory in ("public/runs", "public/receipts", "inbox", "edge1/config/zones", "edge1/config/selection",
+                      "edge1/cache", "edge2/config/zones", "edge2/config/selection", "edge2/cache"):
+        (root / directory).mkdir(parents=True)
+    (root / "inbox").chmod(0o1777)
+    write_json(root / "workspace.json", {"version": 1, "project": project, "fixture": str(fixture)})
+    return root
+
+
+class Job:
+    def __init__(self, root, raw):
+        self.spec, budget = scenario(raw)
+        self.id = uuid4().hex[:24]
+        self.root = root / "public" / "runs" / self.id
+        self.root.mkdir()
+        self.cancel = threading.Event()
+        self.collect_stop = threading.Event()
+        self.lock = threading.RLock()
+        self.events = []
+        self.state = {"id": self.id, "state": "planned", "condition": self.spec["condition"],
+                      "mode": self.spec["mode"], "environment": "local", "name": self.spec["load"]["name"],
+                      "seed": self.spec["load"]["seed"], "browser_allowed": self.spec["browser"],
+                      "budget": budget, "started_utc": utc(), "rounds": [], "active_engine": None,
+                      "limitations": ["Enlaces futuros registrados somente como metadados.",
+                                      "O cache do navegador fica fora do ensaio científico."]}
+        write_json(self.root / "scenario.json", self.spec)
+        self.update("planned")
+
+    def update(self, state=None, **items):
+        with self.lock:
+            if state is not None:
+                items["state"] = state
+                self.events.append({"state": state, "utc": utc()})
+                write_json(self.root / "events.json", self.events)
+            self.state.update(items, updated_utc=utc())
+            write_json(self.root / "state.json", self.state)
+
+    def log(self, name, **data):
+        with self.lock:
+            self.events.append({"event": name, "utc": utc(), **data})
+            write_json(self.root / "events.json", self.events)
+
+    def check(self):
+        if self.cancel.is_set():
+            raise Cancelled("Cancelado pelo operador.")
+
+
+class Runner:
+    def __init__(self, root):
+        self.root, self.public = root, root / "public"
+        stored = read_json(root / "workspace.json")
+        if not stored or stored.get("version") != 1:
+            raise ValueError("Inicialize a área de trabalho pela CLI.")
+        self.fixture = Path(stored["fixture"])
+        self.docker = Docker(root, stored["project"], self.fixture)
+        self.pipe = None
+        self.job = self.worker = None
+        self.stop_flag = threading.Event()
+        self.inventory = None
+        self.cache_state = {"edge-01": "hls", "edge-02": "hls"}
+        self.receipts = self.public / "receipts"
+
+    def apply_cache(self, zone):
+        for edge in ("edge1", "edge2"):
+            control = self.root / edge / "config"
+            config = control / "zones" / "run.conf"
+            if zone not in ("off", "hls"):
+                path = self.root / edge / "cache" / zone
+                path.mkdir(exist_ok=False)
+                atomic_text(config, f"proxy_cache_path /var/cache/experiment/{zone} levels=1:2 keys_zone={zone}:4m "
+                            "max_size=64m inactive=20m use_temp_path=off;\n")
+            else:
+                config.unlink(missing_ok=True)
+            selection = control / "selection" / "run.conf"
+            if zone == "hls":
+                selection.unlink(missing_ok=True)
+            else:
+                atomic_text(selection, f"~^/videos/ {zone};\n/_diag/cache {zone};\n")
+            self.docker.dc("exec", "-T", edge, "nginx", "-t", timeout=15)
+            self.docker.dc("exec", "-T", edge, "nginx", "-s", "reload", timeout=15)
+        until = time.monotonic() + 12
+        while time.monotonic() < until:
+            found = {edge: http_get(PORTS[edge], "/_diag/cache", limit=128)[2].decode().strip()
+                     for edge in ("edge-01", "edge-02")}
+            if set(found.values()) == {zone}:
+                self.cache_state = found
+                return found
+            time.sleep(.15)
+        raise RuntimeError("Cache efetivo diverge da condição planejada.")
+
+    def status(self, online=True):
+        active = None if self.worker is None or not self.worker.is_alive() else self.job.state
+        write_json(self.public / "platform.json",
+                   {"online": online, "heartbeat": time.time(), "updated_utc": utc(),
+                    "environment": "local", "project": self.docker.project, "upstream": "http://origin",
+                    "cache_modes": self.cache_state, "inventory": self.inventory,
+                    "active": None if not active else {"id": active["id"], "state": active["state"],
+                                                        "mode": active["mode"], "browser_allowed": active["browser_allowed"]}})
+
+    def preflight(self, job):
+        self.inventory = self.docker.verify()
+        if self.pipe.call("health").get("status") != "ok":
+            raise RuntimeError("Gerador local indisponível.")
+        probes = []
+        for port, path in ((8090, "/healthz"), (47080, "/healthz"), (47181, "/_diag/media"), (47182, "/_diag/media")):
+            job.check()
+            status, headers, _, size = http_get(port, path, limit=256)
+            probes.append({"port": port, "path": path, "status": status, "bytes": size,
+                           "request_id": headers.get("x-request-id"), "utc": utc()})
+            job.log("preflight_probe", probe=probes[-1])
+            if status != 200:
+                raise RuntimeError("Falha de saúde antes da carga.")
+        if job.spec["mode"] == "scientific":
+            req = Request("http://127.0.0.1:8090/api/edges", headers={"X-MiniCDN-Control": "1"})
+            with urlopen(req, timeout=4) as response:
+                dashboard = json.load(response)
+            if any(sum(edge["sessions"].values()) for edge in dashboard["edges"]):
+                raise RuntimeError("Encerre as sessões abertas antes da rodada científica.")
+
+    def sampling(self, job):
+        samples = []
+        while not job.collect_stop.is_set():
+            started = time.monotonic()
+            try:
+                sample = {"utc": utc(), "services": self.docker.stats()}
+            except ERRORS as error:
+                sample = {"utc": utc(), "error": type(error).__name__, "services": None}
+            samples.append(sample)
+            write_json(job.root / "resources.json", {"method": "docker stats --no-stream",
+                       "requested_interval_s": SAMPLE_INTERVAL, "samples": samples})
+            job.collect_stop.wait(max(.1, SAMPLE_INTERVAL-(time.monotonic()-started)))
+
+    def collect_engine(self, engine_id, path):
+        self.docker.dc("cp", f"generator:/results/{engine_id}/.", str(path), timeout=30)
+
+    def run_engine(self, job, engine_id, raw, store, *, plan=False, frozen=None):
+        job.update(active_engine=engine_id)
+        self.pipe.call("start", payload={"run_id": engine_id, "scenario": raw, "trace": frozen, "plan_only": plan})
+        deadline = time.monotonic()+raw["global_limits"]["duration_s"]+10
+        try:
+            while time.monotonic() < deadline:
+                job.check()
+                report = self.pipe.call("status", id=engine_id)
+                if not plan:
+                    job.update(live=report)
+                if report.get("finalized"):
+                    if report["status"] != "completed":
+                        raise RuntimeError(report.get("reason") or "Gerador interrompido.")
+                    return report
+                total = sum(row["attempts"] for row in report["delivery"].values())
+                failed = sum(row["errors"] for row in report["delivery"].values())
+                if total >= 5 and failed * 2 > total:
+                    raise RuntimeError("Interrompido após maioria das tentativas falhar.")
+                job.cancel.wait(.25)
+            raise TimeoutError("Prazo do gerador excedido.")
+        finally:
+            # DELETE espera o fechamento das tarefas e conexões no gerador.
+            self.pipe.call("cancel", id=engine_id)
+            self.collect_engine(engine_id, store)
+            job.update(active_engine=None)
+
+    def warm(self, job, directory, trace, models):
+        groups = {group["id"]: group["destination"] for group in job.spec["load"]["groups"]}
+        expected = sorted({(groups[row["group_id"]], obj["path"]) for row in trace for obj in row["objects"]})
+        for edge in ("edge-01", "edge-02"):
+            if sum(models[path]["bytes"] for dest, path in expected if dest == edge) > 32 * 1024**2:
+                raise ValueError("Aquecimento ultrapassa 32 MiB únicos no Edge.")
+        deadline = time.monotonic()+45
+        observations = []
+        for method in ("GET", "HEAD"):
+            for edge, path in expected:
+                job.check()
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Aquecimento excedeu 45 s.")
+                checksum = sha256()
+                status, headers, _, size = http_get(PORTS[edge], path, method=method,
+                    limit=models[path]["bytes"], digest=checksum, cancel=job.check)
+                cache = headers.get("x-cache-status")
+                observations.append({"phase": "warm" if method == "GET" else "warm-verify", "utc": utc(),
+                                     "edge": edge, "path": path, "status": status, "cache": cache, "bytes": size,
+                                     "request_id": headers.get("x-request-id")})
+                write_json(directory / "warm.json", observations)
+                if (status != 200 or (method == "GET" and (cache != "MISS" or checksum.hexdigest() != models[path]["sha256"]))
+                        or (method == "HEAD" and cache != "HIT")):
+                    raise RuntimeError("A cobertura do aquecimento diverge do plano.")
+                job.cancel.wait(.06)
+
+    def run_round(self, job, index):
+        part = job.root / f"r{index}"
+        part.mkdir()
+        started = utc()
+        suffix = job.id + "-" + str(index)
+        models = {}
+        try:
+            job.update("preparing", round=index, live=None)
+            job.check()
+            self.preflight(job)
+            write_json(job.root / "inventory.json", self.inventory)
+            condition = job.spec["condition"]
+            zone = "off" if condition == "B" else "lab_" + suffix.replace("-", "_") if condition in ("C", "D") else "hls"
+            cache = self.apply_cache(zone)
+            write_json(part / "cache.json", {"effective": cache, "condition": condition, "utc": utc()})
+            job.check()
+            raw = job.spec["load"]
+            trace = None
+            if job.spec["mode"] == "scientific":
+                planning = part / "planning"
+                planning.mkdir()
+                self.run_engine(job, suffix+"-plan", raw, planning, plan=True)
+                trace = read_json(planning / "trace.json")
+                models = corpus(trace, self.fixture / "public", job.check)
+                write_json(part / "corpus.json", models)
+            if condition == "D":
+                job.update("warming")
+                self.warm(job, part, trace, models)
+            write_json(part / "baseline.json", {"utc": utc(), "cache": cache, "health": self.inventory,
+                                               "objects_prepared": len(read_json(part / "warm.json", [])) // 2})
+            job.check()
+            job.update("running")
+            self.run_engine(job, suffix, raw, part, frozen=trace)
+        finally:
+            job.update("stopping")
+            server_logs(self.docker, started, part)
+            outcome = attribution(part, job.spec, models)
+            summary = read_json(part / "summary.json")
+            prior = job.spec.get("baseline_id")
+            base = read_json(self.public / "runs" / (prior or "missing") / f"r{index}" / "attribution.json")
+            base_state = read_json(self.public / "runs" / (prior or "missing") / "state.json", {})
+            comparison = offload(base, outcome) if base_state.get("condition") == "A" and base_state.get("state") == "completed" else None
+            job.state["rounds"].append({"index": index, "summary": summary, "attribution": outcome, "offload": comparison})
+            job.update()
+        if job.spec["mode"] == "scientific" and (outcome["comparison_key"] is None or
+                outcome["cache_observed_expected"] is False):
+            raise RuntimeError("A demanda ou o estado efetivo do cache não satisfaz o protocolo congelado.")
+
+    def run_job(self, job):
+        collector = threading.Thread(target=self.sampling, args=(job,))
+        collector.start()
+        state, reason = "failed", None
+        restored = False
+        try:
+            for index in range(1, job.spec["repetitions"] + 1):
+                self.run_round(job, index)
+            job.check()
+            state = "completed"
+        except Cancelled as exc:
+            state, reason = "cancelled", str(exc)
+        except ERRORS as exc:
+            state, reason = ("cancelled" if job.cancel.is_set() else "failed"), note(exc)
+        finally:
+            job.update("stopping")
+            try:
+                self.apply_cache("hls")
+                restored = True
+            except ERRORS as exc:
+                state, reason = "failed", "Restauração pendente: " + note(exc)
+                self.stop_flag.set()
+            finally:
+                job.collect_stop.set()
+                collector.join()
+                job.update(state, reason=reason, active_engine=None, ended_utc=utc(), cache_restored=restored)
+
+    def handle(self, raw):
+        data = command(raw)
+        op = data["op"]
+        if op == "submit":
+            if self.worker and self.worker.is_alive():
+                raise ValueError("Já existe execução no laboratório.")
+            self.job = Job(self.root, data["scenario"])
+            self.worker = threading.Thread(target=self.run_job, args=(self.job,))
+            self.worker.start()
+            return {"id": self.job.id}
+        if not self.job or self.job.id != data["run_id"] or not self.worker.is_alive():
+            raise ValueError("Execução não está ativa.")
+        job = self.job
+        if op == "cancel":
+            job.log("cancel_requested")
+            job.cancel.set()
+            return {"state": "stopping", "id": job.id}
+        if job.spec["mode"] != "exploratory" or job.state["state"] != "running":
+            raise ValueError("Alterações exigem rodada exploratória em execução.")
+        if op == "browser":
+            if not job.spec["browser"]:
+                raise ValueError("Reprodução não autorizada no plano.")
+            data_file = job.root / "browser.json"
+            values = read_json(data_file, [])
+            if len(values) >= 12:
+                raise ValueError("Limite de sessões reais desta rodada.")
+            values.append({"utc": utc(), **data["payload"]})
+            write_json(data_file, values)
+            job.log("browser_observed", session_id=data["payload"]["session_id"])
+            return {"recorded": True}
+        params = {"id": job.state["active_engine"], "group": data["group"]}
+        if op == "add":
+            params["payload"] = data["payload"]
+        if op == "resize":
+            params["payload"] = {"clients": data["count"]}
+        result = self.pipe.call(op, **params)
+        job.log("group_"+op, group=data["group"], command=data, engine_id=params["id"])
+        job.update(live=result)
+        return result
+
+    def drain(self):
+        for file in sorted((self.root / "inbox").glob("*.json"))[:32]:
+            token = file.stem
+            if not ID.fullmatch(token):
+                continue
+            try:
+                fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "rb") as stream:
+                    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                        raise ValueError("Mensagem fora do spool regular.")
+                    raw = stream.read(MAX_JSON+1024)
+                    if len(raw) > MAX_JSON:
+                        raise ValueError("Mensagem longa demais.")
+                    result = self.handle(json.loads(raw))
+                outcome = {"status": "accepted", "result": result}
+            except ERRORS as exc:
+                outcome = {"status": "rejected", "error": note(exc)}
+            write_json(self.receipts / file.name, {**outcome, "receipt": token, "utc": utc()})
+            file.unlink(missing_ok=True)
+
+    def interrupted(self):
+        return [file for file in (self.public / "runs").glob("*/state.json")
+                if read_json(file, {}).get("state") in ACTIVE]
+
+    def recover(self, pending):
+        for file in pending:
+            data = read_json(file)
+            engine = data.get("active_engine")
+            if engine:
+                try:
+                    self.pipe.call("cancel", id=engine)
+                except Rejected as error:
+                    if error.status != 404:
+                        raise
+                part = file.parent / f"r{data.get('round', 1)}"
+                part.mkdir(exist_ok=True)
+                try:
+                    store = part / "planning" if engine.endswith("-plan") else part
+                    store.mkdir(exist_ok=True)
+                    self.collect_engine(engine, store)
+                except subprocess.CalledProcessError:
+                    pass
+            self.apply_cache("hls")
+            events = read_json(file.parent / "events.json", [])
+            events.append({"utc": utc(), "state": "failed", "reason": "Executor interrompido antes da conclusão."})
+            write_json(file.parent / "events.json", events)
+            data.update(state="failed", reason=events[-1]["reason"], active_engine=None, cache_restored=True,
+                        ended_utc=utc())
+            write_json(file, data)
+
+    def serve(self, *, recovery=False, build=True):
+        with (self.root / "executor.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            pending = self.interrupted()
+            if pending and not recovery:
+                raise ValueError("Há execução interrompida. Use serve --recover no mesmo workspace.")
+            self.status(False)
+            active = bool(self.docker.dc("ps", "-q").stdout.split())
+            if active and not recovery:
+                raise ValueError("Projeto já ativo. Use recuperação explícita.")
+            controlled = False
+            try:
+                controlled = True
+                if not active:
+                    self.docker.initialize(build)
+                self.inventory = self.docker.verify()
+                self.pipe = Pipe(self.docker)
+                ready = time.monotonic() + 20
+                while True:
+                    try:
+                        self.pipe.call("health")
+                        if http_get(8090, "/healthz", limit=256)[0] != 200:
+                            raise RuntimeError("Portal ainda indisponível.")
+                        break
+                    except (Rejected, OSError, RuntimeError):
+                        if time.monotonic() > ready:
+                            raise
+                        time.sleep(.25)
+                if pending:
+                    self.recover(pending)
+                print(f"Laboratório local http://127.0.0.1:8090 · {self.root}", flush=True)
+                while not self.stop_flag.is_set():
+                    self.status()
+                    self.drain()
+                    self.stop_flag.wait(.2)
+            finally:
+                try:
+                    if self.worker and self.worker.is_alive():
+                        self.job.cancel.set()
+                        self.worker.join()
+                    self.status(False)
+                    if self.pipe:
+                        self.pipe.close()
+                finally:
+                    if controlled:
+                        self.docker.stop()
+
+
+def note(error):
+    if isinstance(error, subprocess.CalledProcessError):
+        return (error.stderr or error.stdout or str(error)).strip()[-350:]
+    return str(error)[:500]
+
+
+def atomic_text(path, text):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(text)
+    temp.replace(path)
+
+
+def await_file(path, timeout, predicate):
+    deadline = time.monotonic()+timeout
+    while time.monotonic() < deadline:
+        found = read_json(path)
+        if found is not None and predicate(found):
+            return found
+        time.sleep(.2)
+    raise TimeoutError(f"Prazo esgotado para {path.name}.")
+
+
+def cli():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="op", required=True)
+    init = sub.add_parser("init")
+    init.add_argument("workspace")
+    init.add_argument("--fixture", required=True)
+    serve = sub.add_parser("serve")
+    serve.add_argument("workspace")
+    serve.add_argument("--recover", action="store_true")
+    serve.add_argument("--no-build", action="store_true")
+    submit = sub.add_parser("submit")
+    submit.add_argument("workspace")
+    submit.add_argument("scenario")
+    submit.add_argument("--wait", action="store_true")
+    for name in ("status", "cancel", "export", "group"):
+        task = sub.add_parser(name)
+        task.add_argument("workspace")
+        task.add_argument("id")
+        if name == "export":
+            task.add_argument("part")
+            task.add_argument("file")
+        if name == "group":
+            task.add_argument("action", choices=("add", "resize", "stop"))
+            task.add_argument("group")
+            task.add_argument("value", nargs="?")
+    args = parser.parse_args()
+    root = Path(args.workspace).resolve()
+    if args.op == "init":
+        print(workspace(root, args.fixture))
+        return
+    if args.op == "serve":
+        runner = Runner(root)
+        for mark in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(mark, lambda *_args: runner.stop_flag.set())
+        runner.serve(recovery=args.recover, build=not args.no_build)
+        return
+    if args.op in ("status", "export"):
+        if not ID.fullmatch(args.id):
+            parser.error("ID inválido.")
+        run = root / "public" / "runs" / args.id
+        if args.op == "status":
+            print(json.dumps(read_json(run / "state.json"), ensure_ascii=False))
+        else:
+            if not re.fullmatch(r"run|r[1-3]", args.part) or not re.fullmatch(r"[a-z]+\.(json|jsonl|csv)", args.file):
+                parser.error("Artefato fora do contrato.")
+            target = (run if args.part == "run" else run / args.part) / args.file
+            sys.stdout.buffer.write(target.read_bytes())
+        return
+    if not heartbeat_fresh(root / "public"):
+        raise ValueError("Executor local indisponível.")
+    if args.op == "submit":
+        data = {"op": "submit", "scenario": read_json(Path(args.scenario))}
+    elif args.op == "group":
+        data = {"op": args.action, "run_id": args.id, "group": args.group}
+        if args.action == "add":
+            data["payload"] = read_json(Path(args.value))
+        if args.action == "resize":
+            data["count"] = int(args.value)
+    else:
+        data = {"op": "cancel", "run_id": args.id}
+    token = send(root / "inbox", data)
+    receipt = await_file(root / "public" / "receipts" / (token+".json"), 30, lambda row: True)
+    print(json.dumps(receipt, ensure_ascii=False), flush=True)
+    if receipt["status"] != "accepted":
+        raise SystemExit(1)
+    if args.op == "cancel" or args.op == "submit" and args.wait:
+        run_id = receipt["result"]["id"]
+        state = await_file(root / "public" / "runs" / run_id / "state.json", 900, lambda row: row["state"] in TERMINAL)
+        print(json.dumps(state, ensure_ascii=False))
+        if state["state"] == "failed":
+            raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    try:
+        cli()
+    except ERRORS as error:
+        sys.exit(note(error))

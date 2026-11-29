@@ -21,6 +21,7 @@
     </nav>
   </header>
   <main>
+    <p id="environment" class="environment" role="status">Identificando ambiente…</p>
     <section id="streaming" class="area">
       <header class="intro">
         <div><h1>Streaming</h1><p>Reprodução HLS e métricas da sessão.</p></div>
@@ -69,6 +70,8 @@
             <div><dt>Último estado de cache</dt><dd id="cache">—</dd></div>
           </dl>
           <p class="annotation">— indica um dado ainda indisponível.</p>
+          <h3>Entrega acumulada</h3>
+          <dl id="delivery-totals" class="details"></dl>
           <h3>Qualidade</h3>
           <dl class="details">
             <div><dt>Solicitada</dt><dd id="requested">—</dd></div>
@@ -77,12 +80,19 @@
           </dl>
         </aside>
       </div>
+      <section class="panel timeline" aria-labelledby="stream-series-title">
+        <h2 id="stream-series-title">Séries da sessão</h2>
+        <div id="stream-series" class="charts"></div>
+      </section>
       <section class="panel timeline" aria-labelledby="history-title">
         <header><div><h2 id="history-title">Histórico da sessão</h2><p id="history-caption">Eventos e respostas HTTP observadas.</p></div>
           <button id="export" class="quiet" type="button" disabled>Exportar JSON</button></header>
         <div class="history-grid">
-          <div><h3>Eventos</h3><ol id="events" class="history-items"></ol></div>
-          <div><h3>Requisições HLS</h3><ol id="requests" class="history-items"></ol></div>
+          <div><h3>Eventos</h3><label>Filtrar eventos<input id="event-filter" type="search" placeholder="Nome ou detalhe"></label><ol id="events" class="history-items"></ol></div>
+          <div><h3>Requisições HLS</h3><label>Entrega<select id="request-filter">
+            <option value="">Todas</option><option value="network">Rede confirmada</option>
+            <option value="browser-cache">Cache do navegador</option><option value="unconfirmed">Sem confirmação</option>
+          </select></label><ol id="requests" class="history-items"></ol></div>
         </div>
       </section>
     </section>
@@ -94,9 +104,86 @@
         <ol id="decision-history" class="history-items"></ol>
       </section>
     </section>
-    <section id="clientes" class="area future" hidden><h1>Clientes virtuais</h1><p>O gerador local já permite executar cenários e controlar grupos pela CLI e pela API.</p><p>O painel de controle desta área será integrado em uma etapa posterior.</p></section>
-    <section id="laboratorio" class="area future" hidden><h1>Laboratório experimental</h1><p>Área prevista para configuração e execução de cenários.</p></section>
-    <section id="resultados" class="area future" hidden><h1>Resultados</h1><p>Área prevista para comparação das execuções.</p></section>
+    <section id="clientes" class="area" hidden>
+      <header class="intro"><div><h1>Clientes virtuais</h1><p>Grupos e tráfego do gerador local.</p></div></header>
+      <div class="lab-layout">
+        <section class="panel">
+          <h2>Configurar grupo</h2>
+          <div class="form-grid">
+            <label>Identificador<input id="group-id" value="grupo-1" maxlength="40"></label>
+            <label>Clientes<input id="group-count" type="number" min="1" max="20" value="1"></label>
+            <label>Destino<select id="group-dest"><option value="edge-01">Edge 01</option><option value="edge-02">Edge 02</option><option value="automatic">Automático</option><option value="origin">Origin direto</option></select></label>
+            <label>Política automática<select id="group-policy"></select></label>
+            <label>Workload<select id="group-work"><option value="paced">Ritmado</option><option value="saturation">Saturação</option><option value="burst">Rajada</option><option value="mixed">Misto</option></select></label>
+            <label>Entrada<select id="group-arrival"><option value="simultaneous">Simultânea</option><option value="gradual">Gradual</option><option value="random">Aleatória</option></select></label>
+            <label>Janela de entrada (s)<input id="group-spread" type="number" min="0" max="60" value="2"></label>
+            <label>Duração (s)<input id="group-duration" type="number" min="1" max="180" value="12"></label>
+            <label>Objetos por consumidor<input id="group-max" type="number" min="3" max="80" value="12"></label>
+            <label>Intervalo da rajada (s)<input id="group-interval" type="number" min=".1" max="20" step=".1" value="1"></label>
+            <label class="span-full">Mídia, versão e qualidade fixa<select id="group-assets" multiple size="5"></select></label>
+          </div>
+          <p class="annotation">Selecione mais de uma representação apenas para o workload misto.</p>
+          <div class="actions"><button id="add-group" type="button">Adicionar ao plano</button>
+            <button id="start-explore" class="quiet" type="button">Iniciar exploração</button></div>
+        </section>
+        <section class="panel">
+          <h2>Grupos e distribuição</h2>
+          <p id="group-status" role="status">Aguardando o laboratório local.</p>
+          <div id="group-list" class="lab-list"></div>
+          <div id="group-delivery" class="lab-list"></div>
+          <button id="cancel-run" class="quiet" type="button" disabled>Cancelar execução</button>
+        </section>
+      </div>
+    </section>
+    <section id="laboratorio" class="area" hidden>
+      <header class="intro"><div><h1>Laboratório experimental</h1><p>Valide o plano, prepare o cache e acompanhe a execução.</p></div></header>
+      <div class="lab-layout">
+        <section class="panel">
+          <h2>Cenário</h2>
+          <div class="form-grid">
+            <label>Condição<select id="lab-condition"><option value="A">A · Origin direto</option><option value="B">B · Edge sem cache</option><option value="C" selected>C · Edges frios</option><option value="D">D · Edges aquecidos</option></select></label>
+            <label>Modo<select id="lab-mode"><option value="scientific">Científico</option><option value="exploratory">Exploratório</option></select></label>
+            <label>Seed<input id="lab-seed" type="number" min="0" max="9007199254740991" value="46"></label>
+            <label>Repetições<input id="lab-repetitions" type="number" min="1" max="3" value="1"></label>
+            <label>Limite de clientes<input id="lab-clients" type="number" min="1" max="20" value="6"></label>
+            <label>Conexões simultâneas<input id="lab-connections" type="number" min="1" max="12" value="4"></label>
+            <label>Requisições por segundo<input id="lab-rps" type="number" min="1" max="80" value="20"></label>
+            <label>Orçamento (MiB)<input id="lab-mib" type="number" min="1" max="128" value="16"></label>
+            <label>Duração da rodada (s)<input id="lab-duration" type="number" min="1" max="180" value="25"></label>
+            <label class="check"><input id="lab-browser" type="checkbox"> Permitir Streaming durante exploração</label>
+          </div>
+          <p class="annotation">Use a área Clientes virtuais para definir os grupos.</p>
+          <label>Importar plano JSON<input id="lab-import" type="file" accept="application/json,.json"></label>
+          <div class="actions">
+            <button id="lab-validate" type="button" class="quiet">Validar orçamento</button>
+            <button id="lab-export" type="button" class="quiet">Exportar cenário</button>
+            <button id="lab-start" type="button">Executar cenário</button>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>Execução</h2>
+          <p id="lab-status" role="status">Aguardando o laboratório local.</p>
+          <dl id="lab-summary" class="details"></dl>
+          <ol id="lab-timeline" class="history-items"></ol>
+          <div class="actions"><button id="lab-cancel" class="quiet" disabled>Cancelar execução</button></div>
+          <h3>Condições de rede</h3>
+          <p class="annotation">Cliente–Edge 01, Cliente–Edge 02, Edge 01–Origin e Edge 02–Origin. A emulação por enlace está planejada para a Fase 05.</p>
+        </section>
+      </div>
+    </section>
+    <section id="resultados" class="area" hidden>
+      <header class="intro"><div><h1>Resultados</h1><p>Execuções concluídas, falhas e resultados parciais.</p></div></header>
+      <section class="panel">
+        <div class="form-grid">
+          <label>Execução<select id="results-run"></select></label>
+          <label>Comparar com<select id="compare-run"></select></label>
+        </div>
+        <p id="results-status" role="status">Nenhuma execução selecionada.</p>
+        <div id="results-summary" class="lab-list"></div>
+        <div id="results-charts" class="charts"></div>
+        <div id="results-downloads" class="actions"></div>
+      </section>
+    </section>
   </main>
 </body>
 </html>

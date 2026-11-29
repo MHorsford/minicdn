@@ -95,3 +95,9 @@ A mesma aplicação FastAPI e a tabela SQLite de publicação fornecem o estado 
 FastAPI já atende a interface do navegador. A mesma origem evita uma API de controle com CORS aberto e permite compartilhar o ciclo de vida da observação. A alternativa de um serviço separado acrescentaria uma porta e comunicação entre processos nesta fase. A implantação independente continua possível se houver necessidade de múltiplos processos. O registro em memória, com trava única, exige um worker e recomeça após reinício.
 
 O Docker Desktop deixou portas de contêineres exclusivamente internos sem publicação efetiva. A entrada TCP isolada fornece cinco mapeamentos fixos de loopback e mantém a bridge interna do Origin, Edges e gerador. O Controller fica fora da distribuição dos objetos. Logs passam por volumes dedicados e status por um listener privado. [Fronteiras de confiança](controller.md#contrato-e-fronteiras)
+
+## ADR — Executor local e cache por zona
+
+O Runner precisa administrar um projeto Docker limitado e acessível também por CLI. Montar o socket no portal daria à aplicação autoridade sobre outros contêineres. A fila local de operações tipadas permite manter a autoridade no processo iniciado explicitamente pelo operador. O mesmo daemon serve a UI e a CLI e usa travas de workspace e de execução no motor.
+
+Para cache frio, diretórios e zonas exclusivos separam rodadas da zona comum. O Nginx valida cada configuração e recarrega no mesmo projeto. O caminho normal volta no encerramento. Essa alternativa preserva arquivos antigos e evita reiniciar a plataforma a cada condição. A comparação rejeita tráfego sem atribuição e a coleta permanece local. [Operação](experiment-lab.md)

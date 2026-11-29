@@ -323,3 +323,53 @@ Com Node do Windows, use caminho Linux para `node.exe`, caminho Windows para Chr
 A suíte do portal manteve seis testes aprovados. As configurações do portal, Edges e laboratório passaram. Uma verificação dirigida do gerador exercitou o mesmo contêiner com o Controller desabilitado. O inventário final registrou parada de sondas, processos, Chrome e serviços de teste. Caches, logs, resultados e bridges dedicadas foram preservados.
 
 O estudo confere função, consistência dos registros e influência observável da carga. Quantificar efeito sobre QoE, comparar políticas em repetições controladas e medir capacidade sustentada ainda exige campanha experimental. [Manual do Controller](controller.md)
+
+## Fase 04.6 — Laboratório experimental
+
+**Data** 28/11/2026. **Ambiente** Debian WSL2 x86_64, Docker Engine 29.9.3, Compose 5.7.1, Nginx 1.30.8, Python 3.13.11 e Chrome 158.0.8127.37 no Windows. Os pilotos usaram dois VOD sintéticos fixo e ABR, publicados no Origin local. O Runner usou a rede interna já reservada e o ingresso de loopback da 04.5.
+
+| Gate | Estado | Observação |
+|---|---|---|
+| X01 | PASSOU | No Chrome, as cinco áreas mostraram dados reais. O navegador importou e exportou cenário, consultou resultados e reproduziu HLS real durante uma exploração autorizada. A API confirmou inclusão, aumento, redução e encerramento de grupos, com recusa de cota excedida. Histórico, estado e trace também foram lidos pela CLI. |
+| X02 | PASSOU | A/B/C/D executaram a mesma demanda, com zonas exclusivas e restauração da seleção padrão. O aquecimento D verificou os pares Edge/objeto antes da demanda. Cancelamentos em preparação, aquecimento e execução chegaram a estado terminal. Parada do Origin gerou falha explícita. Após interrupção do Runner com carga ativa, a recuperação preservou o resultado parcial e confirmou zero requisições ativas. |
+| X03 | PASSOU | O laboratório aceitou somente seu projeto e upstream local. Rejeitou Host ou Origin fora da política, cabeçalho ausente ou inválido, execução concorrente, shell, destino arbitrário, cota excedida, ambiente remoto e tentativa de autorizá-lo via JSON. |
+
+| Condição | GETs concluídos | Cache observado na demanda | GETs no Origin durante demanda |
+|---|---:|---|---:|
+| A · direto | 13 | Indisponível | 13 |
+| B · sem cache | 13 | 13 DISABLED | 13 |
+| C · frio | 13 | 13 MISS | 13 |
+| D · quente | 13 | 13 HIT | 0 |
+
+Cada condição transferiu 2.840.859 bytes ao gerador. Em D, o preparo emitiu 13 GETs com MISS e 13 HEAD com HIT. O Origin registrou os 13 GETs de aquecimento, fora da demanda. O offload atribuído da demanda D foi 100% contra A naquele piloto. O custo do aquecimento foi registrado separadamente. Uma rodada por condição verifica o método e não sustenta conclusão de desempenho.
+
+A amostragem de recursos dos quatro pilotos reuniu 41 medições por serviço. Os maiores valores observados foram 72,38 MiB no portal com Controller, 52,52 MiB no gerador, 18,34 MiB no Edge 02 e 6,10 MiB no Origin. A maior amostra de CPU foi 85,60% da cota no Edge 02. São picos amostrados, com intervalo-alvo 2 s. A coleta pode alongar o intervalo e o diário do gerador preserva a latência do event loop.
+
+No Chrome, a sessão abriu a mídia fixa com raster 640 × 360. O navegador avançou a posição e a interface mostrou as séries e os totais. As cinco respostas observadas por CDP tinham MISS e nenhuma tinha BYPASS. Quatro transferências foram confirmadas como rede pelo Resource Timing do portal e uma ficou sem confirmação, com bytes apresentados em categoria separada. O botão de cancelamento aguardou estado terminal com cache restaurado.
+
+### Comandos
+
+~~~bash
+timeout -k 80s 12m bash tests/run-phase04-6.sh "/tmp/validação-046-$(date +%s)"
+export EXPERIMENT_TEST_WORKSPACE=/tmp/minicdn-experiment.XXXXXX/lab
+EXPERIMENT_STAGE=actions timeout -k 95s 7m bash tests/run-phase04-6.sh /tmp/acoes-046
+EXPERIMENT_STAGE=recovery timeout -k 95s 8m bash tests/run-phase04-6.sh /tmp/recuperacao-046
+~~~
+
+O executor registra o workspace no inventário. Para o estágio `browser`, informe `EXPERIMENT_NODE` e `EXPERIMENT_CHROME`. Ao usar o Node do Windows, informe também `EXPERIMENT_BROWSER_TMP` em diretório compartilhado, com caminho Linux para o Node e Windows para o Chrome. A rodada usa um perfil dedicado e encerra o Chrome ao concluir. O servidor original e o perfil de uso normal ficam fora dos ensaios.
+
+[Operação e formatos](experiment-lab.md)
+
+### D05 · failover dirigido com reprodução real
+
+**FALHOU no ensaio dirigido.** O Chrome começou a reprodução pelo Edge 01. A última posição observada antes de parar o contêiner foi 0,999 s. O executor reteve um GET de segmento pelo CDP e o liberou após a parada. A condição de retomada pelo Edge 02 não foi observada dentro de 52 s após essa liberação. A repetição de diagnóstico expirou antes da prontidão do player. A rota posterior, o tempo até retomada e as interrupções atribuíveis à troca ficaram indisponíveis. O prazo de observação não é duração de rebuffering.
+
+**Migração proativa — NÃO EXECUTADO.** D05 permanece experimental. A evidência da reatribuição limitada no gerador e os gates D01–D04 continuam registrados na 04.5.
+
+~~~bash
+timeout -k 95s 9m bash tests/run-experiment-failover.sh "$LAB" /tmp/failover-browser-046
+~~~
+
+A checagem usa um workspace sintético previamente preparado pelos testes, precisa das variáveis do navegador descritas acima e para o Edge 01 daquele projeto. O processo encerra o laboratório depois de coletar o resultado.
+
+A regressão dirigida da 04.4 passou no mesmo candidato com o Controller desabilitado. Confirmou seis GETs, exclusão mútua de execução, cancelamento em voo, timeout por destino, orçamento de bytes e espera por conexão. A regressão de JavaScript do portal passou sete testes, incluindo a separação de HITs de rede e cabeçalhos vindos do cache do navegador.

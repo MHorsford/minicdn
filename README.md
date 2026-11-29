@@ -105,6 +105,10 @@ O executor verifica os upstreams e encerra os serviços temporários. Consulte o
 
 O laboratório da 04.5 habilita seleção automática de Edge no portal, observabilidade dos nós e roteamento por sessão no gerador. [Comandos, políticas e limites](docs/controller.md)
 
+## Laboratório experimental
+
+O Experiment Runner integra as cinco áreas do portal e a CLI com cenários locais A/B/C/D, controle de grupos e resultados persistentes. Prepare o corpus antes de iniciar o projeto. [Instalação, início, recuperação e parada](docs/experiment-lab.md)
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)

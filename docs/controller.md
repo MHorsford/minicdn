@@ -105,3 +105,7 @@ Cada sessão mantém afinidade. Heartbeat padrão de 5 s renova TTL de 20 s. Exp
 [Definição oficial do stub_status](https://nginx.org/en/docs/http/ngx_http_stub_status_module.html) · [Lifespan do FastAPI](https://fastapi.tiangolo.com/advanced/events/) · [Validação da 04.5](validation.md#fase-045--cdn-controller)
 
 A avaliação futura de migração proativa pode testar redução sustentada de pelo menos 20% do custo, com diferença absoluta que evite trocas perto de zero e cooldown inicial de 15 s. D05 deve medir a retomada e a posição efetiva com o mesmo corpus e caches controlados. Esses parâmetros ficam como hipótese de projeto.
+
+## Ensaio complementar da 04.6
+
+O failover limitado do gerador da 04.5 continua validado. No Chrome, o ensaio local de parada do Edge atribuído não confirmou retomada no alternativo dentro da janela. O D05 permanece experimental. A sonda de entrega sem cache pode tornar um Edge inelegível durante falha do Origin mesmo quando objetos já armazenados continuam acessíveis diretamente. O dashboard preserva essa distinção entre processo, entrega diagnóstica e observações do corpus. [Ensaio e limites](validation.md#d05--failover-dirigido-com-reprodução-real)

@@ -115,3 +115,7 @@ Pergunta para a defesa. Por que o número de MISS não é offload exato? Revalid
 ## Roteamento pelo Controller da 04.5
 
 O overlay local habilita `destination: "automatic"` e a escolha de `policy` por grupo. As opções são `adaptive`, `least-load`, `least-latency`, `round-robin` e `random`. Grupos dirigidos continuam funcionando e, no overlay, registram sessões manuais. A qualidade permanece fixa. As reservas concorrentes respeitam o teto local do destino antes de cada atribuição ou troca. As requests mantêm a fonte realmente usada e os IDs de sessão/decisão. O trace preserva a demanda sem acrescentar rota. [Cenário e operação](controller.md#iniciar-o-laboratório)
+
+## Runner da 04.6
+
+O Runner consulta o motor existente. `plan_only` produz o trace sem lançar consumidores. A execução congelada recompila e confere a igualdade do trace. As operações exploratórias usam a API ativa pela ponte stdio fixa. O host Runner é quem administra o projeto isolado. [Cenários e histórico](experiment-lab.md)

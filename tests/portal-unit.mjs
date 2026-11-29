@@ -1,7 +1,7 @@
 
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {continuousBuffer, Session} from "../portal/static/session.mjs";
+import {continuousBuffer, deliveryTotals, Session} from "../portal/static/session.mjs";
 import {getCatalog, mediaPath, validateTarget} from "../portal/static/network.mjs";
 
 const base = "http://127.0.0.1:8080";
@@ -101,4 +101,23 @@ test("progresso anterior ao sinal de espera não encerra stall", () => {
   assert.equal(s.summary(560).stall_count,1);
   s.suspend("paused",600);
   assert.equal(s.summary(1100).stall_seconds,.38);
+});
+
+
+test("acumulados contam apenas HIT e MISS comprovados na rede", () => {
+  const rows = [
+    {transport:"network", status:200, cache_status:"HIT", bytes:60},
+    {transport:"network", status:200, cache_status:"MISS", bytes:40},
+    {transport:"browser-cache", status:200, cache_status_header:"HIT", bytes:500},
+    {transport:"unconfirmed", status:200, cache_status_header:"HIT", bytes:800},
+    {transport:"network", status:503, error:"HTTP 503", cache_status:"MISS", bytes:null},
+  ];
+  const result = deliveryTotals(rows);
+  assert.equal(result.eligible, 2);
+  assert.equal(result.hits, 1);
+  assert.equal(result.misses, 1);
+  assert.equal(result.request_hit_percent, 50);
+  assert.equal(result.byte_hit_percent, 60);
+  assert.equal(result.stages["browser-cache"].bytes, 500);
+  assert.equal(deliveryTotals([]).request_hit_percent, null);
 });
