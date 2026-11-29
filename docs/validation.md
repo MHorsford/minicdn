@@ -424,3 +424,16 @@ A regressão 01/01.1 obteve 14 aprovações no host e a 15.ª em Python 3.13 no 
 | Reprodução Chrome WAN e comparação QoE controlada | NÃO EXECUTADO | Exige autorização e orçamento de mídia próprios. |
 
 [Detalhes, comandos, orçamento e registros exploratórios](wan-validation.md).
+
+
+## Fase 05.1 — Emulação local em 29/11/2026
+
+| Gate | Estado | Evidência |
+|---|---|---|
+| N01 | PASSOU | Contêiner sem rede instalou NetEm e TBF. Ping com duas passagens por 25 ms mostrou RTT médio de 50,16 ms. Veth foi criada e removida. |
+| N02 | PASSOU | Apply, status, verify, reset, repetição, concorrência, falha parcial, SIGINT, SIGTERM, SIGKILL com recuperação manual, reinício do auxiliar e preservação de fila preexistente. |
+| N03 | PASSOU | Dois alvos de +50 ms de RTT, 4,805 Mb/s úteis para 5 Mb/s configurados, jitter de 10,266 ms para 10 ms configurados e perda observada de 27/2.500 para 1%. |
+| N04 | PASSOU | Controle em seis caminhos com apenas o alvo modificado. Acesso administrativo 200. SHA-256, MISS/HIT, configuração efetiva dos Edges, diagnósticos do Controller, cancelamento do gerador e upstream local. Chrome confirmou modo Experimental, CORS, quatro MISS e as sondas reais no Controller. |
+| N05–N06 | NÃO EXECUTADO | Campanha e validação final reservadas às subetapas seguintes. |
+
+[Dossiê de comandos, tolerâncias, limitações e evidências](network-emulation.md).

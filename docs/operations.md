@@ -163,3 +163,8 @@ Use o laboratório isolado e um Chrome com perfil dedicado. Confira o upstream e
 ## Campanha científica local
 
 Prepare corpus e espaço livre, confira as redes isoladas e encerre sessões interativas. Preserve o SHA-256 do protocolo antes de iniciar a matriz. Durante uma rodada use somente a interface para inspeção de baixo impacto, ou acompanhe o índice em disco. Em interrupção, o supervisor encerra Runner e tarefas temporárias. Guarde o run original antes de qualquer repetição e distingua timeout de preparo de falha durante a demanda. [Comandos e recuperação](benchmark-report.md#reprodução)
+
+
+## Operar a emulação da 05.1
+
+Use um workspace privado e a mídia sintética em um projeto descartável. Rode o probe do kernel antes de iniciar. Ao encerrar, use `stop` na CLI para restaurar a rede e parar só o projeto de laboratório. Se o executor foi morto à força, use o mesmo workspace com `status`, `reset` e `verify`. Os serviços normais do Mini-CDN mantêm seus projetos e caches separados. [Comandos e recuperação](network-emulation.md#operação-e-recuperação)

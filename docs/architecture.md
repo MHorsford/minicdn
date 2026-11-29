@@ -228,3 +228,8 @@ O executor de campanha é uma CLI do operador sobre a fila tipada do Runner já 
 ## 04.7-WAN — Fronteiras de cache
 
 O modo de reprodução pertence ao cliente. Em Experimental, o navegador atravessa seu cache HTTP e chega ao Edge. O Edge preserva sua decisão de armazenamento compartilhado e entrega a mídia diretamente pelo plano de dados. No Origin direto, fetch com `no-store` mantém o controle de cache no cliente. A confirmação de capacidade usa uma rota local fora dos objetos HLS. [Política e observações](wan-validation.md)
+
+
+## 05.1 — Emulação por enlace no laboratório
+
+A bridge interna da 04.5 recebe filtros por destino nas interfaces dos endpoints selecionados. Cada sentido tem uma fila de saída. Os processos do Origin, dos Edges, do gerador e do plano de controle seguem as mesmas rotas. A entrada TCP existente para o navegador preserva as portas de loopback. O portal e os serviços de mídia permanecem sem NET_ADMIN. Auxiliares locais compartilham apenas os namespaces correspondentes e são controlados por uma CLI do operador. [Topologia, segurança e calibração](network-emulation.md)

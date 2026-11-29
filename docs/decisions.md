@@ -122,3 +122,14 @@ Para cache frio, diretórios e zonas exclusivos separam rodadas da zona comum. O
 - **Decisão.** Identificar o perfil por Accept CORS-safelisted e confirmar no Edge local. Normalizar somente o par exato de diretivas para a origem cadastrada e manter `no-store` na resposta downstream.
 - **Alternativas.** `no-store` apenas na resposta depende de não existir uma entrada anterior. Query busters mudariam a identidade do objeto e introduziriam outro tratamento do cache interno.
 - **Consequências.** O perfil se confirma por sessão e por resposta do Edge. Uma versão legada continua disponível em Normal. Os dados do servidor, a chave do cache e os controles de qualidade e roteamento mantêm seus contratos. [Relatório](wan-validation.md)
+
+
+## 05.1 — Fila de saída por par de endpoints
+
+**Contexto.** Aplicar uma fila única ao Edge misturaria a entrega aos clientes, as consultas ao Origin e as observações administrativas.
+
+**Alternativas.** Uma bridge por enlace melhora a separação física, mas exige mais sub-redes e renumeração dos endereços dos consumidores e do Controller. Um gateway HTTP mudaria a fronteira de transporte e o comportamento TCP.
+
+**Decisão.** Reutilizar a bridge interna dedicada com PRIO e filtros IPv4 por peer para selecionar a fila NetEm em cada direção. A entrada TCP existente também usa IP reservado na bridge. A CLI valida identidade e faz rollback por handle.
+
+**Consequências.** Um perfil ativo por vez. Baseline em `noqueue`. Uma fila reversa de acesso pode receber tráfego de mais de uma classe de cliente. A administração conserva a primeira banda e recursos compartilhados ainda podem causar interferência. [Calibração e limites](network-emulation.md)

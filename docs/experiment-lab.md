@@ -118,3 +118,8 @@ Monte B, C e D a partir do mesmo plano de grupos fixos. Para A, mantenha o plano
 A condição `R` usa o mesmo Runner e motor. O contrato exige um run científico local de uma rodada, um grupo automático, carga dirigida e nenhuma emulação ou navegador. O Runner reinicia somente o Controller do projeto isolado para obter uma geração nova de reservas e decisões. O cache aquece o conjunto integral nos dois Edges, a política varia por condição e o trace recompilado precisa ser o mesmo. A API devolve somente destinos internos autorizados. As decisões do run ficam em `r1/routing.json`.
 
 Antes da demanda congelada, a recarga de workers encerra o pool upstream anterior sem descartar os objetos aquecidos. O registro guarda os PIDs antes e depois. Em cache frio, comprovar um MISS por par Edge/objeto é mais robusto sob cache lock do que ordenar pelo instante de admissão do cliente. [Protocolo](benchmark-protocol.md)
+
+
+## Calibração separada da 05.1
+
+A CLI de emulação usa uma geração descartável dos serviços locais e o schema de perfil fica versionado. As operações `apply`, `status`, `verify` e `reset` são realizadas pelo operador. O Runner e os controles de interface mantêm o contrato anterior. [Procedimento independente](network-emulation.md)

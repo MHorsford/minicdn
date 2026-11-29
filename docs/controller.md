@@ -113,3 +113,8 @@ O failover limitado do gerador da 04.5 continua validado. No Chrome, o ensaio lo
 ## Comparação local da 04.7
 
 A condição científica R isola seleção inicial e afinidade. Seis sessões de fundo entram no Edge 01. Quatro automáticas usam a política do tratamento um segundo depois. A entrada temporal, o conjunto de objetos e a capacidade se mantêm equivalentes entre as cinco políticas dentro do bloco. O desenho reinicia o registro do Controller a cada execução e aquece os dois Edges. Leituras de `routing.json` mostram quais custos estavam disponíveis, sessões observadas, candidatos e o motivo da decisão. Consulte a [metodologia e tabelas](benchmark-report.md).
+
+
+## Caminhos calibrados na 05.1
+
+O diagnóstico de mídia do gerador usa o mesmo caminho do cliente Python. O caminho correspondente ao navegador entra pela mesma porta de loopback que o HLS. Ambos passam pelas filas NetEm quando o par selecionado pertence à classe cliente. A sonda sem cache atravessa também Edge–Origin. Os testes da 05.1 mantêm os pesos e as regras de roteamento. [Topologia e calibração](network-emulation.md)

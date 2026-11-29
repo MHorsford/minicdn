@@ -182,3 +182,8 @@ Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB c
 - `portal/static/network.mjs::browserCachePolicy` consulta capacidade e seleciona a política de Fetch. `observedLoader` confere a confirmação do Edge por resposta.
 - `edges/nginx.conf.template` aplica a política downstream e normaliza as duas diretivas automáticas somente no perfil declarado.
 - `scripts/wan/experiment.py` executa a matriz serial com saldo cumulativo e mantém os Edges isolados. `tcp_observer.py` conserva metadados de conexão. `analyze.py` cruza os IDs e `plot.py` renderiza as tabelas offline. [Decisões e resultados](wan-validation.md)
+
+
+## 05.1 — CLI de NetEm
+
+`scripts/netem/profile.py` delimita campos, unidades, direções e peers. `Lab.identity` valida container, namespace, rede, MAC, IP e índice antes de `Lab.apply` instalar PRIO, classe NetEm e filtros. `Lab.verify` lê o estado efetivo do kernel. `Lab.reset` cruza o journal com o estado atual e remove a disciplina do próprio laboratório. `scripts/netem/measure.py` implementa as cargas TCP/UDP usadas junto às sondas ICMP do iputils. [Explicação, limites e recuperação](network-emulation.md)

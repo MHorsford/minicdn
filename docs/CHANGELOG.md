@@ -1,5 +1,10 @@
 # Histórico de mudanças
 
+## 2026-11-29 — 05.1
+
+- Adiciona perfis por enlace e CLI de NetEm restrita ao laboratório local.
+- Registra sondas de kernel, calibração de rede, isolamento e recuperação. [Manual da 05.1](network-emulation.md)
+
 ## 2026-11-29 — 04.7-WAN
 
 - Adiciona seletor de modo Normal e Experimental no portal, com Experimental como padrão e confirmação por fonte.

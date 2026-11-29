@@ -121,6 +121,10 @@ A 04.7 usa corpus sintético, projeto Docker de laboratório e protocolo congela
 
 Streaming abre com o modo Experimental selecionado. Em uma instalação existente, recrie os contêineres dos Edges para aplicar o template atualizado. Confira os [comandos de atualização que preservam os volumes](docs/portal.md#normal-e-experimental). O [relatório WAN](docs/wan-validation.md) separa as medições do Origin remoto, os testes locais do seletor e os dados exploratórios do operador.
 
+## Emulação de rede local
+
+A 05.1 oferece um laboratório isolado com NetEm e perfis declarativos para os enlaces Cliente–Edge, Edge–Origin e Cliente–Origin. Use o [manual de emulação](docs/network-emulation.md) para confirmar o kernel, iniciar com mídia sintética, controlar a fila e recuperar o estado após interrupção.
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)
