@@ -125,6 +125,8 @@ Streaming abre com o modo Experimental selecionado. Em uma instalação existent
 
 A 05.1 oferece um laboratório isolado com NetEm e perfis declarativos para os enlaces Cliente–Edge, Edge–Origin e Cliente–Origin. Use o [manual de emulação](docs/network-emulation.md) para confirmar o kernel, iniciar com mídia sintética, controlar a fila e recuperar o estado após interrupção.
 
+A 05.2 integra os mesmos perfis ao Experiment Runner. Use `serve --netem` no workspace local e importe um cenário v2 para programar transições. [Operação, recuperação e métricas](docs/network-integration.md)
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)

@@ -13,11 +13,12 @@ const fields = {clients: "lab-clients", connections: "lab-connections", rps: "la
   mib: "lab-mib", duration_s: "lab-duration"};
 const DATA_FILES = ["manifest.json", "summary.json", "trace.json", "requests.csv", "requests.json",
   "requests.jsonl", "resources.json", "clients.json", "events.json", "warm.json", "cache.json",
-  "origin.jsonl", "edges.jsonl", "attribution.json", "corpus.json"];
+  "origin.jsonl", "edges.jsonl", "attribution.json", "corpus.json", "network.json", "controller.json"];
 let cfg = null;
 let state = null;
 let platform = null;
 let draft = [];
+let plannedNetwork = [];
 let imported = null;
 let catalogue = new Map();
 let refreshInFlight = false;
@@ -97,7 +98,28 @@ function syncButtons() {
   $("add-group").disabled = !available || (Boolean(active) && !editing);
   for (const id of ["start-explore", "lab-start", "lab-validate"]) $(id).disabled = !available || Boolean(active);
   for (const id of ["cancel-run", "lab-cancel"]) $(id).disabled = !available || !active || active.state === "stopping";
-  for (const id of ["lab-export", "lab-import"]) $(id).disabled = !cfg?.experiment;
+  for (const id of ["lab-export", "lab-import"]) $(id).disabled = !cfg?.experiment || Boolean(active);
+  const netem = available && platform?.netem?.available;
+  const manual = netem && editing && Boolean(state?.demand_epoch);
+  $("network-editor").disabled = !netem || (Boolean(active) && !manual);
+  $("network-seed-wrap").hidden = !platform?.netem?.seed_supported;
+  $("network-add").disabled = !netem || Boolean(active);
+  $("network-apply").disabled = !manual;
+  $("network-reset").disabled = !manual;
+  for (const remove of $("network-plan").querySelectorAll("button")) remove.disabled = Boolean(active);
+  const network = state?.network;
+  $("network-status").textContent = network
+    ? ({baseline: "Baseline verificado", applying: "Aplicando", verified: "Confirmado no kernel",
+        restoring: "Restaurando baseline"}[network.state] ?? network.state) +
+        (network.applied || network.desired ? " · " + profileName(network.applied ?? network.desired) : "") +
+        (network.confirmed_utc ? " · " + network.confirmed_utc : "")
+    : netem ? "Baseline · capacidade NetEm verificada neste host"
+      : "Emulação indisponível. Inicie o Runner local com --netem.";
+  for (const id of ["stream-network", "infra-network"]) {
+    $(id).hidden = !active;
+    $(id).textContent = active ? "Ensaio " + active.id.slice(0,8) + " · " +
+      (platform?.netem?.available ? $("network-status").textContent : "baseline") : "";
+  }
 }
 
 function labelEnvironment() {
@@ -124,6 +146,7 @@ export function initLab(config) {
   cfg = config;
   labelEnvironment();
   syncButtons();
+  renderNetworkPlan();
   $("group-policy").replaceChildren(...Object.entries(policies).filter(([key]) => key !== "manual")
     .map(([key, label]) => new Option(label, key)));
   if (config.experiment) void refreshLab();
@@ -161,13 +184,84 @@ function group() {
 
 function scenario() {
   const mode = $("lab-mode").value;
-  return {...imported, schema_version: 1, environment: "local", mode, condition: $("lab-condition").value,
+  return {...imported, schema_version: 2, environment: "local", mode, condition: $("lab-condition").value,
+    network_plan: plannedNetwork,
     repetitions: num("lab-repetitions"), browser: mode === "exploratory" && $("lab-browser").checked,
     load: {...imported?.load, schema_version: 1, name: imported?.load?.name ?? "portal-local",
       seed: num("lab-seed"), mode: mode === "scientific" ? "frozen" : "exploratory",
       global_limits: Object.fromEntries(Object.entries(fields).map(([key, id]) => [key, num(id)])),
       groups: draft}};
 }
+
+const linkNames = {"client-edge-01": "Cliente–Edge 01", "client-edge-02": "Cliente–Edge 02",
+  "client-origin": "Cliente–Origin", "edge-01-origin": "Edge 01–Origin", "edge-02-origin": "Edge 02–Origin"};
+const directions = {forward: "ida", reverse: "volta", both: "ida e volta"};
+const nullableNumber = id => $(id).value === "" ? null : num(id);
+
+function networkProfile() {
+  return {schema_version: 1, link: $("network-link").value, direction: $("network-direction").value,
+    delay_ms: num("network-delay"), jitter_ms: num("network-jitter"),
+    distribution: $("network-distribution").value, loss_pct: num("network-loss"),
+    rate_mbps: nullableNumber("network-rate"), queue_packets: num("network-queue"),
+    offset_s: num("network-offset"), duration_s: num("network-duration"),
+    seed: platform?.netem?.seed_supported ? nullableNumber("network-seed") : null};
+}
+
+function profileName(p) {
+  const values = [];
+  if (p.delay_ms) values.push(show(p.delay_ms, " ms/sentido"));
+  if (p.jitter_ms) values.push("jitter " + show(p.jitter_ms, " ms"));
+  if (p.loss_pct) values.push("perda " + show(p.loss_pct, "%"));
+  if (p.rate_mbps) values.push(show(p.rate_mbps, " Mb/s agregados"));
+  return (linkNames[p.link] ?? p.link) + " · " + directions[p.direction] + " · " + (values.join(", ") || "baseline");
+}
+
+function updateNominal() {
+  const p = networkProfile();
+  $("network-nominal").textContent = "RTT adicional nominal " + show(p.delay_ms * (p.direction === "both" ? 2 : 1), " ms") +
+    ". A banda é compartilhada por fila de saída. Na ida, navegador e gerador têm filas distintas.";
+}
+
+function renderNetworkPlan() {
+  $("network-plan").replaceChildren(...plannedNetwork.map((p, index) => {
+    const row = text("li", "+" + show(p.offset_s, " s · ") + profileName(p) + " · " + show(p.duration_s, " s "));
+    row.append(button("Remover", () => { plannedNetwork.splice(index, 1); renderNetworkPlan(); }, Boolean(platform?.active)));
+    return row;
+  }));
+  updateNominal();
+}
+
+$("network-editor").addEventListener("input", updateNominal);
+$("network-preset").onchange = () => {
+  const choice = $("network-preset").value;
+  if (!choice) return;
+  const preset = {baseline: {}, delay: {delay: 25}, rate: {rate: 2, direction: "reverse"},
+    jitter: {delay: 40, jitter: 10, distribution: "normal"}, loss: {loss: 1, direction: "forward"}}[choice];
+  for (const [key, fallback] of Object.entries({delay: 0, jitter: 0, loss: 0, rate: "",
+    direction: "both", distribution: "uniform", seed: ""})) $("network-" + key).value = preset[key] ?? fallback;
+  updateNominal();
+};
+
+$("network-add").onclick = independent(async () => {
+  const profile = networkProfile();
+  const old = plannedNetwork;
+  plannedNetwork = [...old, profile].sort((a,b) => a.offset_s - b.offset_s);
+  try {
+    await control("/api/lab/scenario", "POST", scenario());
+    renderNetworkPlan();
+    $("lab-status").textContent = "Evento programado no plano.";
+  } catch (error) {
+    plannedNetwork = old;
+    throw error;
+  }
+});
+for (const action of ["apply", "reset"]) $("network-" + action).onclick = independent(async () => {
+  const command = {op: "network-" + action, run_id: platform.active.id};
+  if (action === "apply") command.payload = {...networkProfile(), offset_s: 0};
+  await act(command);
+  $("lab-status").textContent = "Intervenção enfileirada. Confira o estado da verificação.";
+});
+
 
 function independent(fn, target = "lab-status") {
   return async () => {
@@ -235,15 +329,20 @@ function timeline(found) {
     node("Tempo de demanda", show(budget.demand_seconds, " s")));
   return found ? file(found.id, "run", "events.json").then(blob => blob.text()).then(JSON.parse).then(events => {
     $("lab-timeline").replaceChildren(...events.slice(-20).reverse().map(row =>
-      text("li", row.utc + " · " + (row.state ? names[row.state] : row.event))));
+      text("li", row.utc + " · " + (row.state ? names[row.state] : row.event) +
+        (row.profile ? " · " + profileName(row.profile) : "") + (row.detail ? " · " + row.detail : ""))));
   }).catch(() => {}) : Promise.resolve();
 }
 
 async function refreshLab() {
-  if (!cfg?.experiment || refreshInFlight || document.hidden) return;
+  if (!cfg?.experiment || refreshInFlight || (document.hidden && !state?.browser_allowed)) return;
   refreshInFlight = true;
   try {
     platform = await control("/api/lab");
+    if (state?.browser_allowed && state.state === "running" &&
+        (!platform.active || platform.active.id !== state.id || platform.active.state !== "running")) {
+      window.dispatchEvent(new CustomEvent("lab-playback-ended", {detail: state.id}));
+    }
     if (platform.active) state = await control("/api/lab/runs/" + platform.active.id);
     else if (state && !finish.has(state.state)) state = await control("/api/lab/runs/" + state.id);
     labelEnvironment();
@@ -329,8 +428,17 @@ async function results() {
     current.rounds.length === other.rounds.length && keys.size === 1 && !keys.has(null) && !keys.has(undefined) &&
     [...compareKeys(other)].every(key => keys.has(key)) &&
     (!edgeOnly(current) || !edgeOnly(other) || samePlacement(current, other));
+  const networkContrast = other && current.id !== other.id && current.state === "completed" && other.state === "completed" &&
+    current.condition === other.condition && current.rounds.length > 0 && current.rounds.length === other.rounds.length &&
+    current.rounds.every((round, i) => {
+      const left = round.attribution, right = other.rounds[i]?.attribution;
+      return left?.demand_key && left.demand_key === right?.demand_key && left.placement_key === right.placement_key &&
+        left.network_effective && right.network_effective && left.network_effective !== right.network_effective &&
+        left.network_verified && right.network_verified;
+    });
   $("results-status").textContent = `${names[current.state]} · ${current.name} · Condição ${current.condition} · seed ${current.seed}` +
-    (other ? comparable ? " · Parâmetros e trace compatíveis" : " · Comparação científica indisponível para este par" : "");
+    (other ? comparable ? " · Parâmetros e trace compatíveis" : networkContrast ?
+      " · Contraste de rede com demanda equivalente" : " · Comparação científica indisponível para este par" : "");
   const plan = await file(selected, "run", "scenario.json").then(blob => blob.text()).then(JSON.parse).catch(() => null);
   if (token !== resultSequence) return;
   const info = text("div", "Plano da execução", "lab-row");
@@ -344,8 +452,8 @@ async function results() {
   if (current.reason) info.append(text("p", current.reason));
   for (const limitation of current.limitations) info.append(text("p", limitation));
   $("results-summary").append(info, ...current.rounds.map(round => details(current, round)));
-  if (comparable) {
-    $("results-summary").append(text("h2", "Comparação com " + other.id.slice(0,8)),
+  if (comparable || networkContrast) {
+    $("results-summary").append(text("h2", (networkContrast ? "Contraste de rede · " : "Comparação · ") + other.id.slice(0,8)),
       ...other.rounds.map(round => details(other, round)));
   }
   for (const name of ["scenario.json", "state.json", "events.json", "resources.json", "browser.json"]) {
@@ -361,8 +469,9 @@ async function results() {
       catch (error) { $("results-status").textContent = error.message; }
     }));
   }
-  const [resources, browser, attempts, sessions] = await Promise.all(
-    [["run","resources.json"], ["run","browser.json"], ["r1","requests.json"], ["r1","clients.json"]]
+  const [resources, browser, attempts, sessions, network, observations] = await Promise.all(
+    [["run","resources.json"], ["run","browser.json"], ["r1","requests.json"], ["r1","clients.json"],
+      ["r1","network.json"], ["r1","controller.json"]]
       .map(([part,name]) => file(selected,part,name).then(blob => blob.text()).then(JSON.parse).catch(() => null)));
   if (token !== resultSequence) return;
   if (resources?.samples?.length) {
@@ -390,9 +499,65 @@ async function results() {
   }
   if (sessions) $("results-summary").append(text("p", "Clientes da rodada 1 · " + sessions.length +
     " registrados · " + sessions.filter(row => row.state === "completed").length + " concluídos"));
+  renderNetworkResults(network, observations, browser);
   if (browser) for (const item of browser) {
     $("results-summary").append(text("p", "QoE real · " + item.session_id + " · início " +
       show(item.metrics.startup_ms," ms") + " · interrupção " + show(item.metrics.stall_seconds," s")));
+  }
+}
+
+function renderNetworkResults(network, observations, browser) {
+  if (!network?.demand_epoch) return;
+  const epoch = network.demand_epoch.monotonic_s;
+  const chart = $("results-charts");
+  const results = $("results-summary");
+  const card = text("div", "Rede · rodada 1", "lab-row");
+  const drops = [], rate = [], delay = [];
+  for (const row of network.events) {
+    const offset = row.monotonic_s == null ? null : row.monotonic_s - epoch;
+    if (row.event === "applied") {
+      card.append(text("p", "Kernel confirmou " + profileName(row.profile) + " · " +
+        show(offset, " s · ") + show(row.administrative_s, " s de aplicação")));
+      rate.push([Math.max(0, offset), row.profile.rate_mbps]);
+      if (delay.length) delay.push([Math.max(0, offset), delay.at(-1)[1]]);
+      delay.push([Math.max(0, offset), row.profile.delay_ms]);
+    }
+    if (row.event === "restored") {
+      const count = Object.values(row.counters).flatMap(item => item.qdiscs)
+        .filter(item => item.kind === "netem").map(item => item.drops);
+      if (count.length) drops.push([offset, count.reduce((sum,n) => sum+n,0)]);
+      if (rate.length) rate.push([offset, rate.at(-1)[1]], [offset, null]);
+      if (delay.length) delay.push([offset, delay.at(-1)[1]], [offset, 0]);
+      card.append(text("p", "Baseline restaurado · " + show(offset, " s")));
+    }
+    if (row.event === "error" || row.event === "restore_failed") card.append(text("p", row.detail));
+  }
+  if (network.error) card.append(text("p", network.error));
+  results.append(card);
+  if (delay.length) chart.append(lineChart("Atraso por sentido confirmado no kernel", delay, "ms"),
+    lineChart("Limite agregado confirmado no kernel", rate, "Mb/s"));
+  if (drops.length) chart.append(lineChart("Drops da fila no fechamento de cada perfil", drops, "pacotes"));
+  for (const id of ["edge-01", "edge-02"]) for (const kind of ["delivery", "browser", "generator"]) {
+    const samples = (observations ?? []).filter(row => Number.isFinite(row.offset_s)).map(row => {
+      const part = row.edges?.find(edge => edge.edge_id === id)?.[kind];
+      return [row.offset_s, kind === "delivery" ? part?.last?.latency_ms : part?.latency_ms];
+    });
+    if (samples.some(([, value]) => Number.isFinite(value))) {
+      const labels = {delivery: "Diagnóstico interno → Edge → Origin", browser: "Navegador → Edge → Origin",
+        generator: "Gerador → Edge → Origin"};
+      chart.append(lineChart(labels[kind] + " · " + id, samples, "ms"));
+    }
+  }
+  for (const session of browser ?? []) {
+    const start = (Date.parse(session.started_utc) - Date.parse(network.demand_epoch.utc)) / 1000;
+    if (!Number.isFinite(start) || !session.series?.length) continue;
+    for (const [index,title,unit,scale] of [[1,"Buffer real","s",1], [2,"Bitrate real","Mb/s",1e6],
+      [3,"Estimativa ABR","Mb/s",1e6], [4,"Goodput de segmento","Mb/s",1e6]]) {
+      const data = session.series.map(row => [start + row[0]/1000, row[index] == null ? null : row[index]/scale]);
+      if (data.some(([,value]) => Number.isFinite(value))) chart.append(lineChart(title + " · sessão " + session.session_id.slice(0,8), data, unit));
+    }
+    const markers = session.stalls?.map(([offset,duration]) => [start+offset/1000, duration/1000]) ?? [];
+    if (markers.length) chart.append(lineChart("Interrupções confirmadas · sessão " + session.session_id.slice(0,8), markers, "s"));
   }
 }
 
@@ -403,7 +568,7 @@ export async function playbackPermission() {
   if (value.active && (!value.active.browser_allowed || value.active.state !== "running")) {
     throw new Error("A reprodução está reservada ao plano da execução atual.");
   }
-  return {run: value.active?.id ?? null, experimental: true};
+  return {run: value.active?.id ?? null, experimental: true, network_epoch: value.active?.demand_epoch ?? null};
 }
 
 export async function reportPlayback(run, payload) {
@@ -441,6 +606,8 @@ $("lab-import").onchange = async event => {
     const parsed = JSON.parse(await selected.text());
     const {scenario: clean} = await control("/api/lab/scenario", "POST", parsed);
     imported = parsed;
+    plannedNetwork = structuredClone(clean.network_plan);
+    renderNetworkPlan();
     draft = structuredClone(parsed.load.groups);
     $("lab-mode").value = clean.mode; $("lab-condition").value = clean.condition;
     $("lab-seed").value = clean.load.seed; $("lab-repetitions").value = clean.repetitions;
@@ -456,7 +623,7 @@ const cancel = independent(async () => {
   const run = platform.active?.id;
   if (!run) return;
   await act({op:"cancel", run_id:run});
-  $("lab-status").textContent = "Aguardando fechamento das conexões e restauração do cache…";
+  $("lab-status").textContent = "Aguardando fechamento das conexões e restauração do cache e das filas…";
   state = await wait(() => control("/api/lab/runs/"+run), row => finish.has(row.state), 100);
   await timeline(state);
   await refreshLab();

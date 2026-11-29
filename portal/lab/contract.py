@@ -8,9 +8,10 @@ import re
 import time
 from uuid import uuid4
 
+from .netem_profile import validate_profile
+
 ID = re.compile(r"[a-f0-9]{24}")
 GROUP = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
-LINKS = ("client-edge-01", "client-edge-02", "edge-01-origin", "edge-02-origin")
 TERMINAL = {"completed", "failed", "cancelled"}
 DESTS = {"origin", "edge-01", "edge-02", "automatic"}
 MAX_JSON = 48 * 1024
@@ -33,16 +34,26 @@ def number(value, low, high, integer=False):
     return value
 
 
-def network_plan(plan):
-    need(isinstance(plan, list) and len(plan) <= 32, "Perfis de rede inválidos.")
+def network_plan(plan, version, duration):
+    need(isinstance(plan, list) and len(plan) <= 12, "Use até 12 eventos de rede.")
+    if version == 1 and plan:
+        raise ValueError("O network_plan legado era declarativo. Reescreva no schema 2 com perfis NetEm v1.")
+    end = 0
     for item in plan:
-        shape(item, ("link", "at_s", "delay_ms", "jitter_ms", "loss_pct", "mbps"),
-              ("link", "at_s"))
-        need(item["link"] in LINKS, "Enlace desconhecido.")
-        number(item["at_s"], 0, 180)
-        for name, high in (("delay_ms", 2000), ("jitter_ms", 1000), ("loss_pct", 100), ("mbps", 10000)):
-            if name in item:
-                number(item[name], 0, high)
+        p = validate_profile(item).values
+        need(p["offset_s"] >= end, "Ordene os eventos de rede sem sobreposição nominal.")
+        end = p["offset_s"] + p["duration_s"]
+        need(end <= duration, "O evento de rede ultrapassa a janela declarada de demanda.")
+
+
+def supports_network(plan, capabilities):
+    if not plan:
+        return
+    need(capabilities.get("available") and capabilities.get("baseline_verified"),
+         "Emulação indisponível. Inicie o Executor com serve --netem.")
+    need(capabilities.get("seed_supported") or all(p["seed"] is None for p in plan),
+         "O tc deste ambiente não aceita seed.")
+
 
 
 def scenario(raw):
@@ -50,8 +61,8 @@ def scenario(raw):
     shape(raw, ("schema_version", "environment", "condition", "mode", "repetitions", "browser",
                 "network_plan", "load", "baseline_id"),
           ("schema_version", "environment", "condition", "mode", "load"))
-    need(type(raw["schema_version"]) is int and raw["schema_version"] == 1 and raw["environment"] == "local",
-         "Somente o ambiente local e o schema 1 são aceitos.")
+    need(type(raw["schema_version"]) is int and raw["schema_version"] in (1, 2) and raw["environment"] == "local",
+         "Somente o ambiente local e os schemas 1 e 2 são aceitos.")
     condition, mode = raw["condition"], raw["mode"]
     need(condition in ("A", "B", "C", "D", "R") and mode in ("scientific", "exploratory"),
          "Condição ou modo desconhecido.")
@@ -61,7 +72,7 @@ def scenario(raw):
     need(mode != "scientific" or not browser, "Este protocolo científico reserva a demanda ao gerador.")
     need(mode != "exploratory" or (repetitions == 1 and condition != "D"),
          "Exploração usa uma rodada A, B ou C. O aquecimento integral exige destinos congelados.")
-    network_plan(raw.setdefault("network_plan", []))
+    need(isinstance(raw.setdefault("network_plan", []), list), "network_plan deve ser uma lista.")
     if condition == "R":
         need(mode == "scientific" and repetitions == 1 and not raw["network_plan"] and not raw.get("baseline_id"),
              "R usa uma rodada científica local, sem baseline A, navegador ou emulação.")
@@ -78,6 +89,7 @@ def scenario(raw):
     for field, hi in (("clients", 20), ("connections", 12), ("mib", 128), ("rps", 80)):
         number(caps[field], 1, hi, integer=field != "rps")
     number(caps["duration_s"], 1, 180)
+    network_plan(raw["network_plan"], raw["schema_version"], caps["duration_s"])
     retries = number(load.get("retries", 0), 0, 2, integer=True)
     groups = load["groups"]
     need(isinstance(groups, list) and 1 <= len(groups) <= 10, "Quantidade de grupos inválida.")
@@ -169,14 +181,39 @@ def command(raw):
                 number(raw["count"], 0, 20, integer=True)
             else:
                 shape(raw, ("op", "run_id", "group"))
+        elif op in ("network-apply", "network-reset"):
+            if op == "network-apply":
+                shape(raw, ("op", "run_id", "payload"), ("payload",))
+                profile = validate_profile(raw["payload"]).values
+                need(profile["offset_s"] == 0, "Intervenção manual usa offset zero.")
+            else:
+                shape(raw, ("op", "run_id"))
         elif op == "browser":
             shape(raw, ("op", "run_id", "payload"), ("payload",))
-            data = shape(raw["payload"], ("session_id", "source_id", "run_id", "metrics"), ("session_id", "metrics"))
+            data = shape(raw["payload"], ("session_id", "source_id", "run_id", "metrics", "started_utc", "series", "stalls"),
+                         ("session_id", "metrics"))
             need(isinstance(data["session_id"], str) and re.fullmatch(r"[a-f0-9-]{32,36}", data["session_id"]),
                  "Sessão de navegador inválida.")
             metrics = shape(data["metrics"], ("startup_ms", "stall_count", "stall_seconds", "active_seconds",
-                                               "rebuffering_ratio_percent", "bytes_received", "cache_statistics"))
-            need(len(json.dumps(metrics).encode()) <= 2048, "Telemetria do navegador longa demais.")
+                                               "rebuffering_ratio_percent", "bytes_received", "cache_statistics",
+                                               "first_frame_ms", "avg_played_bitrate_bps", "played_quality", "abr_estimate_bps",
+                                               "quality_switches", "last_segment_throughput_bps"))
+            need(len(json.dumps(metrics).encode()) <= 3072, "Telemetria do navegador longa demais.")
+            if "started_utc" in data:
+                stamp = data["started_utc"]
+                need(isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", stamp),
+                     "Relógio de navegador inválido.")
+            for field, limit, width in (("series", 128, 6), ("stalls", 48, 2)):
+                rows = data.get(field, [])
+                need(isinstance(rows, list) and len(rows) <= limit, "Série de QoE fora do orçamento.")
+                for row in rows:
+                    need(isinstance(row, list) and len(row) == width, "Amostra de QoE inválida.")
+                    number(row[0], 0, 240000)
+                    for value in row[1:width if field == "stalls" else width-1]:
+                        if value is not None:
+                            number(value, 0, 1_000_000_000_000)
+                    if field == "series":
+                        need(row[-1] in (None, "fixed", "360p", "480p", "720p"), "Representação desconhecida.")
         else:
             raise ValueError("Operação fora da lista permitida.")
     return raw

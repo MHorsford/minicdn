@@ -168,3 +168,8 @@ Prepare corpus e espaço livre, confira as redes isoladas e encerre sessões int
 ## Operar a emulação da 05.1
 
 Use um workspace privado e a mídia sintética em um projeto descartável. Rode o probe do kernel antes de iniciar. Ao encerrar, use `stop` na CLI para restaurar a rede e parar só o projeto de laboratório. Se o executor foi morto à força, use o mesmo workspace com `status`, `reset` e `verify`. Os serviços normais do Mini-CDN mantêm seus projetos e caches separados. [Comandos e recuperação](network-emulation.md#operação-e-recuperação)
+
+
+## Agendar e recuperar emulação da 05.2
+
+Use `serve --netem` no laboratório do Runner e importe `scenarios/experiments/netem-timeline.json`. No modo exploratório, restaure baseline pelo painel ou CLI. As transições futuras desse plano serão descartadas e registradas. Cancele a rodada para fechar conexões e restaurar filas e cache. Para retomar um workspace interrompido, use `serve --recover --netem`. [Comandos exatos](network-integration.md#como-operar)

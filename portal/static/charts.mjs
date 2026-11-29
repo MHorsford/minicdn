@@ -22,10 +22,23 @@ export function lineChart(title, points, unit, xUnit = "s") {
   const grid = document.createElementNS(NS, "path");
   grid.setAttribute("class", "chart-guide");
   grid.setAttribute("d", "M8 10H232 M8 45H232 M8 80H232");
-  const line = document.createElementNS(NS, "polyline");
+  const line = document.createElementNS(NS, "path");
   line.setAttribute("class", "chart-line");
   const span = Math.max(.001, maxX-minX);
-  line.setAttribute("points", samples.map(([x, y]) => (8+224*(x-minX)/span) + "," + (80-70*y/scaleY)).join(" "));
+  let connected = false;
+  const path = [];
+  for (const [x, y] of points) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      connected = false;
+      continue;
+    }
+    const px = 8+224*(x-minX)/span;
+    const py = 80-70*y/scaleY;
+    path.push((connected ? "L" : "M") + px + " " + py);
+    if (!connected) path.push("l.01 0");
+    connected = true;
+  }
+  line.setAttribute("d", path.join(" "));
   svg.append(grid, line);
   const axes = document.createElement("p");
   axes.textContent = minX.toFixed(1) + "–" + maxX.toFixed(1) + " " + xUnit +

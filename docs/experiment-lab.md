@@ -123,3 +123,8 @@ Antes da demanda congelada, a recarga de workers encerra o pool upstream anterio
 ## Calibração separada da 05.1
 
 A CLI de emulação usa uma geração descartável dos serviços locais e o schema de perfil fica versionado. As operações `apply`, `status`, `verify` e `reset` são realizadas pelo operador. O Runner e os controles de interface mantêm o contrato anterior. [Procedimento independente](network-emulation.md)
+
+
+## Integração local das condições de rede na 05.2
+
+Use `serve --netem` para habilitar perfis reais no Runner. O schema 2 do cenário usa o perfil NetEm v1. Os planos v1 sem eventos continuam em baseline. A preparação de cache termina antes do início da agenda. As execuções registram perfil solicitado, aplicação, observações e restauração no artefato de rede. [Operação da 05.2](network-integration.md)

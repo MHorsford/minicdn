@@ -437,3 +437,12 @@ A regressão 01/01.1 obteve 14 aprovações no host e a 15.ª em Python 3.13 no 
 | N05–N06 | NÃO EXECUTADO | Campanha e validação final reservadas às subetapas seguintes. |
 
 [Dossiê de comandos, tolerâncias, limitações e evidências](network-emulation.md).
+
+
+## Fase 05.2 — Integração local em 29/11/2026
+
+I01–I08 passaram nos pilotos dirigidos. O contrato v2 unifica CLI e portal. A aplicação inicial foi confirmada antes de liberar a demanda. O Chrome percorreu as etapas de 1 e 2 Mb/s e baseline final. A calibração reversa usou três caminhos. O Controller reagiu às sondas observadas e o Runner restaurou estado após falhas e sinais. O cancelamento pela interface foi verificado com perfil ativo. Os dados locais 04.7 e 04.7-WAN preservam seus próprios protocolos. N05–N06 seguem reservados à campanha definitiva.
+
+[Resultados por gate, instrumentos, registros parciais e reprodução](network-integration.md#resultados-e-gates)
+
+O inventário 05.2 encerrou com zero contêineres ativos e zero processos de teste no Debian e Windows. Os logs e volumes isolados continuam disponíveis. A sessão real em Chrome confirmou transferência de rede no portal para 11 dos 39 objetos observados pelo CDP. Consulte a distinção de instrumentos e as lacunas na série de goodput no [manual da integração](network-integration.md).

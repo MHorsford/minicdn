@@ -18,9 +18,11 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "portal"))
 
-from lab.contract import ID, MAX_JSON, TERMINAL, command, heartbeat_fresh, read_json, scenario, send, write_json
+from lab.contract import ID, MAX_JSON, TERMINAL, command, heartbeat_fresh, read_json, scenario, send, supports_network, write_json
 from experiment_docker import Docker, PORTS, Pipe, Rejected, http_get
 from experiment_records import attribution, corpus, offload, server_logs, utc
+from experiment_network import NetworkRound
+from netem.lab import Lab
 
 ACTIVE = {"planned", "preparing", "warming", "running", "stopping"}
 ERRORS = (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError)
@@ -56,12 +58,12 @@ class Job:
         self.collect_stop = threading.Event()
         self.lock = threading.RLock()
         self.events = []
+        self.timeline = None
         self.state = {"id": self.id, "state": "planned", "condition": self.spec["condition"],
                       "mode": self.spec["mode"], "environment": "local", "name": self.spec["load"]["name"],
                       "seed": self.spec["load"]["seed"], "browser_allowed": self.spec["browser"],
                       "budget": budget, "started_utc": utc(), "rounds": [], "active_engine": None,
-                      "limitations": ["Enlaces futuros registrados somente como metadados.",
-                                      "O cache do navegador fica fora do ensaio científico."]}
+                      "limitations": ["O cache do navegador fica fora do ensaio científico."]}
         write_json(self.root / "scenario.json", self.spec)
         self.update("planned")
 
@@ -82,6 +84,8 @@ class Job:
     def check(self):
         if self.cancel.is_set():
             raise Cancelled("Cancelado pelo operador.")
+        if self.timeline and self.timeline.error:
+            raise RuntimeError(self.timeline.error)
 
 
 class Runner:
@@ -96,6 +100,8 @@ class Runner:
         self.job = self.worker = None
         self.stop_flag = threading.Event()
         self.inventory = None
+        self.netem = None
+        self.capabilities = {"available": False, "seed_supported": False}
         self.cache_state = {"edge-01": "hls", "edge-02": "hls"}
         self.receipts = self.public / "receipts"
 
@@ -154,12 +160,17 @@ class Runner:
         write_json(self.public / "platform.json",
                    {"online": online, "heartbeat": time.time(), "updated_utc": utc(),
                     "environment": "local", "project": self.docker.project, "upstream": "http://origin",
-                    "cache_modes": self.cache_state, "inventory": self.inventory,
+                    "cache_modes": self.cache_state, "inventory": self.inventory, "netem": self.capabilities,
                     "active": None if not active else {"id": active["id"], "state": active["state"],
-                                                        "mode": active["mode"], "browser_allowed": active["browser_allowed"]}})
+                                                        "mode": active["mode"], "browser_allowed": active["browser_allowed"],
+                                                        "demand_epoch": active.get("demand_epoch")}})
 
     def preflight(self, job):
         self.inventory = self.docker.verify()
+        if self.netem and self.capabilities["available"]:
+            if self.netem.verify()["profile"] is not None:
+                raise RuntimeError("Recuperação obrigatória antes de preparar a rodada.")
+            job.log("network_preflight_verified", treatment="baseline")
         if self.pipe.call("health").get("status") != "ok":
             raise RuntimeError("Gerador local indisponível.")
         probes = []
@@ -184,7 +195,7 @@ class Runner:
             return json.load(response)
 
     def sampling(self, job):
-        samples = []
+        samples, controller = [], {}
         while not job.collect_stop.is_set():
             started = time.monotonic()
             try:
@@ -194,6 +205,17 @@ class Runner:
             samples.append(sample)
             write_json(job.root / "resources.json", {"method": "docker stats --no-stream",
                        "requested_interval_s": SAMPLE_INTERVAL, "samples": samples})
+            timeline = job.timeline
+            if timeline and timeline.epoch and job.state["state"] == "running":
+                try:
+                    view = self.controller_dashboard()
+                    row = {"utc": utc(), "offset_s": time.monotonic()-timeline.epoch["monotonic_s"],
+                           "edges": view["edges"], "decisions": view["decisions"]}
+                except ERRORS as error:
+                    row = {"utc": utc(), "error": note(error), "edges": None}
+                rows = controller.setdefault(timeline.file.parent, [])
+                rows.append(row)
+                write_json(timeline.file.parent / "controller.json", rows)
             job.collect_stop.wait(max(.1, SAMPLE_INTERVAL-(time.monotonic()-started)))
 
     def collect_engine(self, engine_id, path):
@@ -259,6 +281,7 @@ class Runner:
         started = utc()
         suffix = job.id + "-" + str(index)
         models = {}
+        network = None
         try:
             job.update("preparing", round=index, live=None)
             job.check()
@@ -301,9 +324,26 @@ class Runner:
             write_json(part / "baseline.json", {"utc": utc(), "cache": cache, "health": self.inventory,
                                                "connections": pool,
                                                "objects_prepared": len(read_json(part / "warm.json", [])) // 2})
+            # Preparação, warm-up e retirada dos pools terminam em baseline.
+            if self.netem and job.spec["schema_version"] == 2:
+                network = job.timeline = NetworkRound(self.netem, job, part)
+                try:
+                    network.prepare()
+                except ERRORS as error:
+                    network.error = note(error)
+                    network.event("error", detail=network.error)
+                    raise
             job.check()
-            job.update("running")
+            if network:
+                network.release()
+            job.update("running", demand_epoch=network.epoch if network else None)
             self.run_engine(job, suffix, raw, part, frozen=trace)
+            if network and (network.plan or job.spec["browser"]):
+                # O navegador e a agenda podem continuar após a última tentativa virtual.
+                deadline = network.epoch["monotonic_s"] + network.limit
+                while time.monotonic() < deadline:
+                    job.check()
+                    job.cancel.wait(min(.15, max(0, deadline-time.monotonic())))
             if condition == "R":
                 view = self.controller_dashboard()
                 decisions = [row for row in view["decisions"] if row["run_id"] == suffix]
@@ -311,16 +351,24 @@ class Runner:
                                                   "settings": view["settings"]})
         finally:
             job.update("stopping")
+            network_error = None
+            if network:
+                try:
+                    network.finish()
+                except ERRORS as error:
+                    network_error = error
+                finally:
+                    job.timeline = None
             server_logs(self.docker, started, part)
             outcome = attribution(part, job.spec, models)
             summary = read_json(part / "summary.json")
-            prior = job.spec.get("baseline_id")
-            base = read_json(self.public / "runs" / (prior or "missing") / f"r{index}" / "attribution.json")
-            base_state = read_json(self.public / "runs" / (prior or "missing") / "state.json", {})
-            comparison = offload(base, outcome) if base_state.get("condition") == "A" and base_state.get("state") == "completed" else None
-            job.state["rounds"].append({"index": index, "summary": summary, "attribution": outcome, "offload": comparison})
+            job.state["rounds"].append({"index": index, "summary": summary, "attribution": outcome, "offload": None})
             job.update()
-        if job.spec["mode"] == "scientific" and (outcome["comparison_key"] is None or
+            if network_error:
+                raise network_error
+        if network and not read_json(part / "network.json").get("complete"):
+            raise RuntimeError("O tratamento de rede não cobriu a janela declarada.")
+        if job.spec["mode"] == "scientific" and (outcome.get("demand_key") is None or
                 outcome["cache_observed_expected"] is False):
             raise RuntimeError("A demanda ou o estado efetivo do cache não satisfaz o protocolo congelado.")
 
@@ -349,7 +397,19 @@ class Runner:
             finally:
                 job.collect_stop.set()
                 collector.join()
-                job.update(state, reason=reason, active_engine=None, ended_utc=utc(), cache_restored=restored)
+                net_restored = not self.netem or not self.netem.state.exists()
+                if not net_restored:
+                    state, reason = "failed", "Restauração NetEm pendente. Use serve --recover."
+                    self.stop_flag.set()
+                if state == "completed" and (prior := job.spec.get("baseline_id")):
+                    root = self.public / "runs" / prior
+                    base_state = read_json(root / "state.json", {})
+                    if base_state.get("state") == "completed" and base_state.get("condition") == "A":
+                        for row in job.state["rounds"]:
+                            base = read_json(root / f"r{row['index']}" / "attribution.json")
+                            row["offload"] = offload(base, row["attribution"])
+                job.update(state, reason=reason, active_engine=None, ended_utc=utc(), cache_restored=restored,
+                           network_restored=net_restored)
 
     def handle(self, raw):
         data = command(raw)
@@ -357,30 +417,43 @@ class Runner:
         if op == "submit":
             if self.worker and self.worker.is_alive():
                 raise ValueError("Já existe execução no laboratório.")
+            supports_network(data["scenario"]["network_plan"], self.capabilities)
             self.job = Job(self.root, data["scenario"])
             self.worker = threading.Thread(target=self.run_job, args=(self.job,))
             self.worker.start()
             return {"id": self.job.id}
-        if not self.job or self.job.id != data["run_id"] or not self.worker.is_alive():
+        if not self.job or self.job.id != data["run_id"]:
             raise ValueError("Execução não está ativa.")
         job = self.job
-        if op == "cancel":
-            job.log("cancel_requested")
-            job.cancel.set()
-            return {"state": "stopping", "id": job.id}
-        if job.spec["mode"] != "exploratory" or job.state["state"] != "running":
-            raise ValueError("Alterações exigem rodada exploratória em execução.")
         if op == "browser":
-            if not job.spec["browser"]:
+            if not job.spec["browser"] or job.state["state"] not in {"running", "stopping", *TERMINAL}:
                 raise ValueError("Reprodução não autorizada no plano.")
             data_file = job.root / "browser.json"
             values = read_json(data_file, [])
+            if any(row["session_id"] == data["payload"]["session_id"] for row in values):
+                return {"recorded": True}
             if len(values) >= 12:
                 raise ValueError("Limite de sessões reais desta rodada.")
             values.append({"utc": utc(), **data["payload"]})
             write_json(data_file, values)
             job.log("browser_observed", session_id=data["payload"]["session_id"])
             return {"recorded": True}
+        if not self.worker.is_alive():
+            raise ValueError("Execução não está ativa.")
+        if op == "cancel":
+            job.log("cancel_requested")
+            job.cancel.set()
+            return {"state": "stopping", "id": job.id}
+        if job.spec["mode"] != "exploratory" or job.state["state"] != "running":
+            raise ValueError("Alterações exigem rodada exploratória em execução.")
+        if op in ("network-apply", "network-reset"):
+            if not job.timeline:
+                raise ValueError("Intervenções exigem schema 2 e Runner com NetEm.")
+            profile = data.get("payload")
+            supports_network([profile] if profile else [], self.capabilities)
+            job.timeline.enqueue(profile)
+            job.log("network_intervention_queued", requested_profile=profile)
+            return {"queued": True}
         params = {"id": job.state["active_engine"], "group": data["group"]}
         if op == "add":
             params["payload"] = data["payload"]
@@ -434,18 +507,44 @@ class Runner:
                 except subprocess.CalledProcessError:
                     pass
             self.apply_cache("hls")
+            artifact = file.parent / f"r{data.get('round', 1)}" / "network.json"
+            network = read_json(artifact)
+            if network is not None:
+                network.update(complete=False, restored=True, error="Executor interrompido.")
+                network["events"].append({"event": "recovered", "utc": utc()})
+                # O artefato não recebe hash de tratamento utilizável para comparações.
+                network["effective_fingerprint"] = None
+                write_json(artifact, network)
             events = read_json(file.parent / "events.json", [])
             events.append({"utc": utc(), "state": "failed", "reason": "Executor interrompido antes da conclusão."})
             write_json(file.parent / "events.json", events)
-            data.update(state="failed", reason=events[-1]["reason"], active_engine=None, cache_restored=True,
+            data.update(state="failed", reason=events[-1]["reason"], active_engine=None, cache_restored=True, network_restored=True,
                         ended_utc=utc())
             write_json(file, data)
 
-    def serve(self, *, recovery=False, build=True):
+    def setup_netem(self, active):
+        work = self.root / "netem"
+        work.mkdir(mode=0o700, exist_ok=True)
+        self.netem = Lab(work, project=self.docker.project)
+        if active and self.netem.state.exists():
+            # Reutiliza o journal e os namespaces que sobreviveram ao SIGKILL.
+            self.netem.reset()
+        elif not active and self.netem.state.exists():
+            errors = self.netem.stop_helpers()
+            if errors:
+                raise RuntimeError(f"Auxiliares ainda ativos: {errors}")
+            # Sem serviços nem auxiliares, o namespace antigo já foi destruído.
+            self.netem.state.rename(work / f"retired-{uuid4().hex[:8]}.json")
+        errors = self.netem.stop_helpers()
+        if errors:
+            raise RuntimeError(f"Auxiliares da geração anterior: {errors}")
+
+    def serve(self, *, recovery=False, build=True, netem=False):
         with (self.root / "executor.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             pending = self.interrupted()
-            if pending and not recovery:
+            old_netem = (self.root / "netem" / "profile.json").exists()
+            if (pending or old_netem) and not recovery:
                 raise ValueError("Há execução interrompida. Use serve --recover no mesmo workspace.")
             self.status(False)
             active = bool(self.docker.dc("ps", "-q").stdout.split())
@@ -454,6 +553,8 @@ class Runner:
             controlled = False
             try:
                 controlled = True
+                if netem or old_netem or active and (self.root / "netem").is_dir():
+                    self.setup_netem(active)
                 if not active:
                     self.docker.initialize(build)
                 self.inventory = self.docker.verify()
@@ -471,6 +572,9 @@ class Runner:
                         time.sleep(.25)
                 if pending:
                     self.recover(pending)
+                if netem:
+                    self.netem.attach({role: row["id"] for role, row in self.docker.ids.items()}, str(self.fixture))
+                    self.capabilities = self.netem.capabilities()
                 print(f"Laboratório local http://127.0.0.1:8090 · {self.root}", flush=True)
                 while not self.stop_flag.is_set():
                     self.status()
@@ -486,7 +590,13 @@ class Runner:
                         self.pipe.close()
                 finally:
                     if controlled:
-                        self.docker.stop()
+                        try:
+                            if self.netem:
+                                errors = self.netem.stop_helpers()
+                                if errors:
+                                    raise RuntimeError(f"Parada de auxiliares incompleta: {errors}")
+                        finally:
+                            self.docker.stop()
 
 
 def note(error):
@@ -521,17 +631,21 @@ def cli():
     serve.add_argument("workspace")
     serve.add_argument("--recover", action="store_true")
     serve.add_argument("--no-build", action="store_true")
+    serve.add_argument("--netem", action="store_true", help="Habilita perfis locais na bridge do laboratório.")
     submit = sub.add_parser("submit")
     submit.add_argument("workspace")
     submit.add_argument("scenario")
     submit.add_argument("--wait", action="store_true")
-    for name in ("status", "cancel", "export", "group"):
+    for name in ("status", "cancel", "export", "group", "network"):
         task = sub.add_parser(name)
         task.add_argument("workspace")
         task.add_argument("id")
         if name == "export":
             task.add_argument("part")
             task.add_argument("file")
+        if name == "network":
+            task.add_argument("action", choices=("apply", "reset"))
+            task.add_argument("profile", nargs="?")
         if name == "group":
             task.add_argument("action", choices=("add", "resize", "stop"))
             task.add_argument("group")
@@ -545,7 +659,7 @@ def cli():
         runner = Runner(root)
         for mark in (signal.SIGINT, signal.SIGTERM):
             signal.signal(mark, lambda *_args: runner.stop_flag.set())
-        runner.serve(recovery=args.recover, build=not args.no_build)
+        runner.serve(recovery=args.recover, build=not args.no_build, netem=args.netem)
         return
     if args.op in ("status", "export"):
         if not ID.fullmatch(args.id):
@@ -563,6 +677,14 @@ def cli():
         raise ValueError("Executor local indisponível.")
     if args.op == "submit":
         data = {"op": "submit", "scenario": read_json(Path(args.scenario))}
+    elif args.op == "network":
+        data = {"op": "network-" + args.action, "run_id": args.id}
+        if args.action == "apply":
+            if not args.profile:
+                parser.error("Informe o perfil JSON.")
+            data["payload"] = read_json(Path(args.profile))
+        elif args.profile:
+            parser.error("Reset não recebe perfil.")
     elif args.op == "group":
         data = {"op": args.action, "run_id": args.id, "group": args.group}
         if args.action == "add":

@@ -118,3 +118,8 @@ A condição científica R isola seleção inicial e afinidade. Seis sessões de
 ## Caminhos calibrados na 05.1
 
 O diagnóstico de mídia do gerador usa o mesmo caminho do cliente Python. O caminho correspondente ao navegador entra pela mesma porta de loopback que o HLS. Ambos passam pelas filas NetEm quando o par selecionado pertence à classe cliente. A sonda sem cache atravessa também Edge–Origin. Os testes da 05.1 mantêm os pesos e as regras de roteamento. [Topologia e calibração](network-emulation.md)
+
+
+## Streaming e observações durante uma agenda NetEm
+
+A 05.2 mostra o perfil confirmado junto às informações do Controller. As latências, estados de entrega, sessões e decisões permanecem derivados das sondas e observações reais. Os perfis não escrevem latência artificial no algoritmo. A série arquivada conserva as classes interna, navegador e gerador e suas idades. [Enlace observado, janelas e limites](network-integration.md#medições-e-limites)

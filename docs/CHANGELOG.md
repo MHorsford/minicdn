@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-29 — 05.2
+
+- Integra NetEm ao workspace do Runner e mantém a CLI 05.1 para sondas dirigidas.
+- Introduz cenário v2, agenda, intervenção exploratória e exportação de rede e QoE.
+- Separa preparação, tratamento efetivo e comparações de rede. [Manual](network-integration.md)
+
 ## 2026-11-29 — 05.1
 
 - Adiciona perfis por enlace e CLI de NetEm restrita ao laboratório local.

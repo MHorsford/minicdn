@@ -141,6 +141,7 @@ function render() {
   if (!current) return;
   const s = current.summary();
   $("startup").textContent = format(s.startup_ms, " ms");
+  $("first-frame").textContent = format(s.first_frame_ms, " ms");
   $("buffer").textContent = format(s.buffer_seconds, " s");
   $("stalls").textContent = format(s.stall_count, "");
   $("stall-time").textContent = format(s.stall_seconds, " s");
@@ -259,13 +260,19 @@ function finish(status, detail) {
   teardown(player);
   if (player.route) void release(player);
   if (player.session.fields.experiment_id) {
-    const summary = player.session.summary();
-    const {startup_ms, stall_count, stall_seconds, active_seconds, rebuffering_ratio_percent,
-      bytes_received, cache_statistics} = summary;
-    void reportPlayback(player.session.fields.experiment_id, {session_id: player.session.fields.session_id,
-      source_id: player.route?.edge_id ?? player.session.fields.selection.source_id,
-      run_id: player.session.fields.run_id, metrics: {startup_ms, stall_count, stall_seconds, active_seconds,
-        rebuffering_ratio_percent, bytes_received, cache_statistics}}).catch(() => {});
+    const session = player.session;
+    const summary = session.summary();
+    const keys = ["startup_ms", "first_frame_ms", "stall_count", "stall_seconds", "active_seconds",
+      "rebuffering_ratio_percent", "bytes_received", "cache_statistics", "avg_played_bitrate_bps",
+      "played_quality", "abr_estimate_bps", "quality_switches", "last_segment_throughput_bps"];
+    const stride = Math.max(1, Math.ceil(session.series.length / 128));
+    const series = session.series.filter((_, i) => i % stride === 0).map(row =>
+      [Math.round(row.offset_ms), row.buffer_s, row.bitrate_bps, row.abr_estimate_bps, row.goodput_bps, row.profile]);
+    const stalls = session.events.filter(row => row.type === "stall_end").slice(0,48)
+      .map(row => [Math.max(0, row.offset_ms-row.duration_ms), row.duration_ms]);
+    void reportPlayback(session.fields.experiment_id, {session_id: session.fields.session_id,
+      source_id: player.route?.edge_id ?? session.fields.selection.source_id, run_id: session.fields.run_id,
+      started_utc: session.utc, metrics: Object.fromEntries(keys.map(k => [k, summary[k]])), series, stalls}).catch(() => {});
   }
   $("idle").hidden = false;
   $("player-status").textContent = detail ?? (status === "ended" ? "Reprodução concluída." : "Sessão encerrada.");
@@ -346,7 +353,7 @@ async function start() {
     run_id: run, session_id: route?.session_id ?? crypto.randomUUID(), media_id: selected.id, media_version: asset.version,
     stream_type: selected.stream_type, selection: {policy: route?.policy ?? "manual", source_id: source.id,
       decision_id: route?.decision_id ?? null, reason: route?.reason ?? null},
-    quality, experiment_id: experiment.run, browser_cache_mode_requested: mode, browser_cache_mode: mode, browser_cache_policy: cachePolicy,
+    quality, experiment_id: experiment.run, experiment_network_epoch: experiment.network_epoch ?? null, browser_cache_mode_requested: mode, browser_cache_mode: mode, browser_cache_policy: cachePolicy,
     catalog_snapshot_utc: new Date(view.catalogAt).toISOString(),
     catalog_snapshot_stale: view.catalogError !== null, hls_js_version: globalThis.Hls.version,
   }, started);
@@ -524,6 +531,11 @@ video.addEventListener("pause", () => {
   if (activePlayer && !activePlayer.failing && !video.ended && !video.seeking) {
     activePlayer.session.suspend("paused", performance.now());
     $("player-status").textContent = "Em pausa.";
+  }
+});
+window.addEventListener("lab-playback-ended", event => {
+  if (activePlayer?.session.fields.experiment_id === event.detail) {
+    finish("stopped", "A janela de demanda terminou.");
   }
 });
 video.addEventListener("seeking", () => activePlayer?.session.suspend("seeking", performance.now()));

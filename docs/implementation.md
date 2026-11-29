@@ -187,3 +187,8 @@ Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB c
 ## 05.1 — CLI de NetEm
 
 `scripts/netem/profile.py` delimita campos, unidades, direções e peers. `Lab.identity` valida container, namespace, rede, MAC, IP e índice antes de `Lab.apply` instalar PRIO, classe NetEm e filtros. `Lab.verify` lê o estado efetivo do kernel. `Lab.reset` cruza o journal com o estado atual e remove a disciplina do próprio laboratório. `scripts/netem/measure.py` implementa as cargas TCP/UDP usadas junto às sondas ICMP do iputils. [Explicação, limites e recuperação](network-emulation.md)
+
+
+## 05.2 — Contrato, agenda e atribuição
+
+`portal/lab/netem_profile.py` valida o perfil v1 usado pela CLI 05.1 e pelo cenário v2 do Runner. `NetworkRound` em `scripts/experiment_network.py` serializa as mudanças e registra os marcos do kernel. `Lab.attach` reaproveita os namespaces verificados do workspace. `attribution()` diferencia a identidade do trace, o perfil solicitado, o tratamento verificado e a cobertura efetiva da demanda. O portal correlaciona a série de QoE do HLS.js ao marco de liberação da rodada. [Método e funções](network-integration.md)

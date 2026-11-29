@@ -122,10 +122,24 @@ def attribution(directory, spec, models):
     orig_counts, edge_counts = partition(origin), partition(edges)
     summary = read_json(directory / "summary.json", {})
     load = spec["load"]
-    compare_key = fingerprint({"trace": trace, "corpus": models, "seed": load["seed"],
-                               "limits": load["global_limits"], "destination_limits": load.get("destinations", {}),
-                               "timeout": load.get("timeout_s", 4), "retries": load.get("retries", 0),
-                               "retry_delay": load.get("retry_delay_s", .25), "network_effective": "baseline"})
+    comparable_demand = {"trace": trace, "corpus": models, "seed": load["seed"],
+                         "limits": load["global_limits"], "destination_limits": load.get("destinations", {}),
+                         "timeout": load.get("timeout_s", 4), "retries": load.get("retries", 0),
+                         "retry_delay": load.get("retry_delay_s", .25)}
+    network = read_json(directory / "network.json")
+    verified = (not spec.get("network_plan") if network is None else
+                network["complete"] and network.get("baseline_verified") and not network["manual_override"])
+    treatment = ("baseline" if network is None else network["effective_treatment"]) if verified else None
+    # A identidade do protocolo não congela o tempo real de trocas.
+    # A comparação estrita aceita baseline ou uma fila estática durante toda a demanda.
+    stable = treatment == "baseline"
+    if treatment and not stable and len(network["applied"]) == 1 and bounds:
+        applied = network["applied"][0]
+        restore = next((event for event in network["events"] if event["event"] == "restored"), None)
+        stable = bool(restore and applied["source"] == "initial" and
+                      datetime.fromisoformat(applied["confirmed"]["utc"]).timestamp() <= bounds[0] and
+                      datetime.fromisoformat(restore["started"]["utc"]).timestamp() >= bounds[1])
+    compare_key = fingerprint({**comparable_demand, "network_effective": treatment}) if stable else None
     upstream_expected = {row["request_id"] for row in edges
                          if row["request_id"] in demand and row.get("upstream_status")}
     upstream_logged = {row.get("via_edge_request_id") for row in origin}
@@ -136,6 +150,12 @@ def attribution(directory, spec, models):
     result = {"demand_start_utc": start, "demand_end_utc": finish, "origin": orig_counts, "edges": edge_counts,
               "cache_observed_expected": verifies if check else None,
               "comparison_key": compare_key if clean else None,
+              "demand_key": fingerprint(comparable_demand) if clean else None,
+              "network_effective": treatment,
+              "network_verified": verified,
+              "network_steady_for_demand": stable,
+              "network_requested_fingerprint": network["requested_fingerprint"] if network else fingerprint([]),
+              "network_effective_fingerprint": network["effective_fingerprint"] if network else None,
               "placement_key": placement_key(load) if clean else None,
               "upstream_responses_expected": len(upstream_expected),
               "upstream_responses_reconciled": len(upstream_expected & upstream_logged),
@@ -146,7 +166,8 @@ def attribution(directory, spec, models):
 
 
 def offload(baseline, current):
-    if not baseline or not current.get("comparison_key") or baseline.get("comparison_key") != current["comparison_key"]:
+    if (not baseline or not current.get("comparison_key") or baseline.get("comparison_key") != current["comparison_key"]
+            or any(row.get("network_effective", "baseline") != "baseline" for row in (baseline, current))):
         return None
     start = baseline["origin"]["demand"]
     end = current["origin"]["demand"]

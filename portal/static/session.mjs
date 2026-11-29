@@ -35,7 +35,7 @@ export function continuousBuffer(ranges, position) {
 export class Session {
   constructor(fields, start = performance.now()) {
     this.start = start;
-    this.utc = new Date().toISOString();
+    this.utc = new Date(performance.timeOrigin + start).toISOString();
     this.fields = fields;
     this.events = [];
     this.requests = [];
@@ -144,7 +144,10 @@ export class Session {
     this.position = position;
     if (now - this.seriesAt >= 450 && this.series.length < CAP) {
       this.seriesAt = now;
-      this.series.push({offset_ms: now-this.start, buffer_s: buffer, bitrate_bps: this.presented?.bitrate ?? null});
+      const lastSegment = this.requests.findLast(row => row.kind === "segment" && !row.error);
+      this.series.push({offset_ms: now-this.start, buffer_s: buffer, bitrate_bps: this.presented?.bitrate ?? null,
+        profile: this.presented?.profile ?? null, abr_estimate_bps: this.abrEstimate ?? null,
+        goodput_bps: lastSegment?.throughput_bps ?? null});
     }
     const valid = this.expect && !paused && !seeking && rate > 0;
     const last = this.last;

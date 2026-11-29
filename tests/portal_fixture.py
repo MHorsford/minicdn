@@ -18,16 +18,19 @@ def generate():
     from app.adaptive import transcode_adaptive
     from app.transcoder import transcode
 
-    settings = SimpleNamespace(threads=1, process_timeout=60, min_free=0, max_duration=30)
+    long = len(sys.argv) > 4 and sys.argv[4] == "netem"
+    duration, resolution = (64, "1280x720") if long else (8.4, "800x450")
+    settings = SimpleNamespace(threads=1, process_timeout=180 if long else 60,
+                               min_free=0, max_duration=70 if long else 30)
     source = FIXTURE / "source.mp4"
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-                    "-f", "lavfi", "-i", "testsrc2=s=800x450:r=30",
+                    "-f", "lavfi", "-i", f"testsrc2=s={resolution}:r=30",
                     "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
-                    "-t", "8.4", "-c:v", "libx264", "-threads:v", "1", "-preset", "ultrafast",
-                    "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)], check=True, timeout=30)
+                    "-t", str(duration), "-c:v", "libx264", "-threads:v", "1", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)], check=True, timeout=90 if long else 30)
     rows = []
     for index, (mode, encode, profile) in enumerate([
-        ("fixed", transcode, "360p"), ("adaptive", transcode_adaptive, "480p"),
+        ("fixed", transcode, "360p"), ("adaptive", transcode_adaptive, "720p" if long else "480p"),
     ], start=1):
         mid = f"{index:032x}"
         ver = sys.argv[3] if len(sys.argv) > 3 else FIXTURE.name.split(".")[-1].encode().hex().ljust(32, "0")[:32]

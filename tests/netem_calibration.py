@@ -102,7 +102,7 @@ def pings(lab):
     return rows
 
 
-def clocks(helpers):
+def clocks(helpers, roles):
     code = """
 import json,os
 from pathlib import Path
@@ -112,29 +112,30 @@ print(json.dumps({"boot":Path("/proc/sys/kernel/random/boot_id").read_text().str
                              if x.split()[0]=="monotonic")}))
 """
     return {role: json.loads(docker("exec",helpers[role],"python","-c",code))
-            for role in ("generator","edge1")}
+            for role in roles}
 
 
-def flow(lab, kind, count=250):
+def flow(lab, kind, count=250, *, source="generator", target="edge1"):
     helpers = lab.owners()["helpers"]
-    start_clocks = clocks(helpers) if kind=="udp" else None
+    roles = (source, target)
+    start_clocks = clocks(helpers, roles) if kind=="udp" else None
     script = ("python", "-u", "/measure.py")
-    receiver = subprocess.Popen(["docker", "exec", helpers["edge1"], *script,
-                                 "recv", kind, IPS["edge1"]],
+    receiver = subprocess.Popen(["docker", "exec", helpers[target], *script,
+                                 "recv", kind, IPS[target]],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=ENV)
     try:
         if not select.select([receiver.stdout], [], [], 6)[0]:
             raise RuntimeError("Receptor local sem prontidão.")
         if not json.loads(receiver.stdout.readline()).get("ready"):
             raise RuntimeError("Receptor local não ficou pronto.")
-        sent = json.loads(docker("exec", helpers["generator"], *script, "send", kind, IPS["edge1"],
+        sent = json.loads(docker("exec", helpers[source], *script, "send", kind, IPS[target],
                                  "--count", str(count), seconds=24))
         out, err = receiver.communicate(timeout=20)
         if receiver.returncode:
             raise RuntimeError(err)
         data = json.loads(out)
         return {"sender": sent, "receiver": data, "clocks_before": start_clocks,
-                "clocks_after": clocks(helpers) if kind=="udp" else None}
+                "clocks_after": clocks(helpers, roles) if kind=="udp" else None}
     finally:
         if receiver.poll() is None:
             # O receptor tem prazo próprio. A parada do projeto também encerra execs pendentes.

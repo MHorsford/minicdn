@@ -133,3 +133,8 @@ Para cache frio, diretórios e zonas exclusivos separam rodadas da zona comum. O
 **Decisão.** Reutilizar a bridge interna dedicada com PRIO e filtros IPv4 por peer para selecionar a fila NetEm em cada direção. A entrada TCP existente também usa IP reservado na bridge. A CLI valida identidade e faz rollback por handle.
 
 **Consequências.** Um perfil ativo por vez. Baseline em `noqueue`. Uma fila reversa de acesso pode receber tráfego de mais de uma classe de cliente. A administração conserva a primeira banda e recursos compartilhados ainda podem causar interferência. [Calibração e limites](network-emulation.md)
+
+
+## 05.2 — Perfil compartilhado, intervenção e comparabilidade
+
+O schema 1 do laboratório descrevia intenções em outra escala. O schema 2 referencia o contrato NetEm validado, e o histórico permanece legível. A agenda no Runner evita uma segunda orquestração e serializa a propriedade da fila. A presença de um perfil no plano tem significado diferente da sua confirmação e da observação HTTP. Por isso a comparação estrita exige estabilidade durante a demanda. O contraste de rede tem identificação própria. [Decisão e consequência metodológica](network-integration.md)

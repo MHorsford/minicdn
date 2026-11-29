@@ -13,8 +13,10 @@ import signal
 import subprocess
 import sys
 import time
+from uuid import uuid4
 
-from profile import IPS, Profile, read_profile
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from portal.lab.netem_profile import IPS, Profile, read_profile
 
 ROOT = Path(__file__).resolve().parents[2]
 LAB = "minicdn-loadgen-044_lab"
@@ -85,13 +87,21 @@ def namespace(container):
 
 
 class Lab:
-    def __init__(self, work):
+    def __init__(self, work, *, project=None):
         self.work = work.absolute()
-        if (self.work.is_symlink() or self.work.parent.resolve() != Path("/tmp")
-                or not MATCH.fullmatch(work.name) or self.work.stat().st_uid != os.getuid()
+        if (self.work.is_symlink() or not self.work.is_dir() or self.work.stat().st_uid != os.getuid()
                 or self.work.stat().st_mode & 0o077):
-            raise ValueError("Use um diretório privado do mktemp /tmp/minicdn-netem.XXXXXXXX.")
-        self.project = self.work.name.replace(".", "-").lower()
+            raise ValueError("Use um diretório privado para o controle de rede.")
+        if project is None:
+            if self.work.parent.resolve() != Path("/tmp") or not MATCH.fullmatch(work.name):
+                raise ValueError("Use mktemp /tmp/minicdn-netem.XXXXXXXX.")
+            project = self.work.name.replace(".", "-").lower()
+        elif not re.fullmatch(r"minicdn-experiment-[a-f0-9]{10}", project) or self.work.name != "netem":
+            raise ValueError("Projeto experimental fora do perímetro da emulação.")
+        self.project = project
+        self.integrated = self.work.name == "netem"
+        self.suffix = "-" + uuid4().hex[:8] if self.integrated else ""
+        self.caps = {"CAP_NET_ADMIN"} if self.integrated else {"CAP_NET_ADMIN", "CAP_NET_RAW"}
         self.state = self.work / "profile.json"
         self.inventory = self.work / "lab.json"
 
@@ -122,7 +132,7 @@ class Lab:
         return services
 
     def helper(self, role):
-        return f"{self.project}-{role}-tc"
+        return f"{self.project}-{role}-tc{self.suffix}"
 
     def start(self, fixture):
         if self.inventory.exists() or self.services():
@@ -142,27 +152,74 @@ class Lab:
             if any(docker("exec", ids[edge], "printenv", "EDGE_UPSTREAM") != "http://origin"
                    for edge in ("edge1", "edge2")):
                 raise RuntimeError("Upstream fora do Origin local.")
-            helpers = {}
-            for role in IPS:
-                name = self.helper(role)
-                helpers[role] = docker("run", "-d", "--init", "--name", name,
-                                       "--label", f"{LABEL}={self.project}", "--label", f"{LABEL}.role={role}",
-                                       "--network", "container:" + ids[role], "--pull", "never",
-                                       "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
-                                       "--read-only", "--security-opt", "no-new-privileges",
-                                       "--memory", "48m", "--cpus", ".25", "--pids-limit", "20",
-                                       "-e", "TC_LIB_DIR=/tools", "-v", f"{self.work}/tools:/tools:ro",
-                                       "-v", f"{ROOT}/scripts/netem/measure.py:/measure.py:ro",
-                                       IMAGE, "sleep", "1800")
-            write(self.inventory, {"fixture": str(fixture), "project": self.project,
-                                   "ids": ids, "helpers": helpers})
-            self.log("started", interfaces={role: self.identity(role) for role in IPS})
+            self.attach(ids, str(fixture))
         except BaseException:
             try:
                 self.stop()
             except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                 self.log("start_cleanup_error", detail=str(error))
             raise
+
+    def attach(self, ids, fixture):
+        self.topology(ids)
+        if not (self.work / "tools").is_dir():
+            prepare_tools(self.work / "tools")
+        helpers = {}
+        write(self.inventory, {"fixture": fixture, "project": self.project, "ids": ids, "helpers": helpers})
+        for role in IPS:
+            name = self.helper(role)
+            helpers[role] = docker("run", "-d", "--init", "--name", name,
+                                   "--label", f"{LABEL}={self.project}", "--label", f"{LABEL}.role={role}",
+                                   "--network", "container:" + ids[role], "--pull", "never",
+                                   "--cap-drop", "ALL", *(arg for cap in sorted(self.caps) for arg in ("--cap-add", cap)),
+                                   "--read-only", "--security-opt", "no-new-privileges",
+                                   "--memory", "48m", "--cpus", ".25", "--pids-limit", "20",
+                                   "-e", "TC_LIB_DIR=/tools", "-v", f"{self.work}/tools:/tools:ro",
+                                   "-v", f"{ROOT}/scripts/netem/measure.py:/measure.py:ro",
+                                   IMAGE, "sleep", "1800")
+            write(self.inventory, {"fixture": fixture, "project": self.project,
+                                   "ids": ids, "helpers": helpers})
+        self.log("started", interfaces={role: self.identity(role) for role in IPS})
+
+    def capabilities(self):
+        tools = self.owners()["helpers"]["origin"]
+        # "help" é processado pelo parser, sem instalar fila.
+        result = subprocess.run(["docker", "exec", tools, "/tools/ld-linux-x86-64.so.2",
+                                 "--library-path", "/tools", "/tools/tc", "qdisc", "add",
+                                 "dev", "lo", "root", "netem", "help"],
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=12, env=ENV)
+        usage = result.stdout + result.stderr
+        if "netem" not in usage or "PACKETS" not in usage:
+            raise RuntimeError("O utilitário tc não confirmou o suporte de sintaxe NetEm.")
+        seed_syntax = bool(re.search(r"\bseed\s", usage, re.I))
+        script = """
+set -eu
+tc() { /tools/ld-linux-x86-64.so.2 --library-path /tools /tools/tc "$@"; }
+tc qdisc add dev lo root handle 510: prio bands 2 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+tc qdisc add dev lo parent 510:2 handle 511: netem delay 1ms rate 5mbit limit 100
+tc filter add dev lo parent 510: protocol ip pref 1 u32 match ip dst 127.0.0.1/32 flowid 510:2
+if [ "$1" = yes ] && tc qdisc change dev lo parent 510:2 handle 511: netem loss random 1% seed 52; then
+    echo seed-confirmed
+fi
+tc qdisc del dev lo root handle 510:
+"""
+        probe = f"{self.project}-netem-probe-{uuid4().hex[:8]}"
+        try:
+            result = docker("run", "--rm", "--name", probe, "--network", "none", "--pull", "never",
+                            "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--read-only",
+                            "--security-opt", "no-new-privileges", "--memory", "48m", "--pids-limit", "12",
+                            "-v", f"{self.work}/tools:/tools:ro", IMAGE, "sh", "-c", script,
+                            "probe", "yes" if seed_syntax else "no")
+        except BaseException:
+            try:
+                docker("stop", "-t", "1", probe)
+            except (RuntimeError, OSError, subprocess.SubprocessError):
+                pass
+            raise
+        info = self.verify()
+        return {"available": True, "seed_supported": "seed-confirmed" in result.splitlines(),
+                "tc_version": self.helper_exec(tools, "tc", "-V"), "baseline_verified": info["profile"] is None}
+
 
     def topology(self, ids):
         networks = json.loads(docker("network", "inspect", LAB, INGRESS))
@@ -193,7 +250,7 @@ class Lab:
                 or set(endpoint["NetworkSettings"]["Networks"]) != ({LAB, INGRESS} if role == "ingress" else {LAB})
                 or labels.get(LABEL) != self.project or labels.get(LABEL + ".role") != role
                 or host["NetworkMode"] != "container:" + target or host["Privileged"]
-                or set(host["CapAdd"]) != {"CAP_NET_ADMIN", "CAP_NET_RAW"}
+                or set(host["CapAdd"]) != self.caps
                 or set(host["CapDrop"]) != {"ALL"} or not endpoint["State"]["Running"]
                 or not tool["State"]["Running"]):
             raise RuntimeError("Recusado: identidade do endpoint ou do auxiliar divergente.")
@@ -338,7 +395,7 @@ class Lab:
             raise RuntimeError(f"Restauração incompleta, journal preservado: {errors}")
         self.state.unlink()
         self.log("restored", previous=previous)
-        return {"restored": True, "changed": True}
+        return {"restored": True, "changed": True, "previous": previous}
 
     def stop(self):
         if not self.inventory.exists():
@@ -347,17 +404,7 @@ class Lab:
             self.reset()
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             self.log("stop_recovery", detail=str(error))
-        errors = {}
-        for role in reversed(IPS):
-            try:
-                ids = docker("ps", "-q", "--filter", f"label={LABEL}={self.project}",
-                             "--filter", f"label={LABEL}.role={role}").split()
-                if len(ids) > 1:
-                    raise RuntimeError("Auxiliar duplicado, intervenção manual necessária.")
-                if ids:
-                    docker("stop", "-t", "2", ids[0], seconds=12)
-            except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-                errors[role] = str(error)
+        errors = self.stop_helpers()
         # Os namespaces perdem suas qdiscs quando deixam de existir. Volumes ficam intactos.
         try:
             self.compose(self.owners()["fixture"], "stop", "-t", "6", seconds=45)
@@ -370,6 +417,21 @@ class Lab:
             self.log("stop_error", errors=errors)
             raise RuntimeError(f"Parada incompleta: {errors}")
         self.log("stopped")
+
+
+    def stop_helpers(self):
+        errors = {}
+        for role in reversed(IPS):
+            try:
+                ids = docker("ps", "-q", "--filter", f"label={LABEL}={self.project}",
+                             "--filter", f"label={LABEL}.role={role}").split()
+                if len(ids) > 1:
+                    raise RuntimeError("Auxiliar duplicado, intervenção manual necessária.")
+                if ids:
+                    docker("stop", "-t", "2", ids[0], seconds=12)
+            except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+                errors[role] = str(error)
+        return errors
 
 
 def lease(state):

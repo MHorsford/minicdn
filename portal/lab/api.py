@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse
 
 from controller.api import identity
-from .contract import ID, MAX_JSON, heartbeat_fresh, read_json, scenario, send
+from .contract import ID, MAX_JSON, heartbeat_fresh, read_json, scenario, send, supports_network
 
 ROOT = Path("/experiments")
 INBOX = Path("/experiment-inbox")
@@ -15,7 +15,7 @@ RUN_FILES = {"scenario.json", "state.json", "events.json", "resources.json", "br
 ROUND_FILES = {"manifest.json", "trace.json", "summary.json", "requests.jsonl", "requests.json",
                "requests.csv", "resources.json", "events.json", "clients.json", "corpus.json",
                "warm.json", "origin.jsonl", "edges.jsonl", "attribution.json", "baseline.json",
-               "cache.json"}
+               "cache.json", "network.json", "controller.json", "routing.json"}
 
 
 def guard(request):
@@ -56,6 +56,7 @@ def install(app):
         data = await payload(request)
         try:
             clean, budget = scenario(data)
+            supports_network(clean["network_plan"], read_json(ROOT / "platform.json", {}).get("netem", {}))
             return {"scenario": clean, "budget": budget}
         except (TypeError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from exc

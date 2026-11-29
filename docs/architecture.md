@@ -233,3 +233,24 @@ O modo de reprodução pertence ao cliente. Em Experimental, o navegador atraves
 ## 05.1 — Emulação por enlace no laboratório
 
 A bridge interna da 04.5 recebe filtros por destino nas interfaces dos endpoints selecionados. Cada sentido tem uma fila de saída. Os processos do Origin, dos Edges, do gerador e do plano de controle seguem as mesmas rotas. A entrada TCP existente para o navegador preserva as portas de loopback. O portal e os serviços de mídia permanecem sem NET_ADMIN. Auxiliares locais compartilham apenas os namespaces correspondentes e são controlados por uma CLI do operador. [Topologia, segurança e calibração](network-emulation.md)
+
+
+## 05.2 — Agenda de rede no plano de controle
+
+```mermaid
+sequenceDiagram
+    participant P as Portal ou CLI
+    participant R as Runner do workspace
+    participant N as Auxiliares NetEm
+    participant E as Gerador e tráfego HLS
+    P->>R: Cenário v2 no spool
+    R->>R: Preflight e aquecimento em baseline
+    R->>N: Perfil inicial
+    N-->>R: Filtros e filas confirmados
+    R->>E: Libera demanda
+    R->>N: Restaura e aplica transições sequenciais
+    E-->>R: Telemetria HTTP e de reprodução
+    R->>N: Restaura baseline
+```
+
+Os auxiliares ficam nos namespaces do mesmo projeto Docker. O Controller observa tráfego real pelas rotas da 04.5. O portal conserva acesso restrito ao spool e a dados de observação. [Contrato e ciclo de vida](network-integration.md)

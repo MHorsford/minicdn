@@ -131,3 +131,8 @@ O inventário de encerramento registrou as duas bridges sem endpoints do laborat
 **Por que medir perda em UDP?** Os números de sequência permitem confrontar datagramas enviados e recebidos com os drops da fila. O TCP pode retransmitir e entregar todos os bytes mesmo quando houve descarte de pacotes.
 
 **Quando é necessário trocar de ambiente?** Se o probe não instalar NetEm e demonstrar o efeito no RTT, a alternativa é uma VM Linux isolada com suporte a NetEm, PRIO e U32 verificado. Ela deve repetir os mesmos controles antes de uma campanha. Os nomes e endereços do laboratório continuam reservados no ambiente escolhido.
+
+
+## Integração com o laboratório na 05.2
+
+Para programar eventos e coletar resultados junto à telemetria, use o mesmo Experiment Runner com `--netem`. A CLI independente acima permanece útil para reproduzir a calibração da 05.1. [Agenda e recuperação no Runner](network-integration.md)

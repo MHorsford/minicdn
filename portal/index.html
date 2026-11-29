@@ -50,6 +50,7 @@
             </div>
             <p id="playback-mode-status" class="annotation" role="status">Experimental selecionado. A fonte será verificada ao iniciar.</p>
             <p id="route-detail" class="annotation" hidden></p>
+            <p id="stream-network" class="annotation" hidden></p>
             <p id="media-details" class="annotation" hidden></p>
             <div class="actions">
               <button id="start" type="button" disabled>Iniciar sessão</button>
@@ -62,6 +63,7 @@
           <h2 id="metrics-title">Métricas da sessão</h2>
           <dl class="metrics">
             <div><dt>Tempo para iniciar</dt><dd id="startup">—</dd></div>
+            <div><dt>Primeiro quadro</dt><dd id="first-frame">—</dd></div>
             <div><dt>Buffer contínuo</dt><dd id="buffer">—</dd></div>
             <div><dt>Interrupções</dt><dd id="stalls">—</dd></div>
             <div><dt>Tempo em interrupção</dt><dd id="stall-time">—</dd></div>
@@ -103,6 +105,7 @@
     </section>
     <section id="infraestrutura" class="area" hidden>
       <header class="intro"><div><h1>Infraestrutura CDN</h1><p id="infra-status" role="status">Aguardando o Controller local.</p></div></header>
+      <p id="infra-network" class="annotation" hidden></p>
       <div id="edge-cards" class="edge-cards"></div>
       <section class="panel timeline" aria-labelledby="decision-title">
         <h2 id="decision-title">Decisões de roteamento</h2>
@@ -172,7 +175,31 @@
           <ol id="lab-timeline" class="history-items"></ol>
           <div class="actions"><button id="lab-cancel" class="quiet" disabled>Cancelar execução</button></div>
           <h3>Condições de rede</h3>
-          <p class="annotation">Cliente–Edge 01, Cliente–Edge 02, Edge 01–Origin e Edge 02–Origin. A emulação por enlace está planejada para a Fase 05.</p>
+          <p id="network-status" class="annotation" role="status">Emulação disponível no Runner local com NetEm.</p>
+          <fieldset id="network-editor" disabled>
+            <legend>Perfil de rede</legend>
+            <div class="form-grid">
+              <label>Predefinição<select id="network-preset"><option value="">Personalizado</option><option value="baseline">Baseline livre</option><option value="delay">Atraso de 25 ms por sentido</option><option value="rate">Entrega a 2 Mb/s</option><option value="jitter">Jitter normal de 10 ms</option><option value="loss">Perda de 1%</option></select></label>
+              <label>Enlace<select id="network-link"><option value="client-edge-01">Cliente–Edge 01</option><option value="client-edge-02">Cliente–Edge 02</option><option value="client-origin">Cliente–Origin direto</option><option value="edge-01-origin">Edge 01–Origin</option><option value="edge-02-origin">Edge 02–Origin</option></select></label>
+              <label>Sentido<select id="network-direction"><option value="both">Ida e volta</option><option value="forward">Do primeiro para o segundo</option><option value="reverse">Do segundo para o primeiro</option></select></label>
+              <label>Atraso adicional por sentido (ms)<input id="network-delay" type="number" min="0" max="1000" step="any" value="0"></label>
+              <label>Jitter (ms)<input id="network-jitter" type="number" min="0" max="300" step="any" value="0"></label>
+              <label>Distribuição<select id="network-distribution"><option value="uniform">Uniforme</option><option value="normal">Normal</option></select></label>
+              <label>Perda (%)<input id="network-loss" type="number" min="0" max="10" step="any" value="0"></label>
+              <label>Banda agregada (Mb/s)<input id="network-rate" type="number" min="1" max="100" placeholder="Livre"></label>
+              <label>Fila (pacotes)<input id="network-queue" type="number" min="20" max="10000" value="1000"></label>
+              <label>Duração (s)<input id="network-duration" type="number" min="1" max="180" step="any" value="10"></label>
+              <label>Offset da demanda (s)<input id="network-offset" type="number" min="0" max="120" step="any" value="0"></label>
+              <label id="network-seed-wrap" hidden>Seed NetEm<input id="network-seed" type="number" min="0" max="4294967295" placeholder="Padrão do kernel"></label>
+            </div>
+            <p id="network-nominal" class="annotation"></p>
+            <div class="actions">
+              <button id="network-add" type="button" class="quiet">Programar evento</button>
+              <button id="network-apply" type="button" class="quiet" disabled>Aplicar durante exploração</button>
+              <button id="network-reset" type="button" class="quiet" disabled>Restaurar baseline</button>
+            </div>
+            <ol id="network-plan" class="history-items"></ol>
+          </fieldset>
         </section>
       </div>
     </section>
