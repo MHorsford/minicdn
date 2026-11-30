@@ -456,3 +456,35 @@ O inventário 05.2 encerrou com zero contêineres ativos e zero processos de tes
 | N06 | PASSOU | Contrato e correlação (3), portal (7), Controller (6), sintaxe e inventário. |
 
 A leitura dos arquivos de Runner comprova a restauração das rodadas persistentes. Os 345 objetos da passagem volátil foram conciliados separadamente e ficam fora da análise principal. A meta de 2 s nas transições não foi atingida. O contraste temporal permanece piloto. [Método, resultados e comandos de reprodução](network-campaign.md)
+
+## Fase 05.4 — Operação integrada com a VPS
+
+Ensaio de leitura em 30/11/2026, Debian WSL2, Docker Engine 29.9.3 e Compose v5.7.1. Um único consumidor no teste, sem Chrome contra a VPS. O mesmo manifesto e o mesmo segmento obtiveram HTTP 200 e o mesmo SHA-256 via gateway direto e via os dois Edges. A segunda leitura no Edge 01 observou HIT. O catálogo retornou duas publicações e uma sessão do Controller recebeu Edge 01 pela política Adaptativa. Os 41 GET/HEAD WAN obtiveram 200. O gateway registrou 13.736.495 bytes de corpo e 16.423.471 bytes contabilizados, 15,66 MiB. Decorreram aproximadamente 233 s da abertura à última leitura do orçamento. Nenhum comando administrativo foi executado na VPS.
+
+| Condição | Rota | Demanda concluída | Estado observado |
+|---|---|---:|---|
+| A | Gateway direto | 3/3 | Sem cache Edge |
+| B | Edge 01 | 3/3 | 3 DISABLED |
+| C | Edge 01 | 3/3 | 3 MISS |
+| D | Edge 01 | 3/3 | 3 HIT |
+
+Cada rodada transferiu 1.454.867 bytes na demanda, com o mesmo conjunto de objetos. A condição C recebeu mais 25 ms nominais no sentido de entrega gateway → Edge 01. O kernel confirmou a fila antes da demanda. Em 20 s, a fila registrou 1.533.135 bytes e 1.095 pacotes, sem drops, e foi retirada ao fim da janela. C demonstra aplicação e restauração desse enlace. Como C tem tratamento de rede diferente, a tabela é evidência funcional e não estima o efeito isolado do cache. As quatro rodadas registraram restauração de rede/cache e exportaram JSON por HTTP 200. A latência medida incorpora o limitador WAN.
+
+| Gate | Situação | Evidência e alcance |
+|---|---|---|
+| U01 | APROVADO | `./start.sh` abriu 8090 e API local confirmou seis serviços, sem aplicação Origin ou catálogo locais. |
+| U02 | APROVADO no recorte HTTP | O portal serviu as cinco áreas e as APIs de catálogo, seleção, execução e histórico. A validação visual com reprodução WAN está no U04. |
+| U03 | APROVADO | Catálogo remoto retornou duas publicações autorizadas. A mídia fixa usada foi escolhida no resultado real. |
+| U04 | PENDENTE | Manifesto e segmento iguais nas três rotas. Reprodução em Chrome de mídia WAN e ABR precisam de janela autorizada. |
+| U05 | APROVADO no recorte de seleção | API criou e liberou sessão Adaptativa, com decisão Edge 01 e HTTPS do Origin observado. |
+| U06 | APROVADO | Gerador entregou 12 objetos, com um consumidor por rodada e zero falhas. Maior concorrência fica fora deste recorte. |
+| U07 | APROVADO no recorte de API | As mesmas rotas do portal aceitaram e executaram os quatro planos e conservaram os recibos. |
+| U08 | PENDENTE | Uma das direções gateway → Edge teve fila, contadores e reset comprovados. Faltam verificações WAN dos outros pares e do tráfego do navegador. |
+| U09 | APROVADO | Quatro rodadas no histórico com exportação HTTP 200, corpus, trace, configuração e contadores persistidos. |
+| U10 | PENDENTE | Oito testes JS passaram. O replay dirigido reclassificou 49 esperas de 49 ao fornecer posição estacionária, usando tempos e buffer do arquivo histórico. Falta demonstrar a correção de stalls em uma nova reprodução real. |
+| U11 | APROVADO no encerramento | `./stop.sh` retornou sucesso e deixou os contêineres e auxiliares do perfil de teste parados. Nenhuma operação administrativa remota. |
+| U12 | APROVADO | Toda a janela WAN ocorreu sem Origin local, com alias interno para o gateway. |
+
+A API do laboratório devolveu 429 no catálogo antes da abertura da janela, sem tentativa WAN. Na inicialização foi corrigida uma falha de importação de `os` no Controller. O log inicial também registrou desconexões de leitura de snapshots locais. Após a janela, o Controller foi desacoplado da espera de admissão e o prazo da tentativa passou a abranger a resolução DNS e o estabelecimento TCP/TLS. Essas mudanças têm regressão local. A janela WAN ficou restrita à implementação observada naquela execução. Duas tentativas de regressão de reprodução em fixture local pararam na conexão CDP, antes da reprodução. Os contêineres e os navegadores de teste foram encerrados. Arquivos brutos sanitizados e inventário ficam no repositório acadêmico.
+
+[Procedimento e interpretação](wan-integration.md)

@@ -92,12 +92,13 @@ export class Session {
     this.status = "playing";
   }
 
-  wait(now, position = this.position) {
+  wait(now, position = this.position, {corroborated = false} = {}) {
     if (this.expect && this.firstPlaying !== null && this.pending == null) {
       this.pending = now;
       this.pendingPosition = position;
       this.event("waiting", {}, now);
     }
+    if (this.pending != null && corroborated) this.corroborated = true;
   }
 
   finishStall(now, reason) {
@@ -109,6 +110,7 @@ export class Session {
     this.pending = null;
     this.pendingPosition = null;
     this.confirmed = false;
+    this.corroborated = false;
   }
 
   suspend(type, now) {
@@ -167,7 +169,7 @@ export class Session {
       if (this.pending != null && (this.pendingPosition == null || position > this.pendingPosition + 0.012)) {
         this.finishStall(now, "progress");
       }
-    } else if (Math.abs(delta) <= 0.012 && buffer !== null && buffer <= LOW_BUFFER_S &&
+    } else if (Math.abs(delta) <= 0.012 && (this.corroborated || buffer !== null && buffer <= LOW_BUFFER_S) &&
                this.pending != null && !this.confirmed && now - this.pending >= STALL_MS) {
       this.confirmed = true;
       this.event("stall_start", {from_offset_ms: this.pending - this.start}, now);

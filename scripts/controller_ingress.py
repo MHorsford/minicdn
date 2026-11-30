@@ -1,5 +1,6 @@
 """Encaminha TCP do loopback Docker a portas fixas da bridge interna."""
 import asyncio
+import os
 import signal
 
 TARGETS = {
@@ -9,6 +10,8 @@ TARGETS = {
     47181: ("10.229.44.3", 80),        # Edge 01
     47182: ("10.229.44.4", 80),        # Edge 02
 }
+if os.getenv("EXPERIMENT_WAN") == "1":
+    TARGETS[47089] = TARGETS[47080]
 CAPACITY = 64
 
 

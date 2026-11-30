@@ -197,3 +197,7 @@ Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB c
 ## Scripts da campanha de rede
 
 `scripts/network_campaign/corpus.py` gera o HLS sintético e o manifesto criptográfico. `run.py` congela a matriz e supervisiona a CLI do Runner. `player.cjs` captura o Chrome e `browser.py` cruza IDs, caminhos, status e tamanhos. `analyze.py` preserva uma linha principal por run e gera figuras a partir de tabelas. Em `scripts/netem/lab.py`, `Lab.change_rate` registra a troca no journal, mantém a raiz e confirma a fila no kernel. [Procedimento e limites](network-campaign.md)
+
+## Perfil operacional WAN
+
+`scripts/platform.sh` supervisiona `scripts/experiment.py serve --recover`. `Docker.verify` verifica a topologia antes do tráfego. `scripts/wan_gateway.py` contém o contador persistente e a conexão HTTPS única. O catálogo, o corpus, o aquecimento e os HITs são diferenciados nos registros. [Percurso de uma requisição e funções](wan-integration.md)

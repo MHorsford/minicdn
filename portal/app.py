@@ -26,9 +26,10 @@ def source(value):
     return value
 
 
+wan = os.getenv("EXPERIMENT_WAN") == "1"
 catalog_origin = source(os.getenv("PORTAL_CATALOG_ORIGIN", ""))
 sources = [
-    {"id": "origin", "label": "Origin direto", "url": source(os.getenv("PORTAL_DIRECT_ORIGIN") or catalog_origin)},
+    {"id": "origin", "label": "Origin VPS via gateway" if wan else "Origin direto", "url": source(os.getenv("PORTAL_DIRECT_ORIGIN") or catalog_origin)},
     {"id": "edge-01", "label": "Edge 01", "url": source(os.getenv("PORTAL_EDGE_01", "http://127.0.0.1:8081"))},
     {"id": "edge-02", "label": "Edge 02", "url": source(os.getenv("PORTAL_EDGE_02", "http://127.0.0.1:8082"))},
 ]
@@ -68,7 +69,7 @@ def home():
 @app.get("/config.json")
 def config():
     return {"catalog_origin": catalog_origin, "sources": sources, "controller": controller_enabled,
-            "experiment": experiment_enabled, "environment": "local" if controller_enabled else "normal"}
+            "experiment": experiment_enabled, "environment": "wan" if wan else "local" if controller_enabled else "normal"}
 
 
 @app.get("/healthz")

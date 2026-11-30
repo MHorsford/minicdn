@@ -15,7 +15,7 @@ RUN_FILES = {"scenario.json", "state.json", "events.json", "resources.json", "br
 ROUND_FILES = {"manifest.json", "trace.json", "summary.json", "requests.jsonl", "requests.json",
                "requests.csv", "resources.json", "events.json", "clients.json", "corpus.json",
                "warm.json", "origin.jsonl", "edges.jsonl", "attribution.json", "baseline.json",
-               "cache.json", "network.json", "controller.json", "routing.json"}
+               "cache.json", "network.json", "controller.json", "routing.json", "wan.json"}
 
 
 def guard(request):
@@ -48,7 +48,7 @@ def install(app):
     async def platform(request: Request):
         guard(request)
         state = read_json(ROOT / "platform.json", {})
-        return {**state, "online": bool(heartbeat_fresh(ROOT)), "environment": "local"}
+        return {**state, "online": bool(heartbeat_fresh(ROOT)), "environment": state.get("environment", "local")}
 
     @app.post("/api/lab/scenario")
     async def validate(request: Request):
@@ -56,7 +56,10 @@ def install(app):
         data = await payload(request)
         try:
             clean, budget = scenario(data)
-            supports_network(clean["network_plan"], read_json(ROOT / "platform.json", {}).get("netem", {}))
+            platform = read_json(ROOT / "platform.json", {})
+            if clean["environment"] != platform.get("environment", "local"):
+                raise ValueError("O cenário não corresponde ao ambiente selecionado.")
+            supports_network(clean["network_plan"], platform.get("netem", {}))
             return {"scenario": clean, "budget": budget}
         except (TypeError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from exc

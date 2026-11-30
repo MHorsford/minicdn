@@ -18,8 +18,8 @@ PORTS = {"origin": 47080, "edge-01": 47181, "edge-02": 47182}
 BINDINGS = {8090, 47080, 47089, 47181, 47182}
 
 
-def http_get(port, path, *, method="GET", limit=1024*1024, digest=None, cancel=lambda: None):
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+def http_get(port, path, *, method="GET", limit=1024*1024, digest=None, cancel=lambda: None, timeout=2):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     buf = bytearray()
     size = 0
     try:
@@ -40,15 +40,19 @@ def http_get(port, path, *, method="GET", limit=1024*1024, digest=None, cancel=l
 
 
 class Docker:
-    def __init__(self, workspace, project, fixture):
+    def __init__(self, workspace, project, fixture, wan=None, portal_port=8090):
         if not re.fullmatch(r"minicdn-experiment-[a-f0-9]{10}", project):
             raise ValueError("Projeto Docker fora do perímetro.")
-        self.workspace, self.project = workspace, project
+        self.workspace, self.project, self.wan = workspace, project, wan
+        self.portal_port = portal_port
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith(("DOCKER_", "COMPOSE_"))}
-        self.env.update(DOCKER_HOST=DOCKER[-1], LOAD_FIXTURE=str(fixture), EXPERIMENT_ROOT=str(workspace))
+        self.env.update(DOCKER_HOST=DOCKER[-1], LOAD_FIXTURE=str(fixture or workspace), EXPERIMENT_ROOT=str(workspace), EXPERIMENT_PORTAL_PORT=str(portal_port))
         self.compose = (*DOCKER, "compose", "--env-file", "/dev/null", "-p", project,
                         "-f", "compose.loadgen.yml", "-f", "compose.controller.yml", "-f", "compose.experiment.yml")
+        if wan:
+            self.env.update(WAN_ORIGIN=wan, WAN_UID=str(os.getuid()), WAN_GID=str(os.getgid()))
+            self.compose += ("-f", "compose.wan.yml")
         self.ids = {}
 
     def run(self, *args, timeout=35, check=True):
@@ -65,22 +69,24 @@ class Docker:
 
     def verify(self):
         ids = self.dc("ps", "-q", timeout=20).stdout.split()
-        if len(ids) != len(SERVICES):
+        bindings_expected = (BINDINGS-{8090})|{self.portal_port}
+        services = set(SERVICES) if not self.wan else set(SERVICES)-{"origin", "catalog"}|{"wan"}
+        if len(ids) != len(services):
             raise ValueError("Serviços incompletos no projeto do laboratório.")
         inspected = json.loads(self.run(*DOCKER, "inspect", *ids, timeout=20).stdout)
         found = {}
         for item in inspected:
             labels = item["Config"]["Labels"]
             name = labels["com.docker.compose.service"]
-            if labels["com.docker.compose.project"] != self.project or name not in SERVICES:
+            if labels["com.docker.compose.project"] != self.project or name not in services:
                 raise ValueError("Contêiner fora do projeto.")
             networks = set(item["NetworkSettings"]["Networks"])
-            expected = {NETWORK, INGRESS} if name == "ingress" else {NETWORK}
+            expected = {NETWORK, INGRESS} if name in {"ingress", "wan"} else {NETWORK}
             if networks != expected:
                 raise ValueError("Contêiner conectado a uma rede inesperada.")
             bindings = [bind for values in item["NetworkSettings"]["Ports"].values() if values for bind in values]
             if name == "ingress":
-                if len(bindings) != 5 or {int(bind["HostPort"]) for bind in bindings} != BINDINGS or any(
+                if len(bindings) != 5 or {int(bind["HostPort"]) for bind in bindings} != bindings_expected or any(
                     bind["HostIp"] != "127.0.0.1" for bind in bindings
                 ):
                     raise ValueError("Portas de ingresso divergentes.")
@@ -92,6 +98,9 @@ class Docker:
                 conf = self.dc("exec", "-T", name, "nginx", "-T", timeout=15).stdout
                 if 'set $edge_origin "http://origin";' not in conf or 'set $probe_origin "http://origin";' not in conf:
                     raise ValueError("Upstream efetivo fora do laboratório.")
+            if name == "wan" and ("WAN_ORIGIN="+self.wan not in item["Config"]["Env"]
+                    or item["NetworkSettings"]["Networks"][INGRESS]["IPAddress"] != "10.229.45.3"):
+                raise ValueError("Saída WAN divergente.")
             host = item["HostConfig"]
             cores = host["NanoCpus"] / 1e9 or None
             found[name] = {"id": item["Id"], "cpu_quota_cores": cores, "memory_limit_bytes": host["Memory"] or None}
@@ -99,11 +108,11 @@ class Docker:
         by_name = {net["Name"]: net for net in networks}
         if (not by_name[NETWORK]["Internal"] or by_name[INGRESS]["Internal"] or
             set(by_name[NETWORK]["Containers"]) != {entry["id"] for entry in found.values()} or
-            set(by_name[INGRESS]["Containers"]) != {found["ingress"]["id"]}):
+            set(by_name[INGRESS]["Containers"]) != {found[name]["id"] for name in ("ingress", "wan") if name in found}):
             raise ValueError("Rede com endpoints ou política de isolamento divergentes.")
         self.ids = found
-        return {"project": self.project, "services": found, "upstream": "http://origin",
-                "media_network": NETWORK, "ingress_network": INGRESS, "loopback_ports": sorted(BINDINGS)}
+        return {"project": self.project, "services": found, "upstream": self.wan or "http://origin",
+                "media_network": NETWORK, "ingress_network": INGRESS, "loopback_ports": sorted(bindings_expected)}
 
     def stop(self):
         self.dc("stop", "-t", "8", timeout=55)

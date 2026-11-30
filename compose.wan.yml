@@ -1,0 +1,38 @@
+# Overlay do mesmo Runner. O relay é o único serviço com rota para a WAN.
+services:
+  origin:
+    profiles: [fixture-disabled]
+  catalog:
+    profiles: [fixture-disabled]
+  wan:
+    image: python:3.13.11-slim-trixie@sha256:2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e
+    command: ["python", "-u", "/gateway.py"]
+    user: "${WAN_UID}:${WAN_GID}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 32
+    environment:
+      WAN_ORIGIN: ${WAN_ORIGIN}
+    volumes:
+      - ./scripts/wan_gateway.py:/gateway.py:ro
+      - ${EXPERIMENT_ROOT}/wan:/wan
+    networks:
+      outside:
+        gw_priority: 10
+        ipv4_address: 10.229.45.3
+      lab:
+        ipv4_address: 10.229.44.2
+        aliases: [origin]
+  generator:
+    environment:
+      EXPERIMENT_WAN: "1"
+  portal:
+    environment:
+      EXPERIMENT_WAN: "1"
+  ingress:
+    environment:
+      EXPERIMENT_WAN: "1"

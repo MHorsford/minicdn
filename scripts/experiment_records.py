@@ -60,7 +60,7 @@ def corpus(trace, public, check):
 
 
 def server_logs(docker, since, directory):
-    for name, services in (("origin", ("origin",)), ("edges", ("edge1", "edge2"))):
+    for name, services in (("origin", ("wan" if getattr(docker, "wan", None) else "origin",)), ("edges", ("edge1", "edge2"))):
         output = docker.dc("logs", "--since", since, "--no-log-prefix", "--no-color", *services).stdout
         with (directory / (name + ".jsonl")).open("w") as file:
             for line in output.splitlines():
@@ -147,7 +147,8 @@ def attribution(directory, spec, models):
              and upstream_expected <= upstream_logged and len(demand) == len(demand_rows)
              and bool(demand) and len(demand) == summary.get("planned_unique")
              and orig_counts["unmatched"]["requests"] == 0 and edge_counts["unmatched"]["requests"] == 0)
-    result = {"demand_start_utc": start, "demand_end_utc": finish, "origin": orig_counts, "edges": edge_counts,
+    result = {"observation": "https_gateway" if spec.get("environment") == "wan" else "origin",
+              "demand_start_utc": start, "demand_end_utc": finish, "origin": orig_counts, "edges": edge_counts,
               "cache_observed_expected": verifies if check else None,
               "comparison_key": compare_key if clean else None,
               "demand_key": fingerprint(comparable_demand) if clean else None,
@@ -166,7 +167,8 @@ def attribution(directory, spec, models):
 
 
 def offload(baseline, current):
-    if (not baseline or not current.get("comparison_key") or baseline.get("comparison_key") != current["comparison_key"]
+    if (not baseline or any(row.get("observation") == "https_gateway" for row in (baseline, current))
+            or not current.get("comparison_key") or baseline.get("comparison_key") != current["comparison_key"]
             or any(row.get("network_effective", "baseline") != "baseline" for row in (baseline, current))):
         return None
     start = baseline["origin"]["demand"]

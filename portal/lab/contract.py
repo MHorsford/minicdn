@@ -61,8 +61,8 @@ def scenario(raw):
     shape(raw, ("schema_version", "environment", "condition", "mode", "repetitions", "browser",
                 "network_plan", "load", "baseline_id"),
           ("schema_version", "environment", "condition", "mode", "load"))
-    need(type(raw["schema_version"]) is int and raw["schema_version"] in (1, 2) and raw["environment"] == "local",
-         "Somente o ambiente local e os schemas 1 e 2 são aceitos.")
+    need(type(raw["schema_version"]) is int and raw["schema_version"] in (1, 2) and raw["environment"] in {"local", "wan"},
+         "Ambiente ou schema desconhecido.")
     condition, mode = raw["condition"], raw["mode"]
     need(condition in ("A", "B", "C", "D", "R") and mode in ("scientific", "exploratory"),
          "Condição ou modo desconhecido.")
@@ -109,6 +109,13 @@ def scenario(raw):
         if mode == "scientific" and condition != "R":
             need(group["destination"] != "automatic", "A matriz A/B/C/D exige rotas fixas por grupo.")
     need(clients <= caps["clients"], "Quantidade de clientes supera a cota do cenário.")
+    if raw["environment"] == "wan":
+        need(raw["schema_version"] == 2 and caps["clients"] == caps["connections"] == 1
+             and caps["rps"] == 1 and not retries and repetitions == 1 and (not browser or not groups)
+             and all(not group.get("loop") and group["workload"] != "saturation" for group in groups)
+             and not load.get("destinations"),
+             "WAN moderada usa uma rodada, um consumidor, sem saturação, loop, retries ou limites personalizados.")
+
     # A preserva a demanda e usa a origem. B/C/D mantêm a mesma distribuição pelos Edges.
     if mode == "scientific" and condition == "A":
         for group in groups:
@@ -118,7 +125,8 @@ def scenario(raw):
              "B, C e D exigem rotas fixas nos Edges.")
     if condition == "R":
         auto = [group for group in groups if group["destination"] == "automatic"]
-        need(len(auto) == 1 and len(groups) > 1 and all(group["destination"] != "origin" for group in groups),
+        need(len(auto) == 1 and (raw["environment"] == "wan" or len(groups) > 1)
+             and all(group["destination"] != "origin" for group in groups),
              "R exige um grupo automático e carga dirigida aos Edges.")
     rounds = repetitions
     byte_cap = caps["mib"] * rounds * 1024**2
@@ -173,6 +181,8 @@ def command(raw):
     if op == "submit":
         shape(raw, ("op", "scenario"), ("op", "scenario"))
         raw = {"op": op, "scenario": scenario(raw["scenario"])[0]}
+    elif op == "wan-open":
+        shape(raw, ("op",))
     else:
         need(isinstance(raw.get("run_id"), str) and ID.fullmatch(raw["run_id"]), "ID de execução inválido.")
         if op == "cancel":

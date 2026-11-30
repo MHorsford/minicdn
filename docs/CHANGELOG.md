@@ -1,5 +1,12 @@
 # Histórico de mudanças
 
+## 2026-11-30 — 05.4
+
+- Integra catálogo remoto, Edges, Controller, gerador, portal e Runner ao perfil WAN com janela persistente de leitura.
+- Aplica NetEm nos pares locais até o gateway e preserva as zonas de cache experimentais.
+- Corrige a classificação de esperas corroboradas do HLS e consulta Resource Timing novamente após o callback de carregamento.
+- Registra a dispensa da Fase 06 e mantém a validação HTTP em evidências separadas. [Manual](wan-integration.md)
+
 ## 2026-11-29 — 05.3
 
 - Registra custos por etapa das operações NetEm e troca de taxa na fila já verificada.

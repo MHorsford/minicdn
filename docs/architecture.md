@@ -1,4 +1,10 @@
-# Arquitetura da Fase 01
+# Arquitetura da Mini-CDN
+
+## Integração operacional 05.4
+
+O uso normal conecta o portal, os Edges e o Runner locais ao Origin da VPS. O gateway de leitura aplica um orçamento WAN comum e o Media Manager permanece na VPS. A fixture com Media Manager local continua disponível como ambiente de desenvolvimento, teste e contingência explícita. [Arquitetura e fronteiras do perfil WAN](wan-integration.md)
+
+## Arquitetura da Fase 01
 
 ## Componentes
 

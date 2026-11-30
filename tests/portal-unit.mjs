@@ -121,3 +121,20 @@ test("acumulados contam apenas HIT e MISS comprovados na rede", () => {
   assert.equal(result.stages["browser-cache"].bytes, 500);
   assert.equal(deliveryTotals([]).request_hit_percent, null);
 });
+
+test("erro de esgotamento HLS confirma espera mesmo com 0,21 s de buffer", () => {
+  const session = new Session({quality:"720p"}, 0);
+  session.playing(20);
+  session.sample({now:100, position:1.8, buffer:.22, paused:false, seeking:false, rate:1});
+  session.wait(120, 1.8);
+  session.wait(135, 1.8, {corroborated:true});
+  session.sample({now:550, position:1.8, buffer:.21, paused:false, seeking:false, rate:1});
+  session.playing(900);
+  session.sample({now:1050, position:1.92, buffer:1.8, paused:false, seeking:false, rate:1});
+  assert.equal(session.summary(1050).stall_count, 1);
+  assert.ok(session.summary(1050).stall_seconds > .7);
+  session.suspend("seeking", 1100);
+  session.wait(1120, 1.92, {corroborated:true});
+  session.sample({now:1600, position:1.92, buffer:0, paused:false, seeking:true, rate:1});
+  assert.equal(session.summary(1600).stall_count, 1);
+});

@@ -89,7 +89,7 @@ def namespace(container):
 
 
 class Lab:
-    def __init__(self, work, *, project=None):
+    def __init__(self, work, *, project=None, wan=False):
         self.work = work.absolute()
         if (self.work.is_symlink() or not self.work.is_dir() or self.work.stat().st_uid != os.getuid()
                 or self.work.stat().st_mode & 0o077):
@@ -100,7 +100,7 @@ class Lab:
             project = self.work.name.replace(".", "-").lower()
         elif not re.fullmatch(r"minicdn-experiment-[a-f0-9]{10}", project) or self.work.name != "netem":
             raise ValueError("Projeto experimental fora do perímetro da emulação.")
-        self.project = project
+        self.project, self.wan = project, wan
         self.integrated = self.work.name == "netem"
         self.suffix = "-" + uuid4().hex[:8] if self.integrated else ""
         self.caps = {"CAP_NET_ADMIN"} if self.integrated else {"CAP_NET_ADMIN", "CAP_NET_RAW"}
@@ -225,12 +225,16 @@ tc qdisc del dev lo root handle 510:
 
     def topology(self, ids):
         networks = json.loads(docker("network", "inspect", LAB, INGRESS))
-        want = ((LAB, True, set(ids.values())), (INGRESS, False, {ids["ingress"]}))
+        outside = {ids[role] for role in ("ingress", "origin") if role=="ingress" or self.wan}
+        want = ((LAB, True, set(ids.values())), (INGRESS, False, outside))
         for obj, (name, inside, endpoints) in zip(networks, want):
             if (obj["Name"] != name or obj["Driver"] != "bridge" or obj["Internal"] != inside
                     or set(obj["Containers"]) != endpoints):
                 raise RuntimeError("Topologia, rede interna ou conjunto de endpoints divergente.")
-        for role, address in {**IPS, "portal": "10.229.44.7", "catalog": "10.229.44.5"}.items():
+        addresses = {**IPS, "portal": "10.229.44.7"}
+        if not self.wan:
+            addresses["catalog"] = "10.229.44.5"
+        for role, address in addresses.items():
             if networks[0]["Containers"][ids[role]]["IPv4Address"] != address + "/28":
                 raise RuntimeError("Endereço da topologia divergente.")
 
@@ -247,10 +251,11 @@ tc qdisc del dev lo root handle 510:
         network = endpoint["NetworkSettings"]["Networks"].get(LAB, {})
         host = tool["HostConfig"]
         node_labels = endpoint["Config"]["Labels"]
+        relay = self.wan and role == "origin"
         if (node_labels.get("com.docker.compose.project") != self.project
-                or node_labels.get("com.docker.compose.service") != role
+                or node_labels.get("com.docker.compose.service") != ("wan" if relay else role)
                 or network.get("IPAddress") != IPS[role] or network.get("IPPrefixLen") != 28
-                or set(endpoint["NetworkSettings"]["Networks"]) != ({LAB, INGRESS} if role == "ingress" else {LAB})
+                or set(endpoint["NetworkSettings"]["Networks"]) != ({LAB, INGRESS} if role == "ingress" or relay else {LAB})
                 or labels.get(LABEL) != self.project or labels.get(LABEL + ".role") != role
                 or host["NetworkMode"] != "container:" + target or host["Privileged"]
                 or set(host["CapAdd"]) != self.caps

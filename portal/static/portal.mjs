@@ -15,6 +15,7 @@ const profileName = name => name === "auto" ? "Automática (ABR)" : name === "fi
 const view = {items: [], byId: new Map(), refreshing: false, catalogAt: null, catalogError: null};
 let sources = [];
 let catalogOrigin;
+let wanProfile = false;
 let current;
 let activePlayer;
 let controllerEnabled = false;
@@ -433,8 +434,8 @@ function startPlayer(selected, source, session, route, reconnect, cachePolicy) {
   hls.on(Hls.Events.ERROR, (_type, data) => {
     if (activePlayer !== player) return;
     session.event("hls_error", {detail:data.details, fatal:Boolean(data.fatal)});
-    if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && !video.paused && !video.seeking) {
-      session.wait(performance.now(), video.currentTime);
+    if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && !data.fatal && !video.paused && !video.seeking) {
+      session.wait(performance.now(), video.currentTime, {corroborated:true});
     }
     if (data.fatal) {
       if (route && route.policy !== "manual" && !reconnect && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
@@ -561,6 +562,7 @@ $("quality").addEventListener("change", () => {
 });
 $("asset").addEventListener("change", qualitySelect);
 $("refresh").addEventListener("click", refreshCatalog);
+window.addEventListener("wan-window-open", refreshCatalog);
 $("event-filter").addEventListener("input", () => { eventsRendered = -1; render(); });
 $("request-filter").addEventListener("change", () => { requestsRendered = -1; render(); });
 $("source").addEventListener("change", updateForm);
@@ -613,6 +615,7 @@ async function init() {
     // new URL normaliza a porta padrão para manter a comparação textual no loader.
     sources = config.sources.map(source => ({...source, url:new URL(source.url).origin}));
     catalogOrigin = new URL(config.catalog_origin).origin;
+    wanProfile = config.environment === "wan";
     controllerEnabled = config.controller === true;
     initLab(config);
     $("source").replaceChildren(...sources.map(source => option(source.label, source.id)),
@@ -629,6 +632,6 @@ async function init() {
   updateForm();
 }
 init();
-setInterval(() => { if (document.visibilityState === "visible") refreshCatalog(); }, 60000);
+setInterval(() => { if (!wanProfile && document.visibilityState === "visible") refreshCatalog(); }, 60000);
 
 setInterval(refreshInfrastructure, 2000);

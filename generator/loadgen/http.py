@@ -4,6 +4,7 @@ import asyncio
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
+import os
 import re
 import socket
 
@@ -16,6 +17,8 @@ from .scenario import DESTS
 HOSTS = {"origin": ("origin", 80), "edge-01": ("edge1", 80), "edge-02": ("edge2", 80),
          "catalog": ("catalog", 8000)}
 IPS = {"origin": "10.229.44.2", "edge1": "10.229.44.3", "edge2": "10.229.44.4", "catalog": "10.229.44.5"}
+if os.getenv("EXPERIMENT_WAN") == "1":
+    HOSTS["catalog"] = HOSTS["origin"]
 MIB = 1024**2
 CATALOG = re.compile(r"/api/v1/catalog\?limit=20(?:&after=[a-f0-9]{32})?")
 CACHE = {"HIT", "MISS", "EXPIRED", "REVALIDATED", "STALE", "UPDATING", "BYPASS", "DISABLED", "NONE"}

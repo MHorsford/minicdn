@@ -20,9 +20,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "portal"))
 
 from lab.contract import ID, MAX_JSON, TERMINAL, command, heartbeat_fresh, read_json, scenario, send, supports_network, write_json
 from experiment_docker import Docker, PORTS, Pipe, Rejected, http_get
-from experiment_records import attribution, corpus, offload, server_logs, utc
+from experiment_records import MEDIA, attribution, corpus, offload, server_logs, utc
 from experiment_network import NetworkRound
 from netem.lab import Lab
+from wan_gateway import ATTEMPTS, BUDGET, MAX_BODY, WINDOW, origin_host
 
 ACTIVE = {"planned", "preparing", "warming", "running", "stopping"}
 ERRORS = (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError)
@@ -33,10 +34,14 @@ class Cancelled(RuntimeError):
     pass
 
 
-def workspace(path, fixture):
+def workspace(path, fixture, wan=None, portal_port=8090):
+    if not 1024 <= portal_port <= 65535 or portal_port in (47080, 47089, 47181, 47182):
+        raise ValueError("Porta do portal fora do perímetro.")
     root = Path(path).resolve()
-    fixture = Path(fixture).resolve()
-    if not (fixture / "catalog.json").is_file() or not (fixture / "public").is_dir():
+    fixture = Path(fixture).resolve() if fixture else None
+    if wan:
+        origin_host(wan)
+    elif not fixture or not (fixture / "catalog.json").is_file() or not (fixture / "public").is_dir():
         raise ValueError("A fixture local precisa conter catalog.json e public/.")
     root.mkdir(mode=0o711)
     project = "minicdn-experiment-" + uuid4().hex[:10]
@@ -44,7 +49,11 @@ def workspace(path, fixture):
                       "edge1/cache", "edge2/config/zones", "edge2/config/selection", "edge2/cache"):
         (root / directory).mkdir(parents=True)
     (root / "inbox").chmod(0o1777)
-    write_json(root / "workspace.json", {"version": 1, "project": project, "fixture": str(fixture)})
+    if wan:
+        (root/"wan").mkdir(mode=0o700)
+    write_json(root / "workspace.json", {"version": 1, "project": project,
+                                         "fixture": str(fixture) if fixture else None, "wan_origin": wan,
+                                         "portal_port": portal_port})
     return root
 
 
@@ -60,7 +69,7 @@ class Job:
         self.events = []
         self.timeline = None
         self.state = {"id": self.id, "state": "planned", "condition": self.spec["condition"],
-                      "mode": self.spec["mode"], "environment": "local", "name": self.spec["load"]["name"],
+                      "mode": self.spec["mode"], "environment": self.spec["environment"], "name": self.spec["load"]["name"],
                       "seed": self.spec["load"]["seed"], "browser_allowed": self.spec["browser"],
                       "budget": budget, "started_utc": utc(), "rounds": [], "active_engine": None,
                       "limitations": ["O cache do navegador fica fora do ensaio científico."]}
@@ -94,8 +103,12 @@ class Runner:
         stored = read_json(root / "workspace.json")
         if not stored or stored.get("version") != 1:
             raise ValueError("Inicialize a área de trabalho pela CLI.")
-        self.fixture = Path(stored["fixture"])
-        self.docker = Docker(root, stored["project"], self.fixture)
+        self.wan = stored.get("wan_origin")
+        self.environment = "wan" if self.wan else "local"
+        if self.wan:
+            origin_host(self.wan)
+        self.fixture = Path(stored["fixture"]) if stored.get("fixture") else None
+        self.docker = Docker(root, stored["project"], self.fixture, self.wan, stored.get("portal_port", 8090))
         self.pipe = None
         self.job = self.worker = None
         self.stop_flag = threading.Event()
@@ -155,11 +168,59 @@ class Runner:
             time.sleep(.15)
         raise RuntimeError("Ainda há workers antigos no pool do ensaio.")
 
+    def wan_status(self):
+        if not self.wan:
+            return None
+        folder = self.root/"wan"
+        lease = read_json(folder/"lease.json", {})
+        used = read_json(folder/"meter.json", {})
+        if used.get("id") != lease.get("id"):
+            used = {}
+        deadline = lease.get("deadline", 0)
+        started = lease.get("opened", 0)
+        state = {"open": started <= time.time() < deadline and used.get("failures", 0) < 2,
+                 "deadline": deadline, "attempts": used.get("attempts", 0), "bytes": used.get("bytes", 0),
+                 "attempt_limit": ATTEMPTS, "byte_limit": BUDGET}
+        state["open"] = state["open"] and state["attempts"] < ATTEMPTS and state["bytes"] < BUDGET
+        return state
+
+    def wan_open(self):
+        if not self.wan or self.worker and self.worker.is_alive():
+            raise ValueError("Abra a janela WAN com o executor ocioso no perfil WAN.")
+        self.inventory = self.docker.verify()
+        file = self.root/"wan"/"lease.json"
+        prior = read_json(file, {})
+        now = time.time()
+        if now < prior.get("deadline", 0):
+            raise ValueError("A janela anterior ainda não expirou. O orçamento não foi renovado.")
+        write_json(file, {"id": uuid4().hex, "opened": now, "deadline": now+WINDOW})
+        return self.wan_status()
+
+    def remote_corpus(self, trace, job):
+        models = {}
+        for entry in trace:
+            for obj in entry["objects"]:
+                path = obj["path"]
+                if path in models:
+                    continue
+                job.check()
+                if not MEDIA.fullmatch(path):
+                    raise ValueError("Objeto fora do corpus WAN.")
+                digest = sha256()
+                status, _, _, size = http_get(PORTS["origin"], path, limit=MAX_BODY, digest=digest,
+                                              timeout=12, cancel=job.check)
+                observed = digest.hexdigest()
+                if status != 200 or not size or obj.get("expected_sha") not in (None, observed):
+                    raise RuntimeError("Corpus WAN indisponível ou divergente.")
+                models[path] = {"sha256": observed, "bytes": size}
+        return models
+
     def status(self, online=True):
         active = None if self.worker is None or not self.worker.is_alive() else self.job.state
         write_json(self.public / "platform.json",
                    {"online": online, "heartbeat": time.time(), "updated_utc": utc(),
-                    "environment": "local", "project": self.docker.project, "upstream": "http://origin",
+                    "environment": self.environment, "project": self.docker.project, "upstream": self.wan or "http://origin",
+                    "wan": self.wan_status(),
                     "cache_modes": self.cache_state, "inventory": self.inventory, "netem": self.capabilities,
                     "active": None if not active else {"id": active["id"], "state": active["state"],
                                                         "mode": active["mode"], "browser_allowed": active["browser_allowed"],
@@ -174,7 +235,8 @@ class Runner:
         if self.pipe.call("health").get("status") != "ok":
             raise RuntimeError("Gerador local indisponível.")
         probes = []
-        for port, path in ((8090, "/healthz"), (47080, "/healthz"), (47181, "/_diag/media"), (47182, "/_diag/media")):
+        edge_probe = "/healthz" if self.wan else "/_diag/media"
+        for port, path in ((self.docker.portal_port, "/healthz"), (47080, "/healthz"), (47181, edge_probe), (47182, edge_probe)):
             job.check()
             t0 = time.monotonic()
             status, headers, _, size = http_get(port, path, limit=256)
@@ -190,7 +252,8 @@ class Runner:
                 raise RuntimeError("Encerre as sessões abertas antes da rodada científica.")
 
     def controller_dashboard(self):
-        req = Request("http://127.0.0.1:8090/api/edges", headers={"X-MiniCDN-Control": "1"})
+        req = Request(f"http://127.0.0.1:{self.docker.portal_port}/api/edges",
+                      headers={"X-MiniCDN-Control": "1", "Host": "127.0.0.1:8090"})
         with urlopen(req, timeout=4) as response:
             return json.load(response)
 
@@ -264,7 +327,7 @@ class Runner:
                     raise TimeoutError("Aquecimento excedeu 45 s.")
                 checksum = sha256()
                 status, headers, _, size = http_get(PORTS[edge], path, method=method,
-                    limit=models[path]["bytes"], digest=checksum, cancel=job.check)
+                    limit=models[path]["bytes"], digest=checksum, cancel=job.check, timeout=12 if self.wan else 2)
                 cache = headers.get("x-cache-status")
                 observations.append({"phase": "warm" if method == "GET" else "warm-verify", "utc": utc(),
                                      "edge": edge, "path": path, "status": status, "cache": cache, "bytes": size,
@@ -287,7 +350,7 @@ class Runner:
             job.update("preparing", round=index, live=None)
             job.check()
             condition = job.spec["condition"]
-            if condition == "R":
+            if condition == "R" and not self.wan:
                 self.docker.dc("restart", "-t", "3", "portal", timeout=30)
                 deadline = time.monotonic()+25
                 while True:
@@ -316,7 +379,7 @@ class Runner:
                 planning.mkdir()
                 self.run_engine(job, suffix+"-plan", raw, planning, plan=True)
                 trace = read_json(planning / "trace.json")
-                models = corpus(trace, self.fixture / "public", job.check)
+                models = self.remote_corpus(trace, job) if self.wan else corpus(trace, self.fixture / "public", job.check)
                 write_json(part / "corpus.json", models)
             if condition in ("D", "R"):
                 job.update("warming")
@@ -369,6 +432,8 @@ class Runner:
                 finally:
                     job.timeline = None
             server_logs(self.docker, started, part)
+            if self.wan:
+                write_json(part/"wan.json", self.wan_status())
             outcome = attribution(part, job.spec, models)
             summary = read_json(part / "summary.json")
             job.state["rounds"].append({"index": index, "summary": summary, "attribution": outcome, "offload": None})
@@ -423,7 +488,13 @@ class Runner:
     def handle(self, raw):
         data = command(raw)
         op = data["op"]
+        if op == "wan-open":
+            return self.wan_open()
         if op == "submit":
+            if data["scenario"]["environment"] != self.environment:
+                raise ValueError("Cenário de outro ambiente.")
+            if self.wan and not self.wan_status()["open"]:
+                raise ValueError("Abra uma janela WAN antes de executar.")
             if self.worker and self.worker.is_alive():
                 raise ValueError("Já existe execução no laboratório.")
             supports_network(data["scenario"]["network_plan"], self.capabilities)
@@ -463,6 +534,8 @@ class Runner:
             job.timeline.enqueue(profile)
             job.log("network_intervention_queued", requested_profile=profile)
             return {"queued": True}
+        if self.wan and op in ("add", "resize"):
+            raise ValueError("A janela WAN moderada fixa o consumidor no plano.")
         params = {"id": job.state["active_engine"], "group": data["group"]}
         if op == "add":
             params["payload"] = data["payload"]
@@ -534,7 +607,7 @@ class Runner:
     def setup_netem(self, active):
         work = self.root / "netem"
         work.mkdir(mode=0o700, exist_ok=True)
-        self.netem = Lab(work, project=self.docker.project)
+        self.netem = Lab(work, project=self.docker.project, wan=bool(self.wan))
         if active and self.netem.state.exists():
             # Reutiliza o journal e os namespaces que sobreviveram ao SIGKILL.
             self.netem.reset()
@@ -572,7 +645,7 @@ class Runner:
                 while True:
                     try:
                         self.pipe.call("health")
-                        if http_get(8090, "/healthz", limit=256)[0] != 200:
+                        if http_get(self.docker.portal_port, "/healthz", limit=256)[0] != 200:
                             raise RuntimeError("Portal ainda indisponível.")
                         break
                     except (Rejected, OSError, RuntimeError):
@@ -582,9 +655,12 @@ class Runner:
                 if pending:
                     self.recover(pending)
                 if netem:
-                    self.netem.attach({role: row["id"] for role, row in self.docker.ids.items()}, str(self.fixture))
+                    ids = {role: row["id"] for role, row in self.docker.ids.items()}
+                    if self.wan:
+                        ids["origin"] = ids.pop("wan")
+                    self.netem.attach(ids, str(self.fixture))
                     self.capabilities = self.netem.capabilities()
-                print(f"Laboratório local http://127.0.0.1:8090 · {self.root}", flush=True)
+                print(f"Laboratório local http://127.0.0.1:{self.docker.portal_port} · {self.root}", flush=True)
                 while not self.stop_flag.is_set():
                     self.status()
                     self.drain()
@@ -635,12 +711,16 @@ def cli():
     sub = parser.add_subparsers(dest="op", required=True)
     init = sub.add_parser("init")
     init.add_argument("workspace")
-    init.add_argument("--fixture", required=True)
+    source = init.add_mutually_exclusive_group(required=True)
+    source.add_argument("--fixture")
+    source.add_argument("--wan-origin")
+    init.add_argument("--portal-port", type=int, default=8090)
     serve = sub.add_parser("serve")
     serve.add_argument("workspace")
     serve.add_argument("--recover", action="store_true")
     serve.add_argument("--no-build", action="store_true")
     serve.add_argument("--netem", action="store_true", help="Habilita perfis locais na bridge do laboratório.")
+    sub.add_parser("wan-open").add_argument("workspace")
     submit = sub.add_parser("submit")
     submit.add_argument("workspace")
     submit.add_argument("scenario")
@@ -662,7 +742,7 @@ def cli():
     args = parser.parse_args()
     root = Path(args.workspace).resolve()
     if args.op == "init":
-        print(workspace(root, args.fixture))
+        print(workspace(root, args.fixture, args.wan_origin, args.portal_port))
         return
     if args.op == "serve":
         runner = Runner(root)
@@ -684,7 +764,9 @@ def cli():
         return
     if not heartbeat_fresh(root / "public"):
         raise ValueError("Executor local indisponível.")
-    if args.op == "submit":
+    if args.op == "wan-open":
+        data = {"op": "wan-open"}
+    elif args.op == "submit":
         data = {"op": "submit", "scenario": read_json(Path(args.scenario))}
     elif args.op == "network":
         data = {"op": "network-" + args.action, "run_id": args.id}

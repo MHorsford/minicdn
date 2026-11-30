@@ -143,3 +143,7 @@ O schema 1 do laboratório descrevia intenções em outra escala. O schema 2 ref
 ## ADR — Tratamento estático na comparação principal de QoE
 
 O piloto de troca em linha preservou a topologia e reduziu as operações nas filas do mesmo enlace. O atraso acumulado no host excedeu a tolerância planejada. Mantivemos os ensaios temporais registrados como exploração e congelamos a comparação principal com 2 Mb/s. O fator comparado é a seleção da qualidade. Os perfis temporais continuam disponíveis para ensaios que registrem a cronologia efetiva. [Dados do piloto](network-campaign.md)
+
+## 05.4 — Controle único de acesso WAN
+
+A topologia reaproveita o alias do laboratório e adiciona um gateway local confiável para contabilizar preparação, carregamento, sonda e consulta de mídia. Autorizar saídas diretamente em cada Edge deixaria o orçamento repartido entre componentes. O gateway preserva HTTPS, isola o alcance da emulação à perna local e introduz espera administrativa que exige cautela na comparação de latências. [Implementação e limites](wan-integration.md)

@@ -119,26 +119,33 @@ export function observedLoader(base, asset, record, policy = "normal") {
         loading.end = this.bodyFinished ?? performance.now();
         const url = this.url;
         const status = this.response?.status ?? null;
-        const transport = url && this.response && !error ? delivery(url.href, time) : "unconfirmed";
+        const classify = () => url && this.response && !error ? delivery(url.href, time) : "unconfirmed";
         const first = this.firstByte ?? null;
         const transfer = first === null ? null : loading.end - first;
         const path = url?.pathname ?? null;
         const segment = Boolean(path?.endsWith(".ts"));
-        const verified = transport === "network";
+
         const response = this.response;
-        record({
-          utc, started_ms: time, path, method: "GET", status, bytes: response && !error ? this.stats.loaded : null,
-          kind: path?.endsWith(".m3u8") ? "manifest" : segment ? "segment" : "unknown",
-          representation: path ? mediaPath(path).representation : null,
-          headers_ms: this.headersReceived == null ? null : this.headersReceived - time,
-          first_byte_ms: first === null ? null : first - time, total_ms: loading.end - time,
-          body_ms: transfer, transport, cache_status_header: response?.headers.get("X-Cache-Status") ?? null,
-          cache_status: verified ? response.headers.get("X-Cache-Status") : null,
-          request_id: verified ? response.headers.get("X-Request-ID") : null,
-          edge_id: verified ? response.headers.get("X-Edge-ID") : null,
-          throughput_bps: verified && segment && transfer > 0 ? this.stats.loaded * 8000 / transfer : null,
-          error,
-        });
+        const emit = transport => {
+          const verified = transport === "network";
+          record({
+            utc, started_ms: time, path, method: "GET", status, bytes: response && !error ? this.stats.loaded : null,
+            kind: path?.endsWith(".m3u8") ? "manifest" : segment ? "segment" : "unknown",
+            representation: path ? mediaPath(path).representation : null,
+            headers_ms: this.headersReceived == null ? null : this.headersReceived - time,
+            first_byte_ms: first === null ? null : first - time, total_ms: loading.end - time,
+            body_ms: transfer, transport, cache_status_header: response?.headers.get("X-Cache-Status") ?? null,
+            cache_status: verified ? response.headers.get("X-Cache-Status") : null,
+            request_id: verified ? response.headers.get("X-Request-ID") : null,
+            edge_id: verified ? response.headers.get("X-Edge-ID") : null,
+            throughput_bps: verified && segment && transfer > 0 ? this.stats.loaded * 8000 / transfer : null,
+            error,
+          });
+        };
+        const initial = classify();
+        // Resource Timing pode chegar após a resolução do corpo. O HLS segue imediatamente.
+        if (initial === "unconfirmed" && response && !error) setTimeout(() => emit(classify()), 65);
+        else emit(initial);
         return true;
       };
       this.finish = finish;

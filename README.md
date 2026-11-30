@@ -2,7 +2,11 @@
 
 Ambiente local de vídeo sob demanda para Redes Multimídia (EN05228), FACOMP/UFPA. Um painel FastAPI recebe MP4, processa em fila e publica HLS VOD. O Nginx entrega o manifesto e os segmentos diretamente ao navegador. A validação da fase está em [docs/validation.md](docs/validation.md).
 
-## Instalação no Debian WSL2
+## Plataforma integrada com a VPS
+
+Execute `./start.sh` no Debian e abra o [portal](http://127.0.0.1:8090). Em **Laboratório experimental**, abra a janela WAN moderada para carregar o catálogo real. Use `./stop.sh` para cancelar tarefas, restaurar as filas e parar a infraestrutura local. O Origin e o Media Manager continuam na VPS. [Configuração e comandos](docs/wan-integration.md)
+
+## Instalação da fixture local no Debian WSL2
 
 Para atualizar uma coleção existente, faça e confira um backup antes de recriar os serviços. [Operação e reversão](docs/operations.md#antes-de-atualizar-uma-coleção-existente)
 

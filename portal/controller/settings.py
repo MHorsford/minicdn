@@ -1,4 +1,5 @@
 """Parâmetros versionados e fronteiras fixas do laboratório."""
+import os
 from pathlib import Path
 import json
 
@@ -12,7 +13,8 @@ BROWSER_HOST = "127.0.0.1:8090"
 GENERATOR_HOST = "10.229.44.7:8000"
 GENERATOR_PEER = "10.229.44.6"
 INGRESS_PEER = "10.229.44.8"
-CATALOG = "http://10.229.44.5:8000/api/v1/catalog"
+CATALOG = ("http://10.229.44.2/api/v1/catalog" if os.getenv("EXPERIMENT_WAN") == "1"
+           else "http://10.229.44.5:8000/api/v1/catalog")
 DIAGNOSTIC = "/_diag/media"
 PROBE_BODY = b"mini-cdn-diagnostic-v1\n"
 

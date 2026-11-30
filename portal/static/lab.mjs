@@ -93,10 +93,13 @@ async function act(raw) {
 function syncButtons() {
   const available = cfg?.experiment && platform?.online && !actionInFlight;
   const active = platform?.active;
+  const wan = cfg?.environment === "wan";
+  $("wan-open").hidden = !wan;
+  $("wan-open").disabled = !available || Boolean(active) || (platform?.wan?.deadline ?? 0) > Date.now()/1000;
   const editing = active?.state === "running" && active?.mode === "exploratory";
   $("add-group").textContent = editing ? "Adicionar à execução" : "Adicionar ao plano";
   $("add-group").disabled = !available || (Boolean(active) && !editing);
-  for (const id of ["start-explore", "lab-start", "lab-validate"]) $(id).disabled = !available || Boolean(active);
+  for (const id of ["start-explore", "lab-start", "lab-validate"]) $(id).disabled = !available || Boolean(active) || (wan && !platform?.wan?.open);
   for (const id of ["cancel-run", "lab-cancel"]) $(id).disabled = !available || !active || active.state === "stopping";
   for (const id of ["lab-export", "lab-import"]) $(id).disabled = !cfg?.experiment || Boolean(active);
   const netem = available && platform?.netem?.available;
@@ -136,7 +139,11 @@ function labelEnvironment() {
   const age = platform?.updated_utc ? Math.round((Date.now() - Date.parse(platform.updated_utc)) / 1000) : null;
   const cache = Object.entries(platform?.cache_modes ?? {}).map(([edge, mode]) => edge + " " + mode).join(" · ");
   const services = platform?.inventory?.services ? Object.keys(platform.inventory.services).length : null;
-  info.textContent = "Laboratório isolado · upstream " + (platform?.upstream ?? "aguardando") +
+  const wan = cfg.environment === "wan";
+  const budget = platform?.wan;
+  const windowText = wan && budget ? " · WAN " + (budget.open ? "aberta" : "fechada") +
+    " · " + budget.attempts + "/" + budget.attempt_limit + " tentativas" : "";
+  info.textContent = (wan ? "Origin VPS via gateway · upstream " : "Laboratório isolado · upstream ") + (platform?.upstream ?? "aguardando") + windowText +
     " · Runner " + (platform?.online ? "online" : "indisponível") +
     (services ? " · " + services + " serviços verificados" : "") + (cache ? " · " + cache : "") +
     (age != null ? " · amostra " + age + " s atrás" : "");
@@ -149,6 +156,22 @@ export function initLab(config) {
   renderNetworkPlan();
   $("group-policy").replaceChildren(...Object.entries(policies).filter(([key]) => key !== "manual")
     .map(([key, label]) => new Option(label, key)));
+  if (config.environment === "wan") {
+    $("lab-repetitions").value = 1;
+    $("lab-repetitions").disabled = true;
+    for (const key of ["clients","connections","rps"]) {
+      $(fields[key]).value = 1;
+      $(fields[key]).disabled = true;
+    }
+    $("group-max").value = 3;
+    $("group-count").max = 1;
+    $("group-work").value = "paced";
+    $("group-work").querySelector('[value="saturation"]').disabled = true;
+    for (const id of ["client-origin", "edge-01-origin", "edge-02-origin"]) {
+      const option = $("network-link").querySelector(`[value="${id}"]`);
+      option.textContent = linkNames[id] + " · perna local até o gateway";
+    }
+  }
   if (config.experiment) void refreshLab();
   else {
     $("lab-status").textContent = "Inicie o Experiment Runner para usar este painel.";
@@ -184,13 +207,15 @@ function group() {
 
 function scenario() {
   const mode = $("lab-mode").value;
-  return {...imported, schema_version: 2, environment: "local", mode, condition: $("lab-condition").value,
+  const wan = cfg?.environment === "wan";
+  return {...imported, schema_version: 2, environment: wan ? "wan" : "local", mode, condition: $("lab-condition").value,
     network_plan: plannedNetwork,
-    repetitions: num("lab-repetitions"), browser: mode === "exploratory" && $("lab-browser").checked,
+    repetitions: wan ? 1 : num("lab-repetitions"), browser: mode === "exploratory" && $("lab-browser").checked,
     load: {...imported?.load, schema_version: 1, name: imported?.load?.name ?? "portal-local",
-      seed: num("lab-seed"), mode: mode === "scientific" ? "frozen" : "exploratory",
-      global_limits: Object.fromEntries(Object.entries(fields).map(([key, id]) => [key, num(id)])),
-      groups: draft}};
+      seed: num("lab-seed"), ...(wan ? {timeout_s:10} : {}), mode: mode === "scientific" ? "frozen" : "exploratory",
+      global_limits: {...Object.fromEntries(Object.entries(fields).map(([key, id]) => [key, num(id)])),
+        ...(wan ? {clients:1, connections:1, rps:1} : {})},
+      groups: draft, ...(wan ? {retries: 0} : {})}};
 }
 
 const linkNames = {"client-edge-01": "Cliente–Edge 01", "client-edge-02": "Cliente–Edge 02",
@@ -565,6 +590,7 @@ export async function playbackPermission() {
   if (!cfg?.experiment) return {run: null, experimental: false};
   const value = await control("/api/lab");
   if (!value.online) throw new Error("Runner local indisponível.");
+  if (cfg.environment === "wan" && !value.wan?.open) throw new Error("Abra a janela WAN moderada no Laboratório.");
   if (value.active && (!value.active.browser_allowed || value.active.state !== "running")) {
     throw new Error("A reprodução está reservada ao plano da execução atual.");
   }
@@ -632,5 +658,10 @@ $("cancel-run").onclick = cancel;
 $("lab-cancel").onclick = cancel;
 $("results-run").onchange = results;
 $("compare-run").onchange = results;
+$("wan-open").addEventListener("click", independent(async () => {
+  await act({op:"wan-open"});
+  window.dispatchEvent(new Event("wan-window-open"));
+  await refreshLab();
+}, "environment"));
 window.addEventListener("hashchange", () => { void refreshLab(); });
 setInterval(refreshLab, 1400);
