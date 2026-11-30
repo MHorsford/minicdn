@@ -131,6 +131,20 @@
         <h2 id="guide-choose-title">O que você deseja testar?</h2>
         <div id="guide-cards" class="guide-grid"></div>
       </section>
+      <details class="advanced-lab">
+        <summary>Entender as métricas do laboratório</summary>
+        <dl class="details lab-row">
+          <div><dt>TTFB</dt><dd>Tempo até receber o primeiro byte do corpo HTTP.</dd></div>
+          <div><dt>RTT</dt><dd>Tempo de ida e volta de uma sonda.</dd></div>
+          <div><dt>Throughput</dt><dd>Quantidade de dados efetivamente transferida por unidade de tempo.</dd></div>
+          <div><dt>Jitter</dt><dd>Variação do atraso. A distribuição normal pode ultrapassar a faixa atraso ± jitter.</dd></div>
+          <div><dt>Bitrate</dt><dd>Taxa de bits da representação de vídeo apresentada.</dd></div>
+          <div><dt>Buffer</dt><dd>Trecho já carregado e disponível para reprodução.</dd></div>
+          <div><dt>HIT e MISS</dt><dd>Objeto servido do cache local ou buscado para preencher o cache.</dd></div>
+          <div><dt>Seed</dt><dd>Valor inicial para reproduzir escolhas pseudoaleatórias.</dd></div>
+          <div><dt>Workload</dt><dd>Padrão de chegada e de requisições dos clientes.</dd></div>
+        </dl>
+      </details>
       <section id="guide-setup" class="panel guide-panel" hidden aria-labelledby="guide-title">
         <h2 id="guide-title" tabindex="-1"></h2>
         <p id="guide-objective"></p>
@@ -151,6 +165,14 @@
       <section id="lab-wan-consent" class="panel guide-panel wan-consent" hidden aria-labelledby="wan-title">
         <h2 id="wan-title">Autorizar acesso experimental à VPS</h2>
         <p id="wan-budget"></p>
+        <div id="wan-limits">
+          <form id="wan-limits-form" class="form-grid">
+            <label>Tentativas à VPS<input id="wan-attempts" type="number" min="1" required></label>
+            <label>Limite de transferência (MiB)<input id="wan-mib" type="number" min="1" required></label>
+            <label>Duração (min)<input id="wan-minutes" type="number" min="1" required></label>
+          </form>
+          <p id="wan-limits-caption"></p>
+        </div>
         <button id="wan-open" type="button" class="quiet">Autorizar janela WAN</button>
         <p id="wan-message" role="status"></p>
       </section>

@@ -20,11 +20,19 @@ test("cache guides preserve the demand parameters across the four conditions", (
 test("routing separates directed clients and real ABR uses a browser-only plan", () => {
   const routing=guidePlan("routing","local",{...guides.routing.defaults,...together});
   deepEqual(routing.load.groups.map(g=>[g.clients,g.destination]),[[1,"edge-01"],[3,"automatic"]]);
-  const abr=guidePlan("abr","local",{...guides.abr.defaults,...together});
+  const abr=guidePlan("abr","local",{...guides.abr.defaults,...together,networkCase:"limited"});
   equal(abr.mode,"exploratory");
   ok(abr.browser && abr.load.groups.length===0);
   equal(abr.network_plan[0].direction,"reverse");
-  ok(unavailable("abr",{environment:"wan",online:true},[asset]));
+  equal(abr.browser_plan.quality,"auto");
+  const wan = {environment:"wan",online:true,netem:{available:true,baseline_verified:true}};
+  equal(unavailable("abr",wan,[asset]),null);
+  ok(unavailable("abr",wan,[]));
+  const stable = guidePlan("abr","wan",{...guides.abr.defaults,...together,treatment:"fixed"});
+  equal(stable.browser_plan.quality,"720p");
+  equal(stable.network_plan.length,0);
+  equal(guidePlan("routing","wan",{...guides.routing.defaults,...together,routingDelay:2,treatment:"adaptive"})
+    .network_plan[0].link,"client-edge-02");
   equal(unavailable("availability",{environment:"wan",online:true},[]),null);
 });
 

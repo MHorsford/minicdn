@@ -15,7 +15,8 @@ const fields = {clients: "lab-clients", connections: "lab-connections", rps: "la
   mib: "lab-mib", duration_s: "lab-duration"};
 const DATA_FILES = ["manifest.json", "summary.json", "trace.json", "requests.csv", "requests.json",
   "requests.jsonl", "resources.json", "clients.json", "events.json", "warm.json", "cache.json",
-  "origin.jsonl", "edges.jsonl", "attribution.json", "corpus.json", "network.json", "controller.json"];
+  "origin.jsonl", "edges.jsonl", "attribution.json", "corpus.json", "network.json", "controller.json",
+  "routing.json", "wan-demand-start.json", "wan.json", "tcp.json"];
 let cfg = null;
 let state = null;
 let platform = null;
@@ -151,7 +152,7 @@ function guideField(key, label, help, options, bounds) {
     $("guide-run").disabled = true;
     showWanConsent();
   });
-  if (key === "treatment") field.addEventListener("change", () => { renderGuide(true); syncButtons(); });
+  if (["treatment", "networkCase", "routingDelay"].includes(key)) field.addEventListener("change", () => { renderGuide(true); syncButtons(); });
   else field.addEventListener("change", syncButtons);
   return wrap;
 }
@@ -225,16 +226,30 @@ function renderGuide(fieldsChanged = false) {
       show("rps","Requisições/s locais","Proteção do gerador. Este valor não é uma condição de rede simulada.",null,[1,cap.rps]);
       show("mib","Orçamento do gerador (MiB)","Teto de bytes recebidos pelo gerador na demanda. A janela WAN tem orçamento próprio.",null,[1,128]);
     }
-    if (id === "latency" && values.treatment === "delay" || id === "impairments") {
+    if (id === "latency") show("linkScope","Trecho do atraso",
+      "Cliente–Edge afeta inclusive HITs. Edge–Origin atua na perna local até o gateway na WAN e aparece nas buscas à origem.",
+      {access:"Cliente–Edge",upstream:"Edge–Origin"});
+    if (id === "latency") show("cacheCase","Estado inicial do cache",
+      "Repita com HITs para ver quais trechos continuam sendo percorridos.",
+      {C:"Cache frio",D:"Cache aquecido"});
+    if (id === "routing") show("routingDelay","Atraso de acesso",
+      "As políticas tomam decisões com as medições reais de cada caminho.",{0:"Sem atraso",1:"Atrasar Edge 01",2:"Atrasar Edge 02"});
+    if (id === "abr") {
+      show("networkCase","Condição da rede","Aplique o mesmo limite a ABR e à qualidade fixa para comparar adaptação.",
+        {stable:"Rede estável",limited:"Banda limitada"});
+      show("playSeconds","Recorte de reprodução (s)","O Edge prepara o recorte e a margem de buffer para todas as variantes.",null,[8,24]);
+    }
+    if (id === "latency" && values.treatment === "delay" || id === "impairments" ||
+        id === "routing" && Number(values.routingDelay) > 0) {
       show("delay","Atraso adicional por sentido (ms)","Com 25 ms em cada sentido, o acréscimo nominal de ida e volta é 50 ms.",null,[1,300]);
     }
     if (id === "impairments" && values.treatment === "jitter") {
-      show("jitter","Jitter (ms)","Variação do atraso. Use um valor menor ou igual ao atraso base.",null,[1,100]);
+      show("jitter","Jitter (ms)","Variação do atraso por pacote. Este roteiro usa distribuição normal. Por exemplo, 25 ms de atraso e 10 ms de jitter não fixam a faixa em 15–35 ms.",null,[1,100]);
     }
     if (id === "impairments" && values.treatment === "loss") {
       show("loss","Perda de pacotes (%)","Percentual nominal aplicado pelo kernel. Meça os drops e os efeitos no HTTP.",null,[0.1,10,0.1]);
     }
-    if (id === "abr" || id === "bandwidth" && values.treatment === "rate") {
+    if (id === "abr" && values.networkCase === "limited" || id === "bandwidth" && values.treatment === "rate") {
       show("rate","Banda agregada (Mb/s)","Teto agregado no sentido Edge → clientes. Vários consumidores compartilham o enlace.",null,[1,100]);
     }
   }
@@ -260,7 +275,8 @@ function summarizeGuide() {
   const route = currentGuide === "routing" ? `${v.directed} dirigidos ao Edge 01 · ${v.clients-v.directed} automáticos`
     : plan.condition === "A" ? "Origin direto" : v.edge === "edge-01" ? "Edge 01" : "Edge 02";
   $("guide-summary").textContent = `${g.treatments[v.treatment]} · ${route} · ${show(v.duration," s")} · ` +
-    (plan.browser ? "player real" : `${show(v.clients)} cliente(s) · ${show(v.objects)} objetos/cliente`) +
+    (plan.browser ? `player real por ${show(v.playSeconds," s")} · cache verificado` : `${show(v.clients)} cliente(s) · ${show(v.objects)} objetos/cliente`) +
+    (currentGuide === "latency" ? v.cacheCase === "D" ? " · cache aquecido" : " · cache frio" : "") +
     " · " + (plan.network_plan[0] ? profileName(plan.network_plan[0]) : "rede sem degradação artificial");
 }
 
@@ -275,8 +291,19 @@ function showWanConsent() {
   const cooldown = !budget.open && budget.deadline > Date.now()/1000
     ? " A janela anterior termina às " + new Date(budget.deadline*1000).toLocaleTimeString("pt-BR") + "." : "";
   const restriction = "Uma conexão à VPS, intervalo mínimo de 2 s e zero retries. Catálogo de preparo, aquecimento e MISS compartilham a cota.";
+  const limits = budget.max_limits;
+  const defaults = budget.default_limits;
+  $("wan-limits").hidden = budget.open || !limits;
+  if (limits && defaults) {
+    for (const [id,key,scale] of [["wan-attempts","attempts",1],["wan-mib","mib",1],["wan-minutes","seconds",60]]) {
+      const input = $(id);
+      input.max = limits[key]/scale;
+      if (!input.value) input.value = defaults[key]/scale;
+    }
+    $("wan-limits-caption").textContent = `Tetos da plataforma · ${limits.attempts} tentativas · ${limits.mib} MiB · ${limits.seconds/60} min.`;
+  }
   $("wan-budget").textContent = (budget.open ? `Janela aberta · saldo de ${attempts} tentativas e ${show(bytes/1048576," MiB")}. `
-    : `Nova janela de ${show((budget.window_seconds ?? 720)/60," min")}, até ${budget.attempt_limit} tentativas e ${show(budget.byte_limit/1048576," MiB")}. `) +
+    : "Configure o orçamento para esta janela. ") +
     restriction + cooldown + " Os controles de carga local são separados da emulação de rede.";
 }
 
@@ -300,7 +327,7 @@ function liveGuide() {
     node("Erros", show(delivery.reduce((sum, row) => sum+row.errors,0))),
   ] : []));
   $("guide-results").hidden = !state || !finish.has(state.state);
-  $("guide-player").hidden = state?.id !== guideRun?.id || guideRun?.key !== "abr" || state?.state !== "running";
+  $("guide-player").hidden = platform?.active?.state !== "running" || !platform?.active?.browser_plan;
   const treatments = Object.keys(guides[currentGuide]?.treatments ?? {});
   $("guide-next").hidden = state?.id !== guideRun?.id || state?.state !== "completed" ||
     currentGuide !== guideRun?.key || guideValues.treatment !== guideRun?.values.treatment ||
@@ -758,12 +785,47 @@ async function results() {
       catch (error) { $("results-status").textContent = error.message; }
     }));
   }
-  const [resources, browser, attempts, sessions, network, observations] = await Promise.all(
+  const [resources, browser, attempts, sessions, network, observations, wanStart, wanEnd, tcp] = await Promise.all(
     [["run","resources.json"], ["run","browser.json"], ["r1","requests.json"], ["r1","clients.json"],
-      ["r1","network.json"], ["r1","controller.json"]]
+      ["r1","network.json"], ["r1","controller.json"], ["r1","wan-demand-start.json"], ["r1","wan.json"], ["r1","tcp.json"]]
       .map(([part,name]) => file(selected,part,name).then(blob => blob.text()).then(JSON.parse).catch(() => null)));
   if (token !== resultSequence) return;
   explainGuide(current, browser, attempts, network);
+  if (wanStart && wanEnd) $("results-summary").append(text("p",
+    `WAN durante demanda em cache · ${show(wanEnd.attempts-wanStart.attempts)} novas tentativas · ${show(wanEnd.bytes-wanStart.bytes," B contabilizados")}.`));
+  if (tcp?.retransmissions) $("results-summary").append(text("p", "Retransmissões TCP nos namespaces locais · " +
+    Object.entries(tcp.retransmissions).map(([key,value]) => key + " " + show(value)).join(" · ")));
+  if (current.environment === "wan") {
+    const rows = await file(selected,"r1","origin.jsonl").then(blob=>blob.text()).then(body =>
+      body.trim().split("\n").filter(Boolean).map(line=>JSON.parse(line))).catch(() => []);
+    if (token !== resultSequence) return;
+    for (const [key,label] of [["administrative_wait_s","Espera de admissão no gateway"],["wan_headers_s","HTTP até cabeçalhos da VPS após admissão"]]) {
+      const plot = rows.filter(row=>Number.isFinite(row[key]));
+      if (plot.length) $("results-charts").append(lineChart(label,
+        plot.map((row,index)=>[row.admitted_utc_epoch-plot[0].admitted_utc_epoch,row[key]*1000]),"ms"));
+    }
+  }
+  if (other && browser?.length && plan?.browser_plan && other.state === "completed" && current.state === "completed") {
+    const [referencePlan, referenceBrowser] = await Promise.all([["run","scenario.json"],["run","browser.json"]].map(([part,name]) =>
+      file(other.id,part,name).then(blob=>blob.text()).then(JSON.parse).catch(()=>null)));
+    if (token !== resultSequence) return;
+    const p = plan.browser_plan, q = referencePlan?.browser_plan;
+    const reference = referenceBrowser?.find(row => row.terminal_status === "ended");
+    const session = browser.find(row => row.terminal_status === "ended");
+    if (q && reference && session && current.environment === other.environment &&
+        ["media_id","version","edge","play_seconds"].every(key=>p[key]===q[key]) &&
+        (p.quality===q.quality || JSON.stringify(plan.network_plan)===JSON.stringify(referencePlan.network_plan))) {
+      $("results-summary").append(text("p","Comparação exploratória de QoE com a mesma publicação, recorte e Edge."));
+      for (const [key,label] of [["startup_ms","Início do player (ms)"],["stall_seconds","Interrupções (s)"],
+        ["avg_played_bitrate_bps","Bitrate médio apresentado (kb/s)"]]) {
+        const value = row => Number.isFinite(row.metrics[key])
+          ? row.metrics[key] / (key === "avg_played_bitrate_bps" ? 1000 : 1) : null;
+        const chart=bars(label,{[current.name + " · " + current.id.slice(0,4)]:value(session),
+          [other.name + " · " + other.id.slice(0,4)]:value(reference)});
+        if (chart) $("results-charts").prepend(chart);
+      }
+    }
+  }
   if (resources?.samples?.length) {
     const start = Date.parse(resources.samples[0].utc);
     for (const name of ["origin", "edge1", "edge2", "generator", "portal", "ingress", "catalog"]) {
@@ -792,7 +854,9 @@ async function results() {
   renderNetworkResults(network, observations, browser);
   if (browser) for (const item of browser) {
     $("results-summary").append(text("p", "QoE real · " + item.session_id + " · início " +
-      show(item.metrics.startup_ms," ms") + " · interrupção " + show(item.metrics.stall_seconds," s")));
+      show(item.metrics.startup_ms," ms") + " · interrupção " + show(item.metrics.stall_seconds," s") +
+      " · qualidade apresentada " + (item.metrics.played_quality ?? "indisponível") +
+      " · mudanças de qualidade " + show(item.metrics.quality_switches)));
   }
 }
 
@@ -824,9 +888,9 @@ function explainGuide(run, browser, attempts, network) {
   const summary = run.rounds[0]?.summary;
   if (id === "abr") {
     for (const row of browser ?? []) {
-      const {startup_ms, stall_count, stall_seconds, avg_played_bitrate_bps, quality_switches} = row.metrics;
+      const {startup_ms, stall_count, stall_seconds, avg_played_bitrate_bps, quality_switches, effective_resolution} = row.metrics;
       card.append(text("p", `Início ${show(startup_ms," ms")} · ${show(stall_count)} interrupção(ões), ${show(stall_seconds," s")} · ` +
-        `bitrate apresentado ${show(avg_played_bitrate_bps == null ? null : avg_played_bitrate_bps/1e6," Mb/s")} · ${show(quality_switches)} troca(s).`));
+        `bitrate apresentado ${show(avg_played_bitrate_bps == null ? null : avg_played_bitrate_bps/1e6," Mb/s")} · ${show(quality_switches)} troca(s) · resolução ${effective_resolution ? effective_resolution.width+"×"+effective_resolution.height : "indisponível"}.`));
     }
     if (!browser?.length) card.append(text("p", "Nenhuma sessão do player foi registrada nesta rodada."));
   } else if (summary) {
@@ -849,7 +913,17 @@ function explainGuide(run, browser, attempts, network) {
       card.append(text("p", chart ? "O gráfico conta clientes automáticos distintos por rota. A carga dirigida permanece separada."
         : "Nenhuma rota de cliente automático foi observada na demanda."));
     }
-    if (id === "bandwidth") card.append(text("p", `Vazão agregada observada ${show(summary.aggregate_bps == null ? null : summary.aggregate_bps/1e6," Mb/s")}. Compare com a rodada livre mantendo os clientes e o trace.`));
+    if (id === "bandwidth") {
+      card.append(text("p", `Vazão agregada observada ${show(summary.aggregate_bps == null ? null : summary.aggregate_bps/1e6," Mb/s")}. Compare com a rodada livre mantendo os clientes e o trace.`));
+      const clients = {};
+      for (const row of attempts ?? []) if (row.phase === "demand" && row.kind === "segment" &&
+          row.status === 200 && row.client_id && Number.isFinite(row.body_bps)) {
+        (clients[row.client_id] ??= []).push(row.body_bps);
+      }
+      const chart = bars("Vazão média dos segmentos por cliente (Mb/s)", Object.fromEntries(
+        Object.entries(clients).map(([id,values])=>[id,values.reduce((sum,bps)=>sum+bps,0)/values.length/1e6])));
+      if (chart) $("results-charts").prepend(chart);
+    }
     const applied = network?.events?.filter(row => row.event === "applied") ?? [];
     for (const row of applied) card.append(text("p", "Tratamento confirmado · " + profileName(row.profile)));
   } else {
@@ -928,10 +1002,13 @@ export async function playbackPermission() {
   if (value?.active && (!value.active.browser_allowed || value.active.state !== "running")) {
     throw new Error("A reprodução está reservada ao plano da execução atual.");
   }
-  if (cfg.environment === "wan" && value?.active && (!value.wan?.open || !value.wan_experiment)) {
+  if (cfg.environment === "wan" && value?.active && (!value.wan_experiment || !(value.wan?.open || value.wan?.sealed))) {
     throw new Error("O caminho experimental WAN ainda não está disponível.");
   }
-  return {run: value?.active?.id ?? null, direct_origin: value?.active ? cfg.experiment_origin : null,
+  if (cfg.environment === "wan" && value?.active?.browser_plan && !value.wan?.sealed) {
+    throw new Error("A saída WAN ainda não foi bloqueada para o recorte.");
+  }
+  return {run: value?.active?.id ?? null, playback:value?.active?.browser_plan ?? null, direct_origin: value?.active ? cfg.experiment_origin : null,
     network_epoch: value?.active?.demand_epoch ?? null};
 }
 
@@ -1004,7 +1081,7 @@ $("guide-form").onsubmit = event => {
     const {scenario:clean, budget} = await control("/api/lab/scenario", "POST", plan);
     reviewedGuide = clean;
     wanReview = true;
-    $("guide-status").textContent = clean.browser ? "Plano validado. Abra o player quando a demanda começar."
+    $("guide-status").textContent = clean.browser ? "Plano validado. A preparação inclui todas as variantes e consome cota WAN quando aplicável. Abra o player quando a demanda começar."
       : `Plano validado · até ${budget.request_attempts} tentativas de demanda · ${show(budget.demand_seconds," s")} · ${show(budget.bytes/1048576," MiB da demanda")}.`;
   }, "guide-status")();
 };
@@ -1024,19 +1101,20 @@ $("guide-results").onclick = () => {
   void refreshHistory();
 };
 $("guide-player").onclick = () => {
-  const {media:asset, values} = guideRun ?? {};
-  if (!asset || state?.id !== guideRun.id || state.state !== "running") return;
+  const plan = platform?.active?.browser_plan;
+  if (!plan || platform.active.state !== "running") return;
   window.dispatchEvent(new CustomEvent("lab-prepare-player", {detail:{
-    media:asset.media_id, edge:values.edge,
-    quality:values.treatment === "auto" ? "auto" : asset.profile,
+    media:plan.media_id, edge:plan.edge, quality:plan.quality,
   }}));
 };
 for (const id of ["lab-mode", "lab-condition"]) $(id).addEventListener("change", syncButtons);
 $("lab-advanced").addEventListener("toggle", () => {
   if ($("lab-advanced").open) $("lab-network-settings").open = true;
 });
+$("wan-limits-form").addEventListener("submit", event => event.preventDefault());
 $("wan-open").addEventListener("click", independent(async () => {
-  await act({op:"wan-open"});
+  if (!$("wan-limits-form").reportValidity()) return;
+  await act({op:"wan-open", payload:{attempts:num("wan-attempts"), mib:num("wan-mib"), seconds:num("wan-minutes")*60}});
   $("wan-message").textContent = "Janela aberta. Execute a condição revisada quando estiver pronto.";
   await refreshLab();
 }, "wan-message"));

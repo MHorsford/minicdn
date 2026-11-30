@@ -11,7 +11,7 @@ export const guides = {
     objective: "Observe como o atraso adicional no acesso afeta a chegada do primeiro byte.",
     question: "O atraso é um tratamento local por sentido. O ensaio permite estudar seu efeito, sem representar uma distância geográfica exata.",
     treatments: {free:"Baseline livre", delay:"Atraso em ambos os sentidos"},
-    defaults: {treatment:"free", delay:25, clients:1, duration:20, objects:3}, network:true,
+    defaults: {treatment:"free", delay:25, clients:1, duration:20, objects:3, linkScope:"access", cacheCase:"C"}, network:true,
   },
   bandwidth: {
     title: "Banda e congestionamento", icon: "◔", subtitle: "Compartilhe um enlace de entrega",
@@ -30,9 +30,9 @@ export const guides = {
   abr: {
     title: "Streaming adaptativo", icon: "▶", subtitle: "Compare ABR e qualidade fixa no player",
     objective: "Reproduza a mesma publicação em qualidade automática e fixa sob o mesmo limite de banda.",
-    question: "Compare a representação apresentada, o buffer e as interrupções reais. O player deve ser iniciado durante a demanda.",
+    question: "Playlists e recorte de todas as variantes serão aquecidos. Compare a representação apresentada, o buffer e as interrupções.",
     treatments: {auto:"Qualidade automática (ABR)", fixed:"Qualidade fixa"},
-    defaults: {treatment:"auto", rate:2, duration:55}, network:true, localOnly:true,
+    defaults: {treatment:"auto", rate:2, duration:40, playSeconds:16, networkCase:"stable"}, network:true,
   },
   routing: {
     title: "Balanceamento", icon: "⇄", subtitle: "Distribua consumidores entre os Edges",
@@ -40,7 +40,7 @@ export const guides = {
     question: "Examine clientes observados e requisições por Edge. Repita com outra política usando os mesmos parâmetros.",
     treatments: {"round-robin":"Round Robin", "least-load":"Menor carga", "least-latency":"Menor latência",
       adaptive:"Adaptativa", random:"Aleatória"},
-    defaults: {treatment:"round-robin", clients:4, directed:1, duration:20, objects:3}, warm:true,
+    defaults: {treatment:"round-robin", clients:4, directed:1, duration:20, objects:3, routingDelay:0, delay:40}, warm:true,
   },
   availability: {
     title: "Disponibilidade e failover", icon: "◇", subtitle: "Observe saúde e decisões do Controller",
@@ -54,9 +54,6 @@ export function unavailable(id, platform, assets) {
   const lesson = guides[id];
   if (lesson.observeOnly) return null;
   if (!platform?.online) return "Aguardando o Runner local.";
-  if (lesson.localOnly && platform.environment === "wan") {
-    return "Use o laboratório isolado com uma publicação adaptativa. A cadência do gateway WAN influenciaria esta demonstração.";
-  }
   if (lesson.network && !(platform.netem?.available && platform.netem?.baseline_verified)) return "O host ainda não confirmou suporte ao NetEm.";
   if (!assets.length) return id === "abr" ? "O catálogo precisa de uma publicação adaptativa." : "Aguardando o catálogo.";
   return null;
@@ -64,10 +61,13 @@ export function unavailable(id, platform, assets) {
 
 export function profileFor(id, values) {
   const {treatment, edge, delay, jitter, loss, rate, duration} = values;
-  if (treatment === "free" || ["cache", "routing"].includes(id)) return [];
+  if (treatment === "free" || id === "cache" || id === "abr" && values.networkCase !== "limited" ||
+      id === "routing" && !Number(values.routingDelay)) return [];
+  const link = id === "routing" ? "client-edge-0" + values.routingDelay :
+    id === "latency" && values.linkScope === "upstream" ? edge + "-origin" : "client-" + edge;
   return [{
-    schema_version:1, link:"client-" + edge, direction:["bandwidth", "abr"].includes(id) ? "reverse" : "both",
-    delay_ms:["latency", "impairments"].includes(id) ? delay : 0,
+    schema_version:1, link, direction:["bandwidth", "abr"].includes(id) ? "reverse" : "both",
+    delay_ms:["latency", "impairments", "routing"].includes(id) ? delay : 0,
     jitter_ms:treatment === "jitter" ? jitter : 0,
     distribution:treatment === "jitter" && jitter > 0 ? "normal" : "uniform",
     loss_pct:treatment === "loss" ? loss : 0,
@@ -79,7 +79,8 @@ export function profileFor(id, values) {
 export function guidePlan(id, environment, values) {
   const {treatment, edge, asset, clients, directed, duration, objects, concurrency, rps, mib = 16} = values;
   const browser = id === "abr";
-  const condition = id === "cache" ? treatment : id === "routing" ? "R" : id === "bandwidth" ? "D" : "C";
+  const condition = id === "cache" ? treatment : id === "routing" ? "R" :
+    id === "latency" ? values.cacheCase ?? "C" : ["bandwidth","abr"].includes(id) ? "D" : "C";
   let groups = [];
   if (!browser) {
     const group = {id:"demonstracao", clients, destination:condition === "A" ? "origin" : edge,
@@ -89,9 +90,12 @@ export function guidePlan(id, environment, values) {
       {...group, id:"automaticos", clients:clients-directed, destination:"automatic", policy:treatment},
     ] : [group];
   }
+  const browserPlan = browser && asset ? {media_id:asset.media_id, version:asset.version, edge,
+    quality:treatment === "auto" ? "auto" : asset.profile, play_seconds:values.playSeconds} : null;
+  const label = browser ? treatment + "-" + values.networkCase : treatment.toLowerCase();
   return {schema_version:2, environment, condition, mode:browser ? "exploratory" : "scientific", browser,
-    repetitions:1, network_plan:profileFor(id, values),
-    load:{schema_version:1, name:`guia-${id}-${treatment.toLowerCase()}`, seed:46, retries:0,
+    ...(browserPlan ? {browser_plan:browserPlan} : {}), repetitions:1, network_plan:profileFor(id, values),
+    load:{schema_version:1, name:`guia-${id}-${label}`, seed:46, retries:0,
       ...(environment === "wan" ? {timeout_s:10} : {}),
       global_limits:{clients:browser ? 1 : clients, connections:browser ? 1 : concurrency, rps:browser ? 1 : rps,
         mib, duration_s:duration}, groups}};

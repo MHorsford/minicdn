@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
@@ -18,6 +19,19 @@ import time
 
 MIB = 1024**2
 ATTEMPTS, BUDGET, WINDOW, INTERVAL = 48, 120*MIB, 720, 2
+WAN_DEFAULT = {"attempts": ATTEMPTS, "mib": BUDGET//MIB, "seconds": WINDOW}
+WAN_MAX = {"attempts": 120, "mib": 240, "seconds": 1500}
+
+
+def window_limits(values):
+    if not isinstance(values, dict) or values.keys() != WAN_MAX.keys() or any(
+        type(value) is not int or not (60 if key == "seconds" else 1) <= value <= WAN_MAX[key]
+        for key, value in values.items()
+    ):
+        raise ValueError("Janela WAN fora dos limites exibidos.")
+    return values
+
+
 MAX_BODY, MARGIN = 16*MIB, 64*1024
 MEDIA = re.compile(r"/videos/[a-f0-9]{32}/[a-f0-9]{32}/(?:(?:360p|480p|720p)/)?(?:index\.m3u8|master\.m3u8|segment[0-9]{5}\.ts)")
 CATALOG = re.compile(r"/api/v1/catalog\?limit=20(?:&after=[a-f0-9]{32})?")
@@ -132,7 +146,13 @@ class Ledger:
 
     def status(self):
         lease = read(self.root/"lease.json")
-        if not lease or lease["deadline"]-lease["opened"] != WINDOW:
+        if not lease:
+            return None
+        try:
+            limits = window_limits(lease.get("limits", WAN_DEFAULT))
+            if not math.isclose(lease["deadline"]-lease["opened"], limits["seconds"], rel_tol=0, abs_tol=1e-6):
+                return None
+        except (ValueError, KeyError, TypeError):
             return None
         wall, mono = time.time(), time.monotonic()
         if not lease["opened"] <= wall < lease["deadline"]:
@@ -140,23 +160,31 @@ class Ledger:
         token = lease["id"]
         if self.state is None or self.state["id"] != token:
             self.state = dict(id=token, attempts=0, bytes=0, failures=0, next=0, pending=False,
-                              deadline=mono+(lease["deadline"]-wall), boot=self.boot)
+                              deadline=mono+(lease["deadline"]-wall), boot=self.boot, limits=limits)
             atomic(self.root/"meter.json", self.state)
         state = self.state
-        if token == self.interrupted or state["boot"] != self.boot or mono >= state["deadline"] or state["failures"] >= 2:
+        if (token == self.interrupted or state["boot"] != self.boot or mono >= state["deadline"]
+                or state["failures"] >= 2 or state.get("limits", WAN_DEFAULT) != limits):
             return None
         return state
 
+    def sealed(self):
+        return (self.root/"sealed.json").is_file()
+
     def admit(self):
+        if self.sealed():
+            return None
         state = self.status()
         if not state:
             return None
         pause = state["next"]-time.monotonic()
         if pause > 0:
             time.sleep(pause)
-        if self.status() is not state or state["attempts"] >= ATTEMPTS or state["deadline"]-time.monotonic() < 4:
+        limits = state.get("limits", WAN_DEFAULT)
+        if (self.sealed() or self.status() is not state or state["attempts"] >= limits["attempts"]
+                or state["deadline"]-time.monotonic() < 4):
             return None
-        available = min(MAX_BODY, BUDGET-state["bytes"]-MARGIN)
+        available = min(MAX_BODY, limits["mib"]*MIB-state["bytes"]-MARGIN)
         if available <= 0:
             return None
         state["pending"] = True
@@ -218,6 +246,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403)
         ledger = self.server.ledger
         path = self.path
+        arrived = time.monotonic()
+        if path == "/_diag/sealed":
+            # Confirma que a última transferência admitida deixou a seção exclusiva.
+            if not ledger.release.acquire(timeout=8):
+                return self.reply(503)
+            try:
+                if not ledger.sealed():
+                    return self.reply(409)
+                self.server.upstream.close()
+                return self.reply(200, b"sealed\n")
+            finally:
+                ledger.release.release()
         if path == "/healthz":
             return self.reply(200, b"ok\n")
         if path == "/_diag/media":
@@ -246,16 +286,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             reserved = ledger.admit()
             if reserved is None:
-                return self.reply(429)
-            self.forward(reserved, catalog)
+                return self.reply(412 if ledger.sealed() else 429)
+            self.forward(reserved, catalog, time.monotonic()-arrived)
         finally:
             ledger.release.release()
 
-    def forward(self, reserved, catalog):
+    def forward(self, reserved, catalog, administrative_wait_s):
         upstream = self.server.upstream
         request_id = uuid4().hex
         related = self.headers.get("X-Request-ID", "")
         sent, status, tcp_status = 0, 502, None
+        started = time.monotonic()
+        wan_headers_s = None
         headers_sent = False
         digest = sha256()
         admitted = time.time()
@@ -274,6 +316,7 @@ class Handler(BaseHTTPRequestHandler):
             upstream.attempt_socket = upstream.sock
             response = upstream.getresponse()
             tcp_status = response.status
+            wan_headers_s = time.monotonic() - started
             if response.status not in (200, 206, 304, 404) or response.getheader("Content-Encoding", "identity") != "identity":
                 if response.status == 429:
                     status = 429
@@ -331,6 +374,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.ledger.finish(reserved, sent, status)
             print(json.dumps(dict(timestamp_utc_epoch=time.time(), admitted_utc_epoch=admitted, uri=self.path.split("?")[0], method=self.command,
                                   status=status, upstream_http_status=tcp_status, request_id=request_id,
+                                  administrative_wait_s=administrative_wait_s, wan_headers_s=wan_headers_s,
                                   via_edge_request_id=related if HEX.fullmatch(related) and peer_is_edge(self.client_address[0]) else None,
                                   body_bytes_sent=sent, sha256=digest.hexdigest() if status == 200 and sent else None,
                                   trust="local-https-gateway")), flush=True)

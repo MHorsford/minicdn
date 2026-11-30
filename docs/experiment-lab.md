@@ -9,8 +9,8 @@ Abra o portal com `./start.sh`, selecione **Laboratório experimental** e escolh
 | Roteiro | O que variar | O que ler |
 |---|---|---|
 | Eficiência do cache | A, B, C e D, uma condição por vez | TTFB, tempo total, estados do cache e tráfego observado |
-| Latência e distância | Enlace livre e atraso adicional por sentido | TTFB e perfil confirmado no kernel |
-| Banda e congestionamento | Mesmo grupo e cache aquecido, com e sem limite de banda na saída | Vazão agregada e tempo HTTP |
+| Latência e distância | Cliente–Edge ou Edge–gateway local, com cache frio ou aquecido | TTFB, estado do cache e perfil confirmado no kernel |
+| Banda e congestionamento | Um ou vários clientes em cache aquecido, com e sem limite na saída | Vazão agregada, vazão dos segmentos por cliente e tempo HTTP |
 | Jitter e perda | Mesmo atraso base, comparando jitter e perda em rodadas separadas | Tempos HTTP, drops do kernel e falhas |
 | Streaming adaptativo | Mesma publicação e enlace, ABR ou qualidade fixa | Representação, bitrate, buffer e interrupções do player |
 | Balanceamento | Mesma carga, parte dirigida ao Edge 01 e parte automática, trocando a política | Clientes automáticos distintos por rota e dados de entrega |
@@ -18,11 +18,27 @@ Abra o portal com `./start.sh`, selecione **Laboratório experimental** e escolh
 
 Para repetir uma condição, mantenha mídia, parâmetros e seed. **Preparar próxima condição** preserva a configuração do roteiro. **Ver resultados** abre a execução correspondente, com métricas, gráficos e exportação. O painel **Personalizado** concentra grupos, configuração avançada, importação de cenário e intervenção de rede permitida. A aba **Clientes virtuais** acompanha o tráfego durante a execução.
 
-O roteiro ABR fica disponível no perfil isolado quando o catálogo tem uma publicação adaptativa. Inicie a rodada, clique em **Abrir player da rodada** durante a demanda e dê play. A comparação usa sessões reais. Em WAN, a cadência do gateway influenciaria a adaptação e os atrasos. O cartão de disponibilidade é observacional. A agenda do Runner ainda não executa uma falha focal confirmada.
+**ABR com mídia da VPS.** Escolha a mesma publicação e a mesma qualidade fixa de referência em duas rodadas. Use o mesmo Edge, o mesmo recorte e a mesma condição de rede. Em **Qualidade automática**, o HLS.js faz a seleção. O Runner aquece o manifesto principal, as playlists filhas e o recorte mais 12 s de margem para cada variante. A preparação tem teto próprio de 120 s e 32 MiB. Segmentos mais curtos e mais variantes exigem mais tentativas para o mesmo recorte. Cada GET inicial deve ser MISS e cada verificação HEAD deve ser HIT. Os hashes em `warm.json` descrevem os bytes observados no aquecimento. Se faltar um objeto, a rodada para ou registra falha de reprodução. Na WAN, o Runner bloqueia a saída experimental antes de iniciar o player. Durante a demanda, clique em **Abrir player da rodada** e inicie a sessão. O portal aplica a fonte e a qualidade declaradas. Mantenha Streaming aberto até o player indicar que o recorte foi concluído. Os gráficos mostram buffer, bitrate, estimativa do ABR e vazão quando observados. Um recorte curto pode terminar sem mudança de qualidade ou interrupção.
+
+**Leitura dos resultados.** HIT em uma rodada com cache aquecido representa entrega local do objeto. O tempo percebido em A/B/C pode incluir a espera de admissão do gateway de experimento. Os resultados mostram essa espera separadamente do tempo da consulta HTTPS até os cabeçalhos após admissão. Esse último inclui trânsito WAN, conexão e processamento. No enlace Edge–Origin, o NetEm atua na perna local entre Edge e gateway. Cliente–Edge continua no caminho mesmo durante HITs. Em WAN, os logs registram as requisições que cruzaram o gateway. Qualquer offload exato exige também evidência equivalente no Origin. Perda IP, drops da fila e retransmissões TCP possuem denominadores distintos. A retransmissão vem dos contadores dos namespaces locais quando coletada.
 
 ### Proteções de carga
 
-A janela WAN conserva o envelope global de 48 tentativas, 120 MiB, 12 minutos, uma conexão upstream, intervalo de 2 s e zero retries. Nos cenários científicos D e R, o Runner exige o aquecimento e a verificação dos objetos antes da demanda. Esses dois cenários aceitam cota informada no plano de até 8 clientes locais, 4 conexões do gerador e 10 requisições/s locais. Nos demais, a execução continua limitada a um cliente e uma conexão local. A janela conta buscas de preparação, aquecimento e eventuais MISS. O teto do gerador e o limite de banda NetEm são controles diferentes.
+Configure a autorização ao revisar o plano. Os valores iniciais são 48 tentativas, 120 MiB e 12 min. Os limites da interface e do executor são 120 tentativas, 240 MiB e 25 min por janela. Só abra uma janela com a cota que o operador autorizou para a atividade. Todo o aquecimento, a preparação e a demanda WAN compartilham a cota. A admissão mantém uma conexão upstream, intervalo de 2 s e zero retries. Uma janela em vigor não pode ser renovada. Fora do experimento, o catálogo e o streaming conservam o caminho HTTPS direto.
+
+D e R científicos aceitam até 8 clientes locais, 4 conexões do gerador e 10 requisições/s, com saída WAN bloqueada depois dos HITs verificados. A rodada ABR usa um navegador e nenhum cliente virtual. As demais condições mantêm um cliente e uma conexão experimental. `wan-demand-start.json` e `wan.json` comprovam a diferença de tentativas e bytes durante demanda. Configure uma cota pela CLI com `python3 scripts/experiment.py wan-open "$LAB" --attempts 48 --mib 120 --seconds 720`.
+
+### Demonstração em até 20 minutos
+
+| Tempo | Demonstração |
+|---|---|
+| 0–3 min | Execute `./start.sh`, abra o portal e mostre o catálogo da VPS e uma reprodução curta. |
+| 3–8 min | Reproduza uma condição curta do roteiro de cache com a cota aprovada. Abra resultados comparáveis previamente salvos de A/B/C/D para explicar TTFB, MISS e HIT. |
+| 8–12 min | Configure a mesma publicação em ABR e qualidade fixa. Mostre uma rodada após aquecimento ou abra a exportação de uma rodada anterior validada. Compare o buffer e a representação apresentada. |
+| 12–16 min | Em Balanceamento, mostre grupos dirigidos e automáticos e compare as distribuições. Em Infraestrutura CDN, diferencie saúde Nginx de disponibilidade de entrega. |
+| 16–20 min | Mostre as filas restauradas, exporte resultados e execute `./stop.sh`. |
+
+Prepare o build e as exportações antes da apresentação. Use a menor cota autorizada capaz de cobrir a mídia selecionada. Se um ensaio WAN ainda estiver pendente, identifique o ambiente de cada evidência apresentada.
 
 ## Perfil manual legado com Origin configurado na VPS
 
@@ -109,6 +125,8 @@ Prepare HLS e imagens antes da defesa. Abra Streaming e mostre uma reprodução 
 **Por que cache frio usa um diretório novo?** O isolamento permite reproduzir MISS sem apagar o cache de uso normal. A zona original volta ao fim.
 
 **Por que guardar o trace e o cenário?** A seed e o cenário descrevem a intenção. O trace congela as escolhas e permite detectar mudança de carga entre condições.
+
+**Por que aquecer todas as variantes antes de limitar Cliente–Edge?** Assim a escolha do HLS.js pode ocorrer usando as representações disponíveis, e qualquer efeito local medido inclui a fila do enlace de entrega. Consultas à VPS e espera de admissão ficam na preparação. Um piloto curto pode confirmar o mecanismo sem observar troca de qualidade.
 
 **Qual a diferença entre diagnóstico e disponibilidade de cache?** A sonda atravessa o upstream sem cache. Um Edge pode ter processo ativo e ainda conseguir servir objetos armazenados durante falha do Origin. O Controller atual restringe novas escolhas quando a sonda de entrega falha.
 

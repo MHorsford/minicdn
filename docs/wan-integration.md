@@ -45,8 +45,10 @@ O seletor **Experimental** do player controla o cache HTTP do navegador. Ele pod
 | Catálogo | HTTPS direto pelo navegador | Snapshot e consultas de preparação contabilizadas |
 | Media via Edge | HTTPS direto do Nginx à VPS | Gateway com saída única e contabilizada |
 | Media sem Edge | HTTPS direto do navegador à VPS | Gateway local sem cache Edge |
-| Limites | Timeouts, cotas Docker, acesso local e rotas GET/HEAD restritas | Janela autorizada de 12 min, 48 tentativas, 120 MiB, uma conexão WAN, 2 s de espaçamento, zero retries |
+| Limites | Timeouts, cotas Docker, acesso local e rotas GET/HEAD restritas | Cota autorizada por janela. Padrão de 12 min, 48 tentativas e 120 MiB. Uma conexão WAN, 2 s de espaçamento e zero retries |
 | NetEm | Baseline | Perfis locais explicitamente solicitados |
+
+Em D, R e no roteiro ABR, o Runner espera a conclusão da última admissão após o aquecimento e bloqueia consultas HTTPS durante a demanda. O gateway fecha a conexão de preparação e rejeita qualquer novo acesso que precisaria seguir à VPS. As zonas aquecidas permanecem no Nginx. Compare `wan-demand-start.json` com `wan.json`. Em A/B/C, os logs separam espera administrativa de tempo HTTPS até os cabeçalhos. [Roteiros e cotas](experiment-lab.md#roteiros-guiados-no-portal-integrado)
 
 Na WAN emulada, o sentido reverso Edge–Origin atua na fila local de saída do gateway para o Edge. Os caminhos cliente–Edge e cliente–gateway usam os IPs da bridge interna. O HTTPS gateway–VPS mantém as condições naturais da Internet. Perda e retransmissão em uma conexão TCP local não medem a perda do trecho WAN. O Runner verifica propriedade, endereços e namespaces antes de aplicar e restaurar. As configurações e contadores ficam nos resultados de cada execução.
 

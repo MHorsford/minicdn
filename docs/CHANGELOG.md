@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-30 — Roteiros da 05.4 com cache verificado
+
+- Habilita o player ABR com mídia da VPS em cache experimental verificado e bloqueia a saída WAN antes da demanda aquecida.
+- Torna editável a cota explícita da janela e separa admissão do tempo HTTP observado na consulta à VPS.
+- Expõe o contraste Cliente–Edge e Edge–Origin, atraso opcional no balanceamento e resultados de vazão por cliente e QoE do player.
+
 ## 2026-11-30 — Laboratório guiado da 05.4
 
 - Reúne clientes, tratamento e revisão do plano em roteiros com ajuda contextual e acompanhamento.

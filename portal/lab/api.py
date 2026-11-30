@@ -15,7 +15,7 @@ RUN_FILES = {"scenario.json", "state.json", "events.json", "resources.json", "br
 ROUND_FILES = {"manifest.json", "trace.json", "summary.json", "requests.jsonl", "requests.json",
                "requests.csv", "resources.json", "events.json", "clients.json", "corpus.json",
                "warm.json", "origin.jsonl", "edges.jsonl", "attribution.json", "baseline.json",
-               "cache.json", "network.json", "controller.json", "routing.json", "wan.json"}
+               "cache.json", "network.json", "controller.json", "routing.json", "wan.json", "wan-demand-start.json", "tcp.json"}
 
 
 def guard(request):

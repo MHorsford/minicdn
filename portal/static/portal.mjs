@@ -44,7 +44,7 @@ function updateForm() {
   updateModeStatus();
   $("asset").disabled = !view.items.length || active;
   $("source").disabled = !sources.length || active;
-  $("quality").disabled = (activePlayer?.item ?? item())?.stream_type !== "adaptive";
+  $("quality").disabled = !!activePlayer?.session.fields.clip_seconds || (activePlayer?.item ?? item())?.stream_type !== "adaptive";
   $("export").disabled = !current;
 }
 
@@ -274,7 +274,7 @@ function finish(status, detail) {
     const summary = session.summary();
     const keys = ["startup_ms", "first_frame_ms", "stall_count", "stall_seconds", "active_seconds",
       "rebuffering_ratio_percent", "bytes_received", "cache_statistics", "avg_played_bitrate_bps",
-      "played_quality", "abr_estimate_bps", "quality_switches", "last_segment_throughput_bps"];
+      "played_quality", "abr_estimate_bps", "quality_switches", "last_segment_throughput_bps", "effective_resolution"];
     const stride = Math.max(1, Math.ceil(session.series.length / 128));
     const series = session.series.filter((_, i) => i % stride === 0).map(row =>
       [Math.round(row.offset_ms), row.buffer_s, row.bitrate_bps, row.abr_estimate_bps, row.goodput_bps, row.profile]);
@@ -282,7 +282,13 @@ function finish(status, detail) {
       .map(row => [Math.max(0, row.offset_ms-row.duration_ms), row.duration_ms]);
     void reportPlayback(session.fields.experiment_id, {session_id: session.fields.session_id,
       source_id: player.route?.edge_id ?? session.fields.selection.source_id, run_id: session.fields.run_id,
-      started_utc: session.utc, metrics: Object.fromEntries(keys.map(k => [k, summary[k]])), series, stalls}).catch(() => {});
+      started_utc: session.utc, media_id:session.fields.media_id, media_version:session.fields.media_version,
+      requested_quality:session.fields.quality, terminal_status:status,
+      metrics: Object.fromEntries(keys.map(k => [k, summary[k]])), series, stalls}).catch(error => {
+        if (current === session && !activePlayer) {
+          $("player-status").textContent = "Falha ao registrar a sessão no laboratório. Exporte a sessão pelo player. " + error.message;
+        }
+      });
   }
   $("idle").hidden = false;
   $("player-status").textContent = detail ?? (status === "ended" ? "Reprodução concluída." : "Sessão encerrada.");
@@ -337,10 +343,15 @@ async function start() {
   routeMessage(null);
   try {
     experiment = await playbackPermission();
+    const plan = experiment.playback;
+    if (plan && (selected.id !== plan.media_id || asset.version !== plan.version || choice !== plan.edge ||
+        quality !== plan.quality || mode !== "experimental")) {
+      throw new Error("Use Abrir player da rodada no Laboratório para selecionar o recorte aquecido.");
+    }
     if (source?.id === "origin" && experiment.direct_origin) {
       source = {...source, url: experiment.direct_origin, label: "Origin via gateway do experimento"};
     }
-    if (controllerEnabled && (choice === "automatic" || !wanProfile && choice !== "origin" ||
+    if (controllerEnabled && !plan && (choice === "automatic" || !wanProfile && choice !== "origin" ||
         experiment.run && choice !== "origin")) {
       $("player-status").textContent = "Solicitando rota local…";
       const policy = choice === "automatic" ? $("policy").value : "manual";
@@ -367,7 +378,7 @@ async function start() {
     run_id: run, session_id: route?.session_id ?? crypto.randomUUID(), media_id: selected.id, media_version: asset.version,
     stream_type: selected.stream_type, selection: {policy: route?.policy ?? "manual", source_id: source.id,
       decision_id: route?.decision_id ?? null, reason: route?.reason ?? null},
-    quality, experiment_id: experiment.run, experiment_network_epoch: experiment.network_epoch ?? null, browser_cache_mode_requested: mode, browser_cache_mode: mode, browser_cache_policy: cachePolicy,
+    quality, clip_seconds:experiment.playback?.play_seconds ?? null, experiment_id: experiment.run, experiment_network_epoch: experiment.network_epoch ?? null, browser_cache_mode_requested: mode, browser_cache_mode: mode, browser_cache_policy: cachePolicy,
     catalog_snapshot_utc: new Date(view.catalogAt).toISOString(),
     catalog_snapshot_stale: view.catalogError !== null, hls_js_version: globalThis.Hls.version,
   }, started);
@@ -567,6 +578,10 @@ for (const type of ["waiting", "stalled"]) {
     if (activePlayer && !video.paused && !video.seeking && !video.ended) activePlayer.session.wait(performance.now(), video.currentTime);
   });
 }
+video.addEventListener("timeupdate", () => {
+  const limit = activePlayer?.session.fields.clip_seconds;
+  if (limit && video.currentTime >= limit) finish("ended", "Recorte do experimento concluído.");
+});
 video.addEventListener("ended", () => finish("ended"));
 video.addEventListener("error", () => finish("error", "O navegador não conseguiu decodificar o vídeo."));
 $("quality").addEventListener("change", () => {

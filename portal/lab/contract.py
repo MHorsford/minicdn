@@ -16,6 +16,7 @@ TERMINAL = {"completed", "failed", "cancelled"}
 DESTS = {"origin", "edge-01", "edge-02", "automatic"}
 MAX_JSON = 48 * 1024
 WAN_WARM_LIMITS = {"clients": 8, "connections": 4, "rps": 10}
+PLAYER_WARM_MIB, PLAYER_WARM_SECONDS, PLAYER_BUFFER_MARGIN_S = 32, 120, 12
 
 
 def need(condition, message):
@@ -60,7 +61,7 @@ def supports_network(plan, capabilities):
 def scenario(raw):
     raw = deepcopy(raw)
     shape(raw, ("schema_version", "environment", "condition", "mode", "repetitions", "browser",
-                "network_plan", "load", "baseline_id"),
+                "network_plan", "load", "baseline_id", "browser_plan"),
           ("schema_version", "environment", "condition", "mode", "load"))
     need(type(raw["schema_version"]) is int and raw["schema_version"] in (1, 2) and raw["environment"] in {"local", "wan"},
          "Ambiente ou schema desconhecido.")
@@ -71,7 +72,18 @@ def scenario(raw):
     browser = raw.setdefault("browser", False)
     need(type(browser) is bool, "O campo browser deve ser booleano.")
     need(mode != "scientific" or not browser, "Este protocolo científico reserva a demanda ao gerador.")
-    need(mode != "exploratory" or (repetitions == 1 and condition != "D"),
+    playback = raw.get("browser_plan")
+    if playback is not None:
+        shape(playback, ("media_id", "version", "edge", "quality", "play_seconds"),
+              ("media_id", "version", "edge", "quality", "play_seconds"))
+        need(browser and mode == "exploratory" and condition == "D" and raw["schema_version"] == 2,
+             "O roteiro de player aquecido exige uma exploração D.")
+        need(all(isinstance(playback[k], str) and re.fullmatch(r"[a-f0-9]{32}", playback[k])
+                 for k in ("media_id", "version")), "Publicação do player inválida.")
+        need(playback["edge"] in ("edge-01", "edge-02") and playback["quality"] in ("auto", "360p", "480p", "720p"),
+             "Edge ou representação do player inválidos.")
+        number(playback["play_seconds"], 8, 24, integer=True)
+    need(mode != "exploratory" or (repetitions == 1 and (condition != "D" or playback is not None)),
          "Exploração usa uma rodada A, B ou C. O aquecimento integral exige destinos congelados.")
     need(isinstance(raw.setdefault("network_plan", []), list), "network_plan deve ser uma lista.")
     if condition == "R":
@@ -92,6 +104,10 @@ def scenario(raw):
         number(caps[field], 1, hi, integer=field != "rps")
     number(caps["duration_s"], 1, 180)
     network_plan(raw["network_plan"], raw["schema_version"], caps["duration_s"])
+    if playback is not None:
+        need(caps["duration_s"] >= playback["play_seconds"] + 8 and not load["groups"] and all(
+            item["link"] == "client-" + playback["edge"] for item in raw["network_plan"]),
+            "Reserve tempo para abrir o player, sem gerador, e use o enlace Cliente–Edge da sessão.")
     if condition == "R" and raw["network_plan"]:
         plan = raw["network_plan"]
         p = plan[0]
@@ -136,10 +152,11 @@ def scenario(raw):
     byte_cap = caps["mib"] * rounds * 1024**2
     need(byte_cap <= 384 * 1024**2, "Orçamento total da campanha excedido.")
     demand_bound = 60 * 80 if mode == "exploratory" and groups and raw["environment"] == "local" else objects
+    warm_mib, warm_seconds = (PLAYER_WARM_MIB, PLAYER_WARM_SECONDS) if playback else (64, 45)
     budget = {"clients": caps["clients"], "initial_clients": clients, "connections": caps["connections"],
               "request_attempts": rounds*demand_bound*(retries+1), "bytes": byte_cap,
-              "warm_bytes_cap": 64 * 1024**2 * rounds if condition in ("D", "R") else 0,
-              "demand_seconds": rounds*caps["duration_s"], "warm_seconds_cap": 45*rounds if condition in ("D", "R") else 0,
+              "warm_bytes_cap": warm_mib * 1024**2 * rounds if condition in ("D", "R") else 0,
+              "demand_seconds": rounds*caps["duration_s"], "warm_seconds_cap": warm_seconds*rounds if condition in ("D", "R") else 0,
               "repetitions": rounds}
     need(len(json.dumps(raw).encode()) <= MAX_JSON, "Cenário longo demais.")
     return raw, budget
@@ -186,7 +203,12 @@ def command(raw):
         shape(raw, ("op", "scenario"), ("op", "scenario"))
         raw = {"op": op, "scenario": scenario(raw["scenario"])[0]}
     elif op == "wan-open":
-        shape(raw, ("op",))
+        shape(raw, ("op", "payload"))
+        if "payload" in raw:
+            fields = ("attempts", "mib", "seconds")
+            budget = shape(raw["payload"], fields, fields)
+            for value in budget.values():
+                number(value, 1, 10000, integer=True)
     else:
         need(isinstance(raw.get("run_id"), str) and ID.fullmatch(raw["run_id"]), "ID de execução inválido.")
         if op == "cancel":
@@ -211,15 +233,20 @@ def command(raw):
                 shape(raw, ("op", "run_id"))
         elif op == "browser":
             shape(raw, ("op", "run_id", "payload"), ("payload",))
-            data = shape(raw["payload"], ("session_id", "source_id", "run_id", "metrics", "started_utc", "series", "stalls"),
+            data = shape(raw["payload"], ("session_id", "source_id", "run_id", "metrics", "started_utc", "series", "stalls",
+                                      "media_id", "media_version", "requested_quality", "terminal_status"),
                          ("session_id", "metrics"))
             need(isinstance(data["session_id"], str) and re.fullmatch(r"[a-f0-9-]{32,36}", data["session_id"]),
                  "Sessão de navegador inválida.")
             metrics = shape(data["metrics"], ("startup_ms", "stall_count", "stall_seconds", "active_seconds",
                                                "rebuffering_ratio_percent", "bytes_received", "cache_statistics",
                                                "first_frame_ms", "avg_played_bitrate_bps", "played_quality", "abr_estimate_bps",
-                                               "quality_switches", "last_segment_throughput_bps"))
+                                               "quality_switches", "last_segment_throughput_bps", "effective_resolution"))
             need(len(json.dumps(metrics).encode()) <= 3072, "Telemetria do navegador longa demais.")
+            if metrics.get("active_seconds") is not None:
+                number(metrics["active_seconds"], 0, 240)
+            if "terminal_status" in data:
+                need(data["terminal_status"] in ("ended", "stopped", "error", "autoplay-blocked"), "Estado do player inválido.")
             if "started_utc" in data:
                 stamp = data["started_utc"]
                 need(isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", stamp),
