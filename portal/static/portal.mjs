@@ -146,10 +146,32 @@ const eventLabels = {
   error: "Falha da sessão", "autoplay-blocked": "Reprodução bloqueada pelo navegador",
 };
 
+const screenHome = $("player-screen").parentElement;
+const actionsHome = $("player-actions").parentElement;
+let lastLabSample = -Infinity;
+
+function dockPlayer(inLab) {
+  const screen = $("player-screen"), actions = $("player-actions");
+  if (inLab) {
+    $("lab-player-screen").append(screen);
+    $("lab-player-actions").append(actions);
+  } else if (screen.parentElement !== screenHome) {
+    screenHome.prepend(screen);
+    actionsHome.append(actions);
+  }
+  $("live-player").hidden = !inLab;
+}
+
 function render() {
   renderCatalogStatus();
   if (!current) return;
   const s = current.summary();
+  if (current.fields.experiment_id && !$("live-player").hidden && performance.now() - lastLabSample >= 380) {
+    lastLabSample = performance.now();
+    window.dispatchEvent(new CustomEvent("lab-player-telemetry", {detail:{
+      run:current.fields.experiment_id, summary:s, series:current.series.slice(-180), requests:current.requests.slice(-60)
+    }}));
+  }
   $("startup").textContent = format(s.startup_ms, " ms");
   $("first-frame").textContent = format(s.first_frame_ms, " ms");
   $("buffer").textContent = format(s.buffer_seconds, " s");
@@ -268,6 +290,7 @@ function finish(status, detail) {
   player.session.end(status, performance.now(), detail);
   activePlayer = null;
   teardown(player);
+  lastLabSample = -Infinity;
   if (player.route) void release(player);
   if (player.session.fields.experiment_id) {
     const session = player.session;
@@ -294,6 +317,7 @@ function finish(status, detail) {
   $("player-status").textContent = detail ?? (status === "ended" ? "Reprodução concluída." : "Sessão encerrada.");
   displayCatalog(player.item.id);
   render();
+  if (!$("streaming").hidden && $("player-screen").parentElement !== screenHome) dockPlayer(false);
 }
 
 function teardown(player) {
@@ -602,9 +626,17 @@ window.addEventListener("lab-prepare-player", ({detail}) => {
   $("quality").value = detail.quality;
   $("playback-mode").value = "experimental";
   updateForm();
-  location.hash = "streaming";
-  navigate();
-  $("start").focus();
+  if (detail.embedded) {
+    dockPlayer(true);
+    $("live-qoe").replaceChildren();
+    $("live-qoe-charts").replaceChildren();
+    $("live-player").scrollIntoView({block:"nearest"});
+    void start();
+  } else {
+    location.hash = "streaming";
+    navigate();
+    $("start").focus();
+  }
 });
 window.addEventListener("wan-before-submit", event => {
   if (activePlayer || choosing) event.preventDefault();
@@ -633,7 +665,9 @@ function navigate() {
     if (link.hash === "#" + selected) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (selected !== "streaming" && activePlayer) video.pause();
+  const docked = $("player-screen").parentElement !== screenHome;
+  if (activePlayer && selected !== (docked ? "laboratorio" : "streaming")) video.pause();
+  if (selected === "streaming" && docked && !activePlayer && !choosing) dockPlayer(false);
   if (selected === "infraestrutura") void refreshInfrastructure();
 }
 window.addEventListener("hashchange", navigate);

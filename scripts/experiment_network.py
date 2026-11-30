@@ -103,8 +103,11 @@ class NetworkRound:
                         self.current["owner"] = journal_owner
                 raise
         confirmed = stamp()
-        self.current = {"owner": owner, "profile": profile, "slot": slot,
-                        "expiry": confirmed["monotonic_s"] + profile["duration_s"]}
+        expiry = confirmed["monotonic_s"] + profile["duration_s"]
+        if source == "manual":
+            # A confirmação pode consumir parte da janela disponível na admissão.
+            expiry = min(expiry, self.epoch["monotonic_s"] + self.limit)
+        self.current = {"owner": owner, "profile": profile, "slot": slot, "expiry": expiry}
         baseline_idle = None if previous or self.last_reset is None else started["monotonic_s"] - self.last_reset
         gap = None if previous or self.last_reset is None else confirmed["monotonic_s"] - self.last_reset
         details = {"slot": slot, "source": source, "profile": snapshot["profile"],
@@ -113,7 +116,7 @@ class NetworkRound:
                    "dispatch_lag_s": started["monotonic_s"] - requested["monotonic_s"],
                    "verified_baseline_gap_s": baseline_idle, "gap_between_confirmations_s": gap,
                    "kernel": snapshot["interfaces"], "timings": snapshot.get("timings"),
-                   "installation_method": "change-rate" if previous else "apply",
+                   "installation_method": "change-rate" if previous else "apply", "expires_monotonic_s": expiry,
                    "previous_kernel": snapshot.get("previous")}
         self.applied.append(details)
         self.event("applied", **details)
@@ -135,7 +138,11 @@ class NetworkRound:
         stopped = self.event("restored", slot=current["slot"], reason=reason, started=started,
                              counters=result.get("previous", {}), timings=result.get("timings", {}))
         self.last_reset = stopped["monotonic_s"]
-        self.job.update(network={"state": "baseline", "last_verification": "restored",
+        drops = [q["drops"] for record in stopped["counters"].values()
+                 for q in record["qdiscs"] if q["kind"] == "netem"]
+        self.job.update(network_drops=(self.job.state.get("network_drops") or 0)+sum(drops) if drops
+                        else self.job.state.get("network_drops"),
+                        network={"state": "baseline", "last_verification": "restored",
                                  "confirmed_utc": stopped["utc"]})
 
     def enqueue(self, profile):

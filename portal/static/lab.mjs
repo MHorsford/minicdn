@@ -2,6 +2,7 @@ import {control, policies} from "./controller.mjs";
 import {lineChart} from "./charts.mjs";
 import {mediaPath} from "./network.mjs";
 
+import {observeLive, observePlayer, showStages, showWarmEstimate, warmEstimate} from "./lab-live.mjs";
 import {guidePlan, guides, unavailable} from "./lab-guides.mjs";
 
 const $ = id => document.getElementById(id);
@@ -38,6 +39,11 @@ let reviewedGuide = null;
 let guideRun = null;
 let wanReview = false;
 let preferredResult = null;
+
+let reviewedPreparation;
+let controllerView;
+let editedNetworkRun;
+let pendingNetwork;
 
 function text(tag, content, style) {
   const el = document.createElement(tag);
@@ -152,21 +158,24 @@ function guideField(key, label, help, options, bounds) {
     $("guide-run").disabled = true;
     showWanConsent();
   });
-  if (["treatment", "networkCase", "routingDelay"].includes(key)) field.addEventListener("change", () => { renderGuide(true); syncButtons(); });
+  if (["treatment", "networkCase", "routingDelay", "guideMode", "cacheCase"].includes(key)) field.addEventListener("change", () => { renderGuide(true); syncButtons(); });
   else field.addEventListener("change", syncButtons);
   return wrap;
 }
 
 function invalidateGuide() {
   reviewedGuide = null;
+  reviewedPreparation = null;
+  showWarmEstimate(null);
   wanReview = false;
   $("guide-status").textContent = "";
   $("wan-message").textContent = "";
 }
 
 function selectGuide(id) {
+  if (platform?.active && currentGuide && id !== currentGuide) return;
   currentGuide = id;
-  guideValues = {edge:"edge-01", concurrency:4, rps:5, mib:16, ...guides[id].defaults};
+  guideValues = {edge:"edge-01", concurrency:4, rps:5, mib:16, guideMode:"scientific", clientLimit:4, ...guides[id].defaults};
   if (!("clients" in guideValues)) guideValues.clients = 1;
   invalidateGuide();
   for (const card of $("guide-cards").children) card.setAttribute("aria-pressed", String(card.dataset.guide === id));
@@ -196,12 +205,15 @@ function renderGuide(fieldsChanged = false) {
   $("guide-health").hidden = !lesson.observeOnly;
   $("guide-form").hidden = lesson.observeOnly || !!reason;
   $("guide-review").disabled = !!platform?.active || actionInFlight;
-  $("guide-run").disabled = !reviewedGuide || !!platform?.active || actionInFlight ||
+  const estimate = reviewedPreparation && warmEstimate(reviewedPreparation.media, reviewedGuide.browser_plan.play_seconds,
+    reviewedPreparation.budget, platform?.wan);
+  if (estimate) showWarmEstimate(estimate, reviewedPreparation.budget);
+  $("guide-run").disabled = !!estimate?.blockers.length || !reviewedGuide || !!platform?.active || actionInFlight ||
     cfg?.environment === "wan" && !platform?.wan?.open || !!reason;
   if (lesson.observeOnly || reason) return;
 
   const cap = limits(lesson.warm || id === "cache" && values.treatment === "D");
-  const signature = JSON.stringify([id, values.treatment, cap, assets.map(([key]) => key)]);
+  const signature = JSON.stringify([id, values.treatment, values.guideMode, values.cacheCase, cap, assets.map(([key]) => key)]);
   if (fieldsChanged || signature !== guideSignature) {
     guideSignature = signature;
     for (const [name, max] of Object.entries(cap)) values[name === "connections" ? "concurrency" : name] = Math.min(
@@ -215,6 +227,14 @@ function renderGuide(fieldsChanged = false) {
       Object.fromEntries(assets.map(([key, item]) => [key,item.label])));
     if (id !== "routing" && !(id === "cache" && values.treatment === "A")) {
       show("edge","Edge","Este Edge recebe o tráfego e define o enlace local do tratamento.", {"edge-01":"Edge 01","edge-02":"Edge 02"});
+    }
+    const draft = guidePlan(id, cfg.environment, values);
+    if (["A","B","C"].includes(draft.condition) && id !== "abr") {
+      show("guideMode","Modo da rodada","Exploratório permite intervenções. O modo científico usa o plano congelado.",
+        {scientific:"Científico",exploratory:"Exploratório"});
+      if (values.guideMode === "exploratory" && cfg.environment === "local") {
+        show("clientLimit","Teto de consumidores","Reserve capacidade para adicionar consumidores na demanda.",null,[1,cap.clients]);
+      }
     }
     show("duration","Duração da demanda (s)", "Tempo de coleta após a preparação. Em ABR, reserve tempo para abrir o player.", null, [id === "abr" ? 30 : 8,120]);
     if (id !== "abr") {
@@ -263,10 +283,14 @@ function currentGuidePlan() {
   if (currentGuide === "routing" && values.directed >= values.clients) {
     throw new Error("Reserve pelo menos um cliente para a política automática.");
   }
+  const plan = guidePlan(currentGuide, cfg.environment, {...values, asset});
+  if (!plan.browser && plan.mode === "exploratory" && cfg.environment === "local" && values.clientLimit < values.clients) {
+    throw new Error("O teto de consumidores precisa cobrir o grupo inicial.");
+  }
   if (currentGuide === "impairments" && values.treatment === "jitter" && values.jitter > values.delay) {
     throw new Error("O jitter não pode superar o atraso base.");
   }
-  return guidePlan(currentGuide, cfg.environment, {...values, asset});
+  return plan;
 }
 
 function summarizeGuide() {
@@ -320,19 +344,116 @@ function nextCondition() {
 }
 
 function liveGuide() {
-  const delivery = Object.values(state?.live?.delivery ?? {});
-  $("guide-live").replaceChildren(...(delivery.length ? [
-    node("Requisições", show(delivery.reduce((sum, row) => sum+row.attempts,0))),
-    node("Bytes recebidos", show(delivery.reduce((sum, row) => sum+row.bytes,0)," B")),
-    node("Erros", show(delivery.reduce((sum, row) => sum+row.errors,0))),
-  ] : []));
-  $("guide-results").hidden = !state || !finish.has(state.state);
+  const lesson = /^guia-([^-]+)-/.exec(state?.name ?? "")?.[1];
+  const run = lesson === currentGuide || !currentGuide ? state : null;
+  const player = platform?.active?.browser_plan ?? guideRun?.plan?.browser_plan;
+  showStages(run, platform?.wan);
+  observeLive({lesson:currentGuide ?? lesson, run,
+    view:currentGuide === "availability" || lesson === "routing" && run ? controllerView : null,
+    edge:run && lesson === "abr" && player?.edge, environment:cfg?.environment, wan:platform?.wan});
+  liveControls(run, player);
+  for (const card of $("guide-cards").querySelectorAll("button")) {
+    card.disabled = !!platform?.active && !!currentGuide && card.dataset.guide !== currentGuide;
+  }
+  if (currentGuide && currentGuide !== "abr") $("live-player").hidden = true;
+  $("guide-results").hidden = !run || !finish.has(run.state);
   $("guide-player").hidden = platform?.active?.state !== "running" || !platform?.active?.browser_plan;
   const treatments = Object.keys(guides[currentGuide]?.treatments ?? {});
   $("guide-next").hidden = state?.id !== guideRun?.id || state?.state !== "completed" ||
     currentGuide !== guideRun?.key || guideValues.treatment !== guideRun?.values.treatment ||
     !treatments[treatments.indexOf(guideValues.treatment)+1];
 }
+
+function liveControls(run, player) {
+  if (pendingNetwork && (!run || run.id !== pendingNetwork.id || finish.has(run.state))) {
+    pendingNetwork = null;
+    $("live-network-feedback").textContent = "A execução terminou. Consulte a restauração registrada.";
+  }
+  const active = run && platform?.active?.id === run.id && run.state === "running" && run.mode === "exploratory";
+  const editable = active && platform?.netem?.available && run.demand_epoch;
+  $("live-network-form").hidden = !editable;
+  $("live-groups").hidden = !active || cfg.environment !== "local" || !run.live?.groups;
+  const playing = typeof player?.edge === "string";
+  for (const name of ["link","delay","jitter","loss"]) $("live-" + name + "-field").hidden = playing;
+  if (editable && editedNetworkRun !== run.id) {
+    editedNetworkRun = run.id;
+    const value = run.network?.applied;
+    $("live-link").value = playing ? "client-" + player.edge : value?.link ?? "client-" + (guideRun?.values?.edge ?? "edge-01");
+    for (const [name,key] of [["delay","delay_ms"],["jitter","jitter_ms"],["loss","loss_pct"],["rate","rate_mbps"]]) {
+      $("live-" + name).value = value?.[key] ?? (name === "rate" ? "" : 0);
+    }
+    $("live-network-feedback").textContent = "";
+  }
+  const network = run?.network;
+  const confirmed = network?.state === "verified" ? "Confirmado no kernel · " + profileName(network.applied)
+    : network?.state === "applying" ? "Aplicando no kernel"
+    : network?.state === "restoring" ? "Restaurando baseline" : "Baseline";
+  $("live-network-status").textContent = playing ? "Entrega " + player.edge + " → navegador · " + confirmed : confirmed;
+  if (pendingNetwork && pendingNetwork.id === run?.id && run.network?.confirmed_utc && run.network.confirmed_utc !== pendingNetwork.previous) {
+    if (pendingNetwork.reset && run.network.state === "baseline" || !pendingNetwork.reset && run.network.state === "verified") {
+      $("live-network-feedback").textContent = pendingNetwork.reset ? "Baseline confirmado pelo executor." : "Perfil confirmado no kernel.";
+      pendingNetwork = null;
+    }
+  }
+  $("live-apply").disabled = $("live-reset").disabled = actionInFlight || !!pendingNetwork;
+  if ($("live-groups").hidden) return;
+  const send = (group, count) => independent(async () => {
+    await act({op:"resize", run_id:run.id, group, count});
+    $("live-group-feedback").textContent = "Grupo " + group + " atualizado pelo gerador.";
+  }, "live-group-feedback")();
+  const target = $("live-group-rows");
+  const groups = Object.entries(run.live.groups);
+  const loaded = groups.reduce((sum, [,g]) => sum+g.configured,0);
+  const signature = JSON.stringify([run.id, actionInFlight, groups.map(([id,g])=>[id,g.configured,g.active,g.stopped])]);
+  if (target.dataset.signature === signature) return;
+  target.dataset.signature = signature;
+  target.replaceChildren(...groups.map(([name,g]) => {
+    const row = text("div", null, "live-group-line");
+    const less = button("−", () => send(name, g.configured-1), actionInFlight || g.configured === 0 || g.stopped);
+    const more = button("+", () => send(name, g.configured+1), actionInFlight || loaded >= run.budget.clients || g.stopped);
+    less.setAttribute("aria-label", "Remover consumidor de " + name);
+    more.setAttribute("aria-label", "Adicionar consumidor a " + name);
+    row.append(text("strong", name + " · " + g.active + " ativos / " + g.configured + " configurados"), less, more);
+    return row;
+  }));
+}
+
+async function liveNetwork(reset) {
+  const run = state;
+  if (!run || platform?.active?.id !== run.id || run.mode !== "exploratory" || run.state !== "running") return;
+  const remaining = platform.active.demand_remaining_s ??
+    run.budget.demand_seconds - (Date.now() - Date.parse(run.demand_epoch.utc))/1000;
+  const player = platform.active.browser_plan;
+  if (reset && run.network?.state === "baseline") {
+    $("live-network-feedback").textContent = "O executor já verificou o baseline.";
+    return;
+  }
+  if (!reset && remaining < 5) throw new Error("Restam menos de cinco segundos de demanda.");
+  const delay = player ? 0 : num("live-delay");
+  const jitter = player ? 0 : num("live-jitter");
+  const loss = player ? 0 : num("live-loss");
+  const rate = nullableNumber("live-rate");
+  if (!reset && !(delay || jitter || loss || rate)) throw new Error("Use Restaurar baseline para retirar a degradação.");
+  const result = await act({op:reset ? "network-reset" : "network-apply", run_id:run.id, ...(!reset && {
+    payload:{schema_version:1, link:player ? "client-" + player.edge : $("live-link").value,
+      direction:player || rate ? "reverse" : "both", delay_ms:delay, jitter_ms:jitter, loss_pct:loss,
+      distribution:jitter ? "normal" : "uniform", rate_mbps:rate, queue_packets:1000,
+      duration_s:Math.floor(remaining)-2, offset_s:0, seed:null}
+  })});
+  if (result.queued) {
+    pendingNetwork = {id:run.id, reset, previous:run.network?.confirmed_utc};
+    $("live-network-feedback").textContent = "Pedido aceito. Aguardando confirmação do executor.";
+  }
+}
+
+$("live-network-form").onsubmit = event => {
+  event.preventDefault();
+  void independent(() => liveNetwork(false), "live-network-feedback")();
+};
+$("live-reset").onclick = independent(() => liveNetwork(true), "live-network-feedback");
+window.addEventListener("lab-player-telemetry", ({detail}) => {
+  if (detail.run === platform?.active?.id || detail.run === state?.id) observePlayer(detail);
+});
 
 function syncButtons() {
   const available = cfg?.experiment && platform?.online && !actionInFlight;
@@ -458,7 +579,7 @@ export function setLabCatalogue(items) {
     for (const profile of profiles) {
       const key = item.id + "-" + version + "-" + profile;
       catalogue.set(key, {asset: {media_id: item.id, version, profile},
-        label: item.title + " · " + version.slice(-6) + " · " + (profile === "fixed" ? "Fixa" : profile)});
+        media:item, label: item.title + " · " + version.slice(-6) + " · " + (profile === "fixed" ? "Fixa" : profile)});
     }
   }
   $("group-assets").replaceChildren(...[...catalogue].map(([key, entry]) =>
@@ -654,9 +775,11 @@ async function refreshLab() {
       await timeline(state);
     }
     groups();
-    liveGuide();
+    if (currentGuide === "routing" && !$("laboratorio").hidden && platform.online) {
+      controllerView = await control("/api/edges").catch(() => null);
+    }
     if (currentGuide === "availability" && !$("laboratorio").hidden && platform.online) {
-      const health = await control("/api/edges").catch(() => null);
+      const health = controllerView = await control("/api/edges").catch(() => null);
       const labels = {up:"Disponível", down:"Indisponível", unknown:"Sem amostra"};
       const rows = (health?.edges ?? []).map(edge => node(edge.edge_id,
         "Processo " + labels[edge.process.state] + " · entrega " + labels[edge.delivery.state]));
@@ -665,6 +788,7 @@ async function refreshLab() {
       if (move) rows.push(node("Última reatribuição observada", move.previous_edge + " → " + move.edge_id));
       $("guide-health").replaceChildren(...rows);
     }
+    liveGuide();
     if (!$("resultados").hidden) await refreshHistory();
   } catch {
     $("lab-status").textContent = "Observação do Runner indisponível.";
@@ -725,6 +849,7 @@ async function results() {
   const current = history.find(run => run.id === selected);
   $("results-summary").replaceChildren();
   $("results-charts").replaceChildren();
+  $("results-advanced").replaceChildren();
   $("results-downloads").replaceChildren();
   if (!current) {
     $("results-status").textContent = "Nenhuma execução registrada no workspace.";
@@ -801,7 +926,7 @@ async function results() {
     if (token !== resultSequence) return;
     for (const [key,label] of [["administrative_wait_s","Espera de admissão no gateway"],["wan_headers_s","HTTP até cabeçalhos da VPS após admissão"]]) {
       const plot = rows.filter(row=>Number.isFinite(row[key]));
-      if (plot.length) $("results-charts").append(lineChart(label,
+      if (plot.length) $("results-advanced").append(lineChart(label,
         plot.map((row,index)=>[row.admitted_utc_epoch-plot[0].admitted_utc_epoch,row[key]*1000]),"ms"));
     }
   }
@@ -832,15 +957,20 @@ async function results() {
       const slice = resources.samples.map(row => [0.001*(Date.parse(row.utc)-start),
         row.services?.find(server => server.service === name)]);
       if (slice.some(([,row]) => row)) {
-        $("results-charts").append(lineChart("CPU / quota · "+name, slice.map(([t,row]) => [t,row?.cpu_percent_of_quota]), "%"),
+        $("results-advanced").append(lineChart("CPU / quota · "+name, slice.map(([t,row]) => [t,row?.cpu_percent_of_quota]), "%"),
           lineChart("Memória · "+name, slice.map(([t,row]) => [t,row?.memory_bytes == null ? null : row.memory_bytes/1048576]), "MiB"));
       }
     }
   }
   if (attempts) {
     const data = attempts.filter(row => row.phase === "demand" && row.requested);
-    $("results-charts").append(lineChart("Tempo HTTP · rodada 1", data.map(row => [row.completed_ms/1e3,row.total_ms]), "ms"),
-      lineChart("Vazão do corpo · rodada 1", data.map(row => [row.completed_ms/1e3,row.body_bps == null ? null : row.body_bps/1e6]), "Mb/s"));
+    const lesson = /^guia-([^-]+)-/.exec(current.name)?.[1];
+    if (!lesson || ["cache","latency","impairments"].includes(lesson)) {
+      $("results-charts").append(lineChart("Tempo HTTP por objeto", data.map(row => [row.completed_ms/1e3,row.total_ms]), "ms"),
+        lineChart("TTFB por objeto", data.map(row => [row.completed_ms/1e3,row.first_body_ms]), "ms"));
+    }
+    if (!lesson || lesson === "bandwidth") $("results-charts").append(lineChart("Vazão dos objetos",
+      data.map(row => [row.completed_ms/1e3,row.body_bps == null ? null : row.body_bps/1e6]), "Mb/s"));
     const routes = new Map();
     for (const row of data) if (row.client_id) {
       if (!routes.has(row.destination)) routes.set(row.destination, new Set());
@@ -974,7 +1104,7 @@ function renderNetworkResults(network, observations, browser) {
     if (samples.some(([, value]) => Number.isFinite(value))) {
       const labels = {delivery: "Diagnóstico interno → Edge → Origin", browser: "Navegador → Edge → Origin",
         generator: "Gerador → Edge → Origin"};
-      chart.append(lineChart(labels[kind] + " · " + id, samples, "ms"));
+      (kind === "delivery" ? $("results-advanced") : chart).append(lineChart(labels[kind] + " · " + id, samples, "ms"));
     }
   }
   for (const session of browser ?? []) {
@@ -1080,6 +1210,7 @@ $("guide-form").onsubmit = event => {
     const plan = currentGuidePlan();
     const {scenario:clean, budget} = await control("/api/lab/scenario", "POST", plan);
     reviewedGuide = clean;
+    if (clean.browser_plan) reviewedPreparation = {media:catalogue.get(guideValues.assetKey).media, budget};
     wanReview = true;
     $("guide-status").textContent = clean.browser ? "Plano validado. A preparação inclui todas as variantes e consome cota WAN quando aplicável. Abra o player quando a demanda começar."
       : `Plano validado · até ${budget.request_attempts} tentativas de demanda · ${show(budget.demand_seconds," s")} · ${show(budget.bytes/1048576," MiB da demanda")}.`;
@@ -1090,7 +1221,7 @@ $("guide-run").onclick = independent(async () => {
   const key = currentGuide;
   const values = {...guideValues};
   const id = await submit(reviewedGuide);
-  guideRun = {id, key, values, media:catalogue.get(values.assetKey)?.asset};
+  guideRun = {id, key, values, plan:reviewedGuide, media:catalogue.get(values.assetKey)?.asset};
   $("guide-status").textContent = "Rodada enviada. Acompanhe a preparação abaixo.";
   liveGuide();
   $("lab-execution").scrollIntoView({block:"start"});
@@ -1104,7 +1235,7 @@ $("guide-player").onclick = () => {
   const plan = platform?.active?.browser_plan;
   if (!plan || platform.active.state !== "running") return;
   window.dispatchEvent(new CustomEvent("lab-prepare-player", {detail:{
-    media:plan.media_id, edge:plan.edge, quality:plan.quality,
+    media:plan.media_id, edge:plan.edge, quality:plan.quality, embedded:true,
   }}));
 };
 for (const id of ["lab-mode", "lab-condition"]) $(id).addEventListener("change", syncButtons);

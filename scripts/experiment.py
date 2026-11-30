@@ -28,7 +28,7 @@ from experiment_docker import Docker, PORTS, Pipe, Rejected, http_get
 from experiment_records import MEDIA, attribution, corpus, offload, server_logs, utc
 from experiment_network import NetworkRound
 from netem.lab import Lab
-from wan_gateway import MAX_BODY, MIB, WAN_DEFAULT, WAN_MAX, origin_host, window_limits
+from wan_gateway import INTERVAL, MARGIN, MAX_BODY, MIB, WAN_DEFAULT, WAN_MAX, origin_host, window_limits
 
 ACTIVE = {"planned", "preparing", "warming", "running", "stopping"}
 ERRORS = (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError)
@@ -185,8 +185,8 @@ class Runner:
         started = lease.get("opened", 0)
         limits = lease.get("limits", WAN_DEFAULT)
         state = {"open": started <= time.time() < deadline and used.get("failures", 0) < 2,
-                 "deadline": deadline, "attempts": used.get("attempts", 0), "bytes": used.get("bytes", 0),
-                 "attempt_limit": limits["attempts"], "byte_limit": limits["mib"]*MIB, "window_seconds": limits["seconds"],
+                 "deadline": deadline, "seconds_left": max(0, deadline-time.time()), "attempts": used.get("attempts", 0), "bytes": used.get("bytes", 0),
+                 "attempt_limit": limits["attempts"], "byte_limit": limits["mib"]*MIB, "window_seconds": limits["seconds"], "interval_s": INTERVAL, "margin_bytes": MARGIN,
                  "default_limits": WAN_DEFAULT, "max_limits": WAN_MAX,
                  "sealed": (folder / "sealed.json").is_file(), "warm_client_limits": WAN_WARM_LIMITS}
         state["open"] = state["open"] and state["attempts"] < state["attempt_limit"] and state["bytes"] < state["byte_limit"]
@@ -244,6 +244,9 @@ class Runner:
 
     def status(self, online=True):
         active = None if self.worker is None or not self.worker.is_alive() else self.job.state
+        epoch = active.get("demand_epoch") if active else None
+        remaining = max(0, self.job.spec["load"]["global_limits"]["duration_s"] -
+                        (time.monotonic()-epoch["monotonic_s"])) if epoch else None
         write_json(self.public / "platform.json",
                    {"online": online, "heartbeat": time.time(), "updated_utc": utc(),
                     "environment": self.environment, "project": self.docker.project, "upstream": self.wan or "http://origin",
@@ -252,7 +255,7 @@ class Runner:
                     "active": None if not active else {"id": active["id"], "state": active["state"],
                                                         "mode": active["mode"], "browser_allowed": active["browser_allowed"],
                                                         "browser_plan": self.job.spec.get("browser_plan"),
-                                                        "demand_epoch": active.get("demand_epoch")}})
+                                                        "demand_epoch": epoch, "demand_remaining_s": remaining}})
 
     def preflight(self, job):
         if self.wan and not self.docker.metered:
@@ -350,6 +353,8 @@ class Runner:
                 raise ValueError("Aquecimento ultrapassa 32 MiB únicos no Edge.")
         deadline = time.monotonic()+45
         observations = []
+        prepared = verified = received = 0
+        job.update(preparation={"stage":"segments","planned":len(expected),"prepared":0,"verified":0,"bytes":0})
         for method in ("GET", "HEAD"):
             for edge, path in expected:
                 job.check()
@@ -366,6 +371,12 @@ class Runner:
                 if (status != 200 or (method == "GET" and (cache != "MISS" or checksum.hexdigest() != models[path]["sha256"]))
                         or (method == "HEAD" and cache != "HIT")):
                     raise RuntimeError("A cobertura do aquecimento diverge do plano.")
+                prepared += method == "GET"
+                verified += method == "HEAD"
+                received += size
+                job.update(preparation={"stage":"segments" if method == "GET" else "verify",
+                           "planned":len(expected),"prepared":prepared,"verified":verified,"bytes":received,
+                           "latest":path.rsplit("/",1)[-1]})
                 job.cancel.wait(.06)
 
     def prepare_player(self, job, directory):
@@ -375,43 +386,82 @@ class Runner:
         observations = []
         remaining = PLAYER_WARM_MIB*MIB
         end = time.monotonic() + PLAYER_WARM_SECONDS
+        transfer_paths = None
+        prepared = verified = 0
+
+        def progress(stage, path=None):
+            job.update(preparation={"stage": stage, "planned": transfer_paths,
+                        "prepared": prepared, "verified": verified,
+                        "bytes": PLAYER_WARM_MIB*MIB-remaining,
+                        "latest": path.removeprefix(root) if path else None})
+
+        def timeout(limit):
+            job.check()
+            left = end - time.monotonic()
+            if left <= 0:
+                raise RuntimeError("O prazo de aquecimento terminou. Encurte o recorte ou selecione uma mídia com menos segmentos.")
+            return min(limit, left)
 
         def get(path, playlist=False):
-            nonlocal remaining
-            job.check()
-            if time.monotonic() >= end or remaining <= 0:
-                raise RuntimeError("Aquecimento do player excedeu a cota de tempo ou bytes.")
+            nonlocal remaining, prepared
+            if remaining <= 0:
+                raise RuntimeError("A preparação atingiu o teto de 32 MiB. Encurte o recorte ou use uma mídia menor.")
             digest = sha256()
-            code, headers, body, size = http_get(port, path, limit=min(remaining, 64*1024 if playlist else MAX_BODY),
-                digest=None if playlist else digest, timeout=12, cancel=job.check)
+            try:
+                code, headers, body, size = http_get(port, path, limit=min(remaining, 64*1024 if playlist else MAX_BODY),
+                    digest=None if playlist else digest, timeout=timeout(12), cancel=job.check)
+            except ValueError as error:
+                raise RuntimeError("Um objeto excedeu a cota disponível para o aquecimento. Encurte o recorte ou use uma mídia menor.") from error
+            if code == 429:
+                raise RuntimeError("A janela WAN não admitiu o próximo objeto. Confira o saldo e o prazo ou encurte o recorte.")
             if code != 200 or headers.get("x-cache-status") != "MISS" or not size:
-                raise RuntimeError(f"Falha no aquecimento do player: HTTP {code}, cache {headers.get('x-cache-status')}.")
+                raise RuntimeError(f"Falha ao preparar {path.removeprefix(root)}: HTTP {code}, cache {headers.get('x-cache-status')}.")
             remaining -= size
+            prepared += 1
             observations.append({"path": path, "bytes": size, "sha256": sha256(body).hexdigest() if playlist else digest.hexdigest(),
                                  "cache": "MISS", "phase": "warm", "edge": plan["edge"]})
             write_json(directory/"warm.json", observations)
+            progress("segments" if transfer_paths is not None else "playlists", path)
             return body
 
+        progress("playlists")
         variants = master(get(root+"master.m3u8", playlist=True))
         if plan["quality"] != "auto" and plan["quality"] not in variants:
             raise ValueError("Representação fixa ausente do manifesto.")
+        queued = []
         for variant in variants.values():
             prefix = root+variant.rsplit("/",1)[0]+"/"
             position = 0
             for filename, duration in segments(get(root+variant, playlist=True)):
                 if position >= plan["play_seconds"]+PLAYER_BUFFER_MARGIN_S:
                     break
-                get(prefix+filename)
+                queued.append(prefix+filename)
                 position += duration
             if position < plan["play_seconds"]:
                 raise ValueError("A mídia não cobre o recorte indicado.")
+        transfer_paths = prepared + len(queued)
+        progress("segments")
+        if self.wan:
+            window = self.wan_status()
+            if (window["attempts"] + len(queued) > window["attempt_limit"] or
+                    window["byte_limit"] - window["bytes"] <= len(queued)*MARGIN):
+                raise RuntimeError(f"As playlists confirmaram {transfer_paths} objetos. O saldo WAN não cobre a preparação. Encurte o recorte.")
+            if len(queued)*INTERVAL >= min(end-time.monotonic(), window["deadline"]-time.time()):
+                raise RuntimeError(f"As playlists confirmaram {transfer_paths} objetos. O espaçamento WAN não cabe no prazo. Encurte o recorte.")
+        for path in queued:
+            get(path)
+
+        if self.wan:
+            self.seal_wan(job, directory)
         for row in observations.copy():
-            job.check()
-            code, headers, _, _ = http_get(port, row["path"], method="HEAD", limit=0, timeout=3, cancel=job.check)
+            code, headers, _, _ = http_get(port, row["path"], method="HEAD", limit=0, timeout=timeout(3), cancel=job.check)
             if code != 200 or headers.get("x-cache-status") != "HIT":
                 raise RuntimeError("O Edge não confirmou HIT no objeto preparado.")
+            verified += 1
             observations.append({**row, "phase": "warm-verify", "cache": "HIT", "bytes": 0})
+            progress("verify", row["path"])
         write_json(directory/"warm.json", observations)
+        progress("verified")
 
     def seal_wan(self, job, part):
         write_json(self.root/"wan/sealed.json", {"run_id": job.id, "utc": utc()})
@@ -470,7 +520,7 @@ class Runner:
                     self.prepare_player(job, part)
                 else:
                     self.warm(job, part, trace, models)
-                if self.wan:
+                if self.wan and not job.spec.get("browser_plan"):
                     self.seal_wan(job, part)
             pool = self.reset_connection_pools(job.check) if job.spec["mode"] == "scientific" else None
             write_json(part / "baseline.json", {"utc": utc(), "cache": cache, "health": self.inventory,
@@ -492,7 +542,7 @@ class Runner:
                 tcp_start = self.netem.tcp_retransmissions(roles)
             if network:
                 network.release()
-            job.update("running", demand_epoch=network.epoch if network else None)
+            job.update("running", demand_epoch=network.epoch if network else None, wan_demand_start=self.wan_status())
             if raw["groups"]:
                 self.run_engine(job, suffix, raw, part, frozen=trace)
             if job.spec["browser"] or network and network.plan:
@@ -533,7 +583,9 @@ class Runner:
                     job.timeline = None
             server_logs(self.docker, started, part)
             if self.wan:
-                write_json(part/"wan.json", self.wan_status())
+                meter = self.wan_status()
+                write_json(part/"wan.json", meter)
+                job.update(wan_demand_end=meter)
             outcome = attribution(part, job.spec, models)
             summary = read_json(part / "summary.json")
             job.state["rounds"].append({"index": index, "summary": summary, "attribution": outcome, "offload": None})
@@ -661,6 +713,9 @@ class Runner:
             if not job.timeline:
                 raise ValueError("Intervenções exigem schema 2 e Runner com NetEm.")
             profile = data.get("payload")
+            playback = job.spec.get("browser_plan")
+            if playback and profile and (profile["link"] != "client-" + playback["edge"] or profile["direction"] != "reverse"):
+                raise ValueError("O ensaio ABR permite intervir apenas no enlace de entrega do Edge selecionado.")
             supports_network([profile] if profile else [], self.capabilities)
             job.timeline.enqueue(profile)
             job.log("network_intervention_queued", requested_profile=profile)

@@ -93,10 +93,11 @@ export function guidePlan(id, environment, values) {
   const browserPlan = browser && asset ? {media_id:asset.media_id, version:asset.version, edge,
     quality:treatment === "auto" ? "auto" : asset.profile, play_seconds:values.playSeconds} : null;
   const label = browser ? treatment + "-" + values.networkCase : treatment.toLowerCase();
-  return {schema_version:2, environment, condition, mode:browser ? "exploratory" : "scientific", browser,
+  return {schema_version:2, environment, condition, mode:browser || values.guideMode === "exploratory" && ["A","B","C"].includes(condition) ? "exploratory" : "scientific", browser,
     ...(browserPlan ? {browser_plan:browserPlan} : {}), repetitions:1, network_plan:profileFor(id, values),
     load:{schema_version:1, name:`guia-${id}-${label}`, seed:46, retries:0,
       ...(environment === "wan" ? {timeout_s:10} : {}),
-      global_limits:{clients:browser ? 1 : clients, connections:browser ? 1 : concurrency, rps:browser ? 1 : rps,
+      global_limits:{clients:browser ? 1 : environment === "local" && values.guideMode === "exploratory" &&
+        ["A","B","C"].includes(condition) ? Math.max(clients, values.clientLimit ?? clients) : clients, connections:browser ? 1 : concurrency, rps:browser ? 1 : rps,
         mib, duration_s:duration}, groups}};
 }

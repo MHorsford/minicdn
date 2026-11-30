@@ -4,11 +4,14 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts/network_campaign"))
 from run import group, matrix, specification, treatment
 from browser import reconcile
+sys.path.insert(0, str(ROOT/"scripts"))
+from experiment_network import NetworkRound
 
 
 class Contract(unittest.TestCase):
@@ -36,6 +39,22 @@ class Contract(unittest.TestCase):
                         treatment("client-edge-01", 36, direction="reverse", delay=25)):
             with self.assertRaises(ValueError):
                 specification("scope", "R", 1, rows, 40, [profile])
+
+    def test_manual_confirmation_caps_duration_at_round_end(self):
+        profile = treatment("client-edge-01", 12, direction="reverse", rate=4)
+        backend = Mock()
+        backend.apply.return_value = {"profile": profile, "interfaces": {}}
+        job = Mock()
+        job.id = "a"*24
+        job.spec = {"network_plan": [], "load":{"global_limits":{"duration_s":20}}}
+        with tempfile.TemporaryDirectory() as path:
+            network = NetworkRound(backend, job, Path(path))
+            network.epoch = {"monotonic_s": 100}
+            times = [{"monotonic_s":108, "utc":"dispatched"}, {"monotonic_s":117, "utc":"confirmed"}]
+            with patch.object(network, "event") as event, patch("experiment_network.stamp", side_effect=times):
+                network.apply("manual-0", profile, "manual", times[0])
+            self.assertEqual(network.current["expiry"], 120)
+            self.assertEqual(event.call_args.kwargs["expires_monotonic_s"], 120)
 
     def test_cdp_without_matching_id_is_unconfirmed(self):
         with tempfile.TemporaryDirectory() as path:

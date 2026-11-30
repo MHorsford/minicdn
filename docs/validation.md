@@ -544,3 +544,14 @@ No ensaio dirigido em Chrome com fixture sintética, o roteiro ABR aplicou 5 Mb/
 As 27 verificações dirigidas cobriram admissão WAN, interpretação e aquecimento de variantes HLS, contratos e comparabilidade, Controller e métricas do portal. Também passaram a compilação dos módulos alterados e a sintaxe dos scripts de operação.
 
 A demonstração final depende da validação guiada com o Origin da VPS. Uma janela única de até 120 GET/HEAD, 240 MiB e 25 min foi proposta para a preparação dos roteiros, com conexão WAN única, intervalo mínimo de 2 s e zero retries. Após aquecimento, a reprodução ABR deve acontecer com saída WAN bloqueada. [Procedimento e roteiro para 20 minutos](experiment-lab.md#roteiros-guiados-no-portal-integrado)
+
+
+### Laboratório visual da 05.4
+
+O workspace WAN anterior do operador registrou 39 objetos preparados e 12,15 MiB quando o aquecimento ABR foi interrompido. Entre a entrada em aquecimento e o encerramento decorreram 121,28 s, compatíveis com o teto de 120 s. Os números vêm dos artefatos locais daquela execução. A revisão do plano agora estima o custo a partir do catálogo, e o Runner usa a contagem exata das playlists antes da transferência dos segmentos. A comparação quantitativa permanece fora deste ensaio de interface.
+
+No Chrome do laboratório isolado, a condição C começou com um consumidor. O painel mostrou MISS, TTFB, tempo total e topologia durante a execução. O executor registrou a inclusão de um segundo consumidor pelo botão **+**. A rodada terminou com 8 MISS e 8 HIT e restaurou cache e rede.
+
+No roteiro ABR, a revisão estimou 58 GETs de mídia e 22,42 MiB de segmentos. O Runner confirmou 58 objetos e 58 HITs de verificação, com 22,63 MiB preparados. O Chrome reproduziu o recorte de 24 s no próprio Laboratório. Durante a reprodução, a interface mostrou a confirmação do limite de 4 Mb/s pelo kernel quando o vídeo estava em 13,65 s. O recorte permaneceu em 720p, sem interrupções ou trocas de qualidade observadas. O gráfico de buffer apareceu em Resultados. Cache e rede foram restaurados.
+
+Passaram 23 testes dirigidos de contratos, preparação HLS, agenda NetEm, cálculo de cotas e instrumentação do player. Os ensaios de interface acima usaram o Origin sintético isolado. Latência, jitter, perda e roteamento não foram repetidos nesta rodada visual. A janela WAN mais recente já estava encerrada. A validação visual com o Origin da VPS segue pendente de nova autorização.

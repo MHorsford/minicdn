@@ -30,7 +30,7 @@
       </header>
       <div class="workspace">
         <section class="view" aria-label="Player multimídia">
-          <div class="screen">
+          <div class="screen" id="player-screen">
             <video id="video" controls playsinline preload="none" aria-label="Reprodutor HLS"></video>
             <div class="idle" id="idle">
               <span class="play-symbol" aria-hidden="true"></span>
@@ -52,7 +52,7 @@
             <p id="route-detail" class="annotation" hidden></p>
             <p id="stream-network" class="annotation" hidden></p>
             <p id="media-details" class="annotation" hidden></p>
-            <div class="actions">
+            <div class="actions" id="player-actions">
               <button id="start" type="button" disabled>Iniciar sessão</button>
               <button id="stop" class="quiet" type="button" disabled>Encerrar</button>
               <span id="player-status" role="status">Aguardando seleção.</span>
@@ -160,6 +160,7 @@
             <button id="guide-run" type="button" disabled>Executar condição</button>
           </div>
           <p id="guide-status" role="status"></p>
+          <div id="guide-preparation" class="live-preparation" hidden></div>
         </form>
       </section>
       <section id="lab-wan-consent" class="panel guide-panel wan-consent" hidden aria-labelledby="wan-title">
@@ -226,14 +227,45 @@
           <h2>Execução</h2>
           <p id="lab-status" role="status">Aguardando o laboratório local.</p>
           <dl id="lab-summary" class="details"></dl>
-          <ol id="lab-timeline" class="history-items"></ol>
-          <div id="guide-live" class="metrics"></div>
+          <ol id="live-phases" class="live-phases" aria-label="Etapas da execução"></ol>
+          <div id="live-preparation" class="live-preparation" hidden></div>
+          <section id="live-observation" class="live-observation" hidden>
+            <h3 id="live-title"></h3>
+            <div id="live-topology"></div>
+            <dl id="guide-live" class="metrics"></dl>
+            <div id="live-charts" class="charts"></div>
+            <section id="live-traffic" hidden>
+              <h3>Requisições observadas</h3>
+              <p id="live-request-note" class="annotation"></p>
+              <div id="live-requests" class="live-requests"></div>
+            </section>
+            <div id="live-decisions"></div>
+          </section>
+          <section id="live-player" class="live-player" hidden>
+            <div><h3>Reprodução no enlace em teste</h3><div id="lab-player-screen"></div><div id="lab-player-actions"></div></div>
+            <div><dl id="live-qoe" class="metrics"></dl><div id="live-qoe-charts" class="charts"></div></div>
+          </section>
+          <form id="live-network-form" class="live-interventions" hidden>
+            <h3>Intervir na rede</h3>
+            <p id="live-network-status" class="annotation"></p>
+            <div class="form-grid">
+              <label id="live-link-field">Enlace<select id="live-link"><option value="client-edge-01">Cliente–Edge 01</option><option value="client-edge-02">Cliente–Edge 02</option><option value="edge-01-origin">Edge 01–Origin</option><option value="edge-02-origin">Edge 02–Origin</option><option value="client-origin">Cliente–Origin</option></select></label>
+              <label id="live-delay-field">Atraso por sentido (ms)<input id="live-delay" type="number" min="0" max="1000" value="0" required></label>
+              <label id="live-jitter-field">Jitter (ms)<input id="live-jitter" type="number" min="0" max="300" value="0" required></label>
+              <label id="live-loss-field">Perda (%)<input id="live-loss" type="number" min="0" max="10" step="0.1" value="0" required></label>
+              <label>Limite de entrega (Mb/s)<input id="live-rate" type="number" min="1" max="100" placeholder="Sem limite"></label>
+            </div>
+            <div class="actions"><button id="live-apply" type="submit">Aplicar ao enlace</button><button id="live-reset" class="quiet" type="button">Restaurar baseline</button></div>
+            <p id="live-network-feedback" role="status"></p>
+          </form>
+          <div id="live-groups" class="live-interventions" hidden><h3>Consumidores desta execução</h3><div id="live-group-rows"></div><p id="live-group-feedback" role="status"></p></div>
           <div class="actions">
             <button id="lab-cancel" class="quiet" disabled>Cancelar execução</button>
-            <button id="guide-player" type="button" hidden>Abrir player da rodada</button>
+            <button id="guide-player" type="button" hidden>Reproduzir recorte</button>
             <a id="guide-results" class="lab-link" href="#resultados" hidden>Ver resultados →</a>
             <button id="guide-next" class="quiet" type="button" hidden>Preparar próxima condição</button>
           </div>
+          <details class="advanced-lab"><summary>Histórico técnico da execução</summary><ol id="lab-timeline" class="history-items"></ol></details>
           <details class="advanced-lab" id="lab-network-settings">
             <summary>Condições de rede avançadas</summary>
           <p id="network-status" class="annotation" role="status">Emulação disponível no Runner local com NetEm.</p>
@@ -274,7 +306,9 @@
         <p id="results-status" role="status">Nenhuma execução selecionada.</p>
         <div id="results-summary" class="lab-list"></div>
         <div id="results-charts" class="charts"></div>
-        <div id="results-downloads" class="actions"></div>
+        <details class="advanced-lab"><summary>Recursos, diagnósticos e arquivos da execução</summary>
+          <div id="results-advanced" class="charts"></div><div id="results-downloads" class="actions"></div>
+        </details>
       </section>
     </section>
   </main>

@@ -1,7 +1,7 @@
 """Gates locais de admissão antes da validação remota."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from hashlib import sha256
 from json import loads
 import sys
@@ -91,13 +91,25 @@ class Guard(unittest.TestCase):
                 pass
 
         with TemporaryDirectory() as tmp, patch("experiment.http_get", side_effect=local_http) as io:
-            Runner.prepare_player(None, Job(), Path(tmp))
+            job = Job()
+            job.update = Mock()
+            Runner.prepare_player(Mock(wan=False), job, Path(tmp))
+            self.assertEqual(job.update.call_args.kwargs["preparation"]["stage"], "verified")
             rows = loads((Path(tmp)/"warm.json").read_text())
             self.assertEqual(warmed, contents.keys())
             self.assertEqual(io.call_count, len(contents)*2)
             self.assertEqual(sum(row["phase"] == "warm-verify" for row in rows), len(contents))
             for row in rows:
                 self.assertEqual(row["sha256"], sha256(contents[row["path"].removeprefix(root_path)]).hexdigest())
+
+        warmed.clear()
+        exhausted = Mock(wan=True)
+        exhausted.wan_status.return_value = {"attempts":47,"attempt_limit":48,
+            "bytes":0,"byte_limit":120*1024**2, "deadline":time.time()+90}
+        with TemporaryDirectory() as tmp, patch("experiment.http_get", side_effect=local_http):
+            with self.assertRaisesRegex(RuntimeError, "confirmaram 9 objetos"):
+                Runner.prepare_player(exhausted, job, Path(tmp))
+            self.assertEqual(warmed, {"master.m3u8", "360p/index.m3u8", "480p/index.m3u8"})
 
     def test_exact_https_authority(self):
         self.assertEqual(origin_host("https://origin.example.org"),"origin.example.org")

@@ -1,5 +1,6 @@
 import {deepEqual, equal, ok} from "node:assert/strict";
 import {test} from "node:test";
+import {warmEstimate} from "../portal/static/lab-live.mjs";
 import {guidePlan, guides, unavailable} from "../portal/static/lab-guides.mjs";
 
 const asset = {media_id:"a".repeat(32), version:"b".repeat(32), profile:"720p"};
@@ -45,4 +46,30 @@ test("Network condition changes preserve one-factor contrasts", () => {
   equal(jitter.network_plan[0].loss_pct,0);
   equal(loss.network_plan[0].jitter_ms,0);
   equal(jitter.network_plan[0].delay_ms,loss.network_plan[0].delay_ms);
+});
+
+test("exploratory cold runs can reserve more local consumers without changing warm protocols", () => {
+  const base = {...guides.cache.defaults, ...together, guideMode:"exploratory", clientLimit:4};
+  const cold = guidePlan("cache", "local", {...base, treatment:"C"});
+  equal(cold.mode, "exploratory");
+  equal(cold.load.global_limits.clients, 4);
+  equal(cold.load.groups[0].clients, 1);
+  equal(guidePlan("cache", "wan", {...base, treatment:"C"}).load.global_limits.clients, 1);
+  equal(guidePlan("cache", "local", {...base, treatment:"D"}).mode, "scientific");
+});
+
+test("ABR estimates the variants, playlists and WAN spacing using published metadata", () => {
+  const media = {duration_seconds:60, segment_seconds:2, qualities:[
+    {profile:"360p", segment_count:30, average_bandwidth_bps:500000},
+    {profile:"720p", segment_count:30, average_bandwidth_bps:2000000},
+  ]};
+  const budget = {warm_margin_s:12, warm_bytes_cap:32*1048576, warm_seconds_cap:120};
+  const wan = {open:true, attempts:42, attempt_limit:48, bytes:0, byte_limit:120*1048576,
+    interval_s:2, margin_bytes:65536, deadline:Date.now()/1000+100};
+  const estimate = warmEstimate(media, 8, budget, wan);
+  equal(estimate.objects, 23);
+  equal(estimate.floor, 44);
+  equal(estimate.bytes, 6250000);
+  ok(estimate.blockers.some(row => row.includes("tentativas")));
+  equal(warmEstimate(media, 8, budget, null).blockers.length, 0);
 });

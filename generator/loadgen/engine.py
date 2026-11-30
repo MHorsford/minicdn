@@ -1,7 +1,7 @@
 
 """Planejamento determinístico, grupos e ciclo de vida do gerador."""
 import asyncio
-from collections import Counter
+from collections import Counter, deque
 from contextlib import AsyncExitStack
 from datetime import datetime, timezone
 import fcntl
@@ -108,6 +108,7 @@ class Run:
         self.trace_in = trace
         self.plan_only = plan_only
         self.delivery = {}
+        self.recent = deque(maxlen=48)
         self.finalized = False
         self.library = {}
         self.plans = []
@@ -137,6 +138,9 @@ class Run:
         self.output.write(json.dumps({"run_id":self.id,"scenario":self.scenario.name,"seed":self.scenario.seed,**row})+"\n")
         self.output.flush()
         if row["phase"] == "demand" and row["requested"]:
+            self.recent.append({key: row.get(key) for key in ("completed_ms", "destination", "observed_edge",
+                "client_id", "request_id", "status", "cache_status", "first_body_ms", "total_ms", "body_bps", "bytes", "error", "kind")}
+                | {"object": row["path"].rsplit("/", 1)[-1]})
             point = row["destination"]
             delivery = self.delivery.setdefault(point, {"attempts": 0, "bytes": 0, "errors": 0,
                                                         "cancelled": 0, "cache": Counter()})
@@ -285,7 +289,7 @@ class Run:
         delivery = {point: {**row, "aggregate_bps": None if elapsed is None else row["bytes"]*8/elapsed}
                     for point, row in self.delivery.items()}
         return {"run_id": self.id, "status": self.status, "reason": self.reason,
-                "groups": groups, "records": self.rows, "delivery": delivery, "finalized": self.finalized}
+                "groups": groups, "records": self.rows, "recent": list(self.recent), "delivery": delivery, "finalized": self.finalized}
 
     def guard(self):
         if self.scenario.mode != "exploratory" or self.status != "running":

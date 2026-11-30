@@ -155,6 +155,7 @@ def scenario(raw):
     warm_mib, warm_seconds = (PLAYER_WARM_MIB, PLAYER_WARM_SECONDS) if playback else (64, 45)
     budget = {"clients": caps["clients"], "initial_clients": clients, "connections": caps["connections"],
               "request_attempts": rounds*demand_bound*(retries+1), "bytes": byte_cap,
+              "warm_margin_s": PLAYER_BUFFER_MARGIN_S if playback else 0,
               "warm_bytes_cap": warm_mib * 1024**2 * rounds if condition in ("D", "R") else 0,
               "demand_seconds": rounds*caps["duration_s"], "warm_seconds_cap": warm_seconds*rounds if condition in ("D", "R") else 0,
               "repetitions": rounds}

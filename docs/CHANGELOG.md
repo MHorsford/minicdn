@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-30 — Laboratório visual da 05.4
+
+- Mostra caminho de entrega, eventos HTTP, clientes por rota e confirmação do NetEm durante a execução.
+- Coloca o player e a banda do enlace lado a lado no Laboratório e mostra a preparação do ABR antes e durante a rodada.
+- Agrupa recursos, diagnósticos e arquivos em Resultados avançados.
+
 ## 2026-11-30 — Roteiros da 05.4 com cache verificado
 
 - Habilita o player ABR com mídia da VPS em cache experimental verificado e bloqueia a saída WAN antes da demanda aquecida.
