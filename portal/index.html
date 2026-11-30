@@ -10,16 +10,17 @@
   <script type="module" src="/static/portal.mjs"></script>
 </head>
 <body>
-  <header class="masthead">
+  <header class="masthead app-top">
     <a class="brand" href="#streaming"><span class="brand-symbol" aria-hidden="true"></span>Mini-CDN</a>
-    <nav aria-label="Áreas do portal">
-      <a href="#streaming" aria-current="page">Streaming</a>
-      <a href="#infraestrutura">Infraestrutura CDN</a>
-      <a href="#clientes">Clientes virtuais</a>
-      <a href="#laboratorio">Laboratório experimental</a>
-      <a href="#resultados">Resultados</a>
-    </nav>
+    <button id="prepare-class" class="quiet" type="button"><span data-icon="package"></span>Preparar aula</button>
   </header>
+  <div class="app-shell">
+    <nav class="app-nav" aria-label="Navegação principal">
+      <a href="#streaming" aria-current="page" title="Streaming"><span data-icon="play"></span>Streaming</a>
+      <a href="#infraestrutura" title="Infraestrutura CDN"><span data-icon="network"></span>CDN</a>
+      <a href="#resultados" title="Resultados"><span data-icon="chart"></span>Resultados</a>
+      <button id="advanced-nav" class="quiet bottom" type="button" title="Configurações avançadas"><span data-icon="settings"></span>Avançado</button>
+    </nav>
   <main>
     <p id="environment" class="environment" role="status">Identificando ambiente…</p>
     <section id="streaming" class="area">
@@ -28,13 +29,13 @@
         <div class="catalog-tools"><span role="status" id="catalog-status">Carregando catálogo…</span>
           <button class="quiet" id="refresh" type="button">Atualizar catálogo</button></div>
       </header>
-      <div class="workspace">
+      <div class="workspace presentation-layout">
         <section class="view" aria-label="Player multimídia">
           <div class="screen" id="player-screen">
             <video id="video" controls playsinline preload="none" aria-label="Reprodutor HLS"></video>
             <div class="idle" id="idle">
-              <span class="play-symbol" aria-hidden="true"></span>
-              <p>Selecione uma mídia e inicie a sessão</p>
+              <button id="play-overlay" class="playbig" type="button" aria-label="Reproduzir vídeo" disabled><span data-icon="play"></span></button>
+              <p>Selecione uma mídia e dê play</p>
             </div>
           </div>
           <div class="panel controls">
@@ -59,19 +60,32 @@
             </div>
           </div>
         </section>
-        <aside class="panel monitoring" aria-labelledby="metrics-title">
+        <aside class="presentation-side">
+          <section class="panel" id="experiment-panel" aria-labelledby="quick-title" hidden>
+            <div class="presentation-cardhead"><h2 id="quick-title"></h2><button id="close-quick" class="icon quiet" type="button" aria-label="Fechar painel"><span data-icon="x"></span></button></div>
+            <p id="quick-status" role="status"></p>
+            <button class="quiet" id="quick-prepare" type="button" hidden>Preparar aula</button>
+            <div id="quick-live"></div>
+            <div id="quick-plan"></div>
+            <p id="quick-feedback" role="status"></p>
+          </section>
+          <section class="panel monitoring" aria-labelledby="metrics-title">
           <h2 id="metrics-title">Métricas da sessão</h2>
           <dl class="metrics">
-            <div><dt>Tempo para iniciar</dt><dd id="startup">—</dd></div>
-            <div><dt>Primeiro quadro</dt><dd id="first-frame">—</dd></div>
+            <div><dt>Qualidade reproduzida</dt><dd id="presented">—</dd></div>
             <div><dt>Buffer contínuo</dt><dd id="buffer">—</dd></div>
             <div><dt>Interrupções</dt><dd id="stalls">—</dd></div>
-            <div><dt>Tempo em interrupção</dt><dd id="stall-time">—</dd></div>
-            <div><dt>Taxa de interrupção</dt><dd id="ratio">—</dd></div>
-            <div><dt>Resolução reproduzida</dt><dd id="resolution">—</dd></div>
             <div><dt>Bitrate médio reproduzido</dt><dd id="bitrate">—</dd></div>
             <div><dt>Throughput do segmento</dt><dd id="throughput">—</dd></div>
             <div><dt>Trocas de qualidade</dt><dd id="switches">—</dd></div>
+          </dl>
+          <details class="advanced-lab"><summary>Mais métricas e entrega acumulada</summary>
+          <dl class="metrics">
+            <div><dt>Tempo para iniciar</dt><dd id="startup">—</dd></div>
+            <div><dt>Primeiro quadro</dt><dd id="first-frame">—</dd></div>
+            <div><dt>Tempo em interrupção</dt><dd id="stall-time">—</dd></div>
+            <div><dt>Taxa de interrupção</dt><dd id="ratio">—</dd></div>
+            <div><dt>Resolução reproduzida</dt><dd id="resolution">—</dd></div>
             <div><dt>Estimativa do ABR</dt><dd id="abr-estimate">—</dd></div>
             <div><dt>Erros de entrega</dt><dd id="errors">—</dd></div>
             <div><dt>Último estado de cache</dt><dd id="cache">—</dd></div>
@@ -83,16 +97,19 @@
           <dl class="details">
             <div><dt>Solicitada</dt><dd id="requested">—</dd></div>
             <div><dt>Baixada</dt><dd id="downloaded">—</dd></div>
-            <div><dt>Reproduzida</dt><dd id="presented">—</dd></div>
           </dl>
+          </details>
+          </section>
         </aside>
+        <aside class="experiment-rail" aria-label="Ferramentas experimentais" id="experiment-rail"></aside>
       </div>
       <section class="panel timeline" aria-labelledby="stream-series-title">
         <h2 id="stream-series-title">Séries da sessão</h2>
         <div id="stream-series" class="charts"></div>
       </section>
-      <section class="panel timeline" aria-labelledby="history-title">
-        <header><div><h2 id="history-title">Histórico da sessão</h2><p id="history-caption">Eventos e respostas HTTP observadas.</p></div>
+      <details class="panel timeline" aria-labelledby="history-title">
+        <summary id="history-title">Histórico da sessão</summary>
+        <header><p id="history-caption">Eventos e respostas HTTP observadas.</p>
           <button id="export" class="quiet" type="button" disabled>Exportar JSON</button></header>
         <div class="history-grid">
           <div><h3>Eventos</h3><label>Filtrar eventos<input id="event-filter" type="search" placeholder="Nome ou detalhe"></label><ol id="events" class="history-items"></ol></div>
@@ -101,7 +118,7 @@
             <option value="browser-cache">Cache do navegador</option><option value="unconfirmed">Sem confirmação</option>
           </select></label><ol id="requests" class="history-items"></ol></div>
         </div>
-      </section>
+      </details>
     </section>
     <section id="infraestrutura" class="area" hidden>
       <header class="intro"><div><h1>Infraestrutura CDN</h1><p id="infra-status" role="status">Aguardando o Controller local.</p></div></header>
@@ -241,10 +258,6 @@
             </section>
             <div id="live-decisions"></div>
           </section>
-          <section id="live-player" class="live-player" hidden>
-            <div><h3>Reprodução no enlace em teste</h3><div id="lab-player-screen"></div><div id="lab-player-actions"></div></div>
-            <div><dl id="live-qoe" class="metrics"></dl><div id="live-qoe-charts" class="charts"></div></div>
-          </section>
           <form id="live-network-form" class="live-interventions" hidden>
             <h3>Intervir na rede</h3>
             <p id="live-network-status" class="annotation"></p>
@@ -253,7 +266,8 @@
               <label id="live-delay-field">Atraso por sentido (ms)<input id="live-delay" type="number" min="0" max="1000" value="0" required></label>
               <label id="live-jitter-field">Jitter (ms)<input id="live-jitter" type="number" min="0" max="300" value="0" required></label>
               <label id="live-loss-field">Perda (%)<input id="live-loss" type="number" min="0" max="10" step="0.1" value="0" required></label>
-              <label>Limite de entrega (Mb/s)<input id="live-rate" type="number" min="1" max="100" placeholder="Sem limite"></label>
+              <label>Limite de entrega (Mb/s)<input id="live-rate" type="number" min="0" max="100" placeholder="Sem limite"></label>
+              <label class="range-band">Banda (0 = sem limite)<input id="live-rate-slider" type="range" min="0" max="100" value="0"></label>
             </div>
             <div class="actions"><button id="live-apply" type="submit">Aplicar ao enlace</button><button id="live-reset" class="quiet" type="button">Restaurar baseline</button></div>
             <p id="live-network-feedback" role="status"></p>
@@ -312,5 +326,6 @@
       </section>
     </section>
   </main>
+  </div>
 </body>
 </html>

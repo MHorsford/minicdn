@@ -1,7 +1,7 @@
 
 import {browserCachePolicy, getCatalog, mediaPath, observedLoader} from "./network.mjs";
 import {continuousBuffer, Session} from "./session.mjs";
-import {initLab, playbackPermission, reportPlayback, setLabCatalogue} from "./lab.mjs";
+import {initLab, openQuick, playbackPermission, reportPlayback, setLabCatalogue} from "./lab.mjs";
 import {lineChart} from "./charts.mjs";
 import {control, leasePath, policies, probeBrowser, renderDashboard, transfer, verifyRoute} from "./controller.mjs";
 
@@ -37,6 +37,7 @@ function item() { return view.byId.get($("asset").value); }
 function updateForm() {
   const active = Boolean(activePlayer) || choosing;
   $("start").disabled = !item() || !sources.length || active;
+  $("play-overlay").disabled = $("start").disabled;
   $("stop").disabled = !activePlayer;
   $("policy-wrap").hidden = $("source").value !== "automatic";
   $("policy").disabled = active;
@@ -146,32 +147,10 @@ const eventLabels = {
   error: "Falha da sessão", "autoplay-blocked": "Reprodução bloqueada pelo navegador",
 };
 
-const screenHome = $("player-screen").parentElement;
-const actionsHome = $("player-actions").parentElement;
-let lastLabSample = -Infinity;
-
-function dockPlayer(inLab) {
-  const screen = $("player-screen"), actions = $("player-actions");
-  if (inLab) {
-    $("lab-player-screen").append(screen);
-    $("lab-player-actions").append(actions);
-  } else if (screen.parentElement !== screenHome) {
-    screenHome.prepend(screen);
-    actionsHome.append(actions);
-  }
-  $("live-player").hidden = !inLab;
-}
-
 function render() {
   renderCatalogStatus();
   if (!current) return;
   const s = current.summary();
-  if (current.fields.experiment_id && !$("live-player").hidden && performance.now() - lastLabSample >= 380) {
-    lastLabSample = performance.now();
-    window.dispatchEvent(new CustomEvent("lab-player-telemetry", {detail:{
-      run:current.fields.experiment_id, summary:s, series:current.series.slice(-180), requests:current.requests.slice(-60)
-    }}));
-  }
   $("startup").textContent = format(s.startup_ms, " ms");
   $("first-frame").textContent = format(s.first_frame_ms, " ms");
   $("buffer").textContent = format(s.buffer_seconds, " s");
@@ -290,7 +269,6 @@ function finish(status, detail) {
   player.session.end(status, performance.now(), detail);
   activePlayer = null;
   teardown(player);
-  lastLabSample = -Infinity;
   if (player.route) void release(player);
   if (player.session.fields.experiment_id) {
     const session = player.session;
@@ -317,7 +295,6 @@ function finish(status, detail) {
   $("player-status").textContent = detail ?? (status === "ended" ? "Reprodução concluída." : "Sessão encerrada.");
   displayCatalog(player.item.id);
   render();
-  if (!$("streaming").hidden && $("player-screen").parentElement !== screenHome) dockPlayer(false);
 }
 
 function teardown(player) {
@@ -626,17 +603,7 @@ window.addEventListener("lab-prepare-player", ({detail}) => {
   $("quality").value = detail.quality;
   $("playback-mode").value = "experimental";
   updateForm();
-  if (detail.embedded) {
-    dockPlayer(true);
-    $("live-qoe").replaceChildren();
-    $("live-qoe-charts").replaceChildren();
-    $("live-player").scrollIntoView({block:"nearest"});
-    void start();
-  } else {
-    location.hash = "streaming";
-    navigate();
-    $("start").focus();
-  }
+  void start();
 });
 window.addEventListener("wan-before-submit", event => {
   if (activePlayer || choosing) event.preventDefault();
@@ -646,6 +613,7 @@ $("request-filter").addEventListener("change", () => { requestsRendered = -1; re
 $("source").addEventListener("change", updateForm);
 $("playback-mode").addEventListener("change", updateModeStatus);
 $("start").addEventListener("click", start);
+$("play-overlay").addEventListener("click", start);
 $("stop").addEventListener("click", () => finish("stopped"));
 $("export").addEventListener("click", () => {
   if (!current) return;
@@ -658,20 +626,18 @@ $("export").addEventListener("click", () => {
 });
 
 function navigate() {
-  const target = document.getElementById(location.hash.slice(1));
-  const selected = target?.classList.contains("area") ? target.id : "streaming";
-  for (const area of document.querySelectorAll(".area")) area.hidden = area.id !== selected;
+  const target = location.hash.slice(1);
+  const selected = ["infraestrutura", "resultados"].includes(target) ? target : "streaming";
+  for (const area of ["streaming","infraestrutura","resultados"]) $(area).hidden = area !== selected;
+  if (target === "laboratorio") openQuick("advanced");
+  else if (target === "clientes") openQuick("clients");
   for (const link of document.querySelectorAll("nav a")) {
     if (link.hash === "#" + selected) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  const docked = $("player-screen").parentElement !== screenHome;
-  if (activePlayer && selected !== (docked ? "laboratorio" : "streaming")) video.pause();
-  if (selected === "streaming" && docked && !activePlayer && !choosing) dockPlayer(false);
   if (selected === "infraestrutura") void refreshInfrastructure();
 }
 window.addEventListener("hashchange", navigate);
-navigate();
 window.addEventListener("pagehide", () => finish("stopped"));
 
 async function refreshInfrastructure() {
@@ -700,6 +666,7 @@ async function init() {
     experimentCatalog = wanProfile ? new URL(config.experiment_catalog).origin : null;
     controllerEnabled = config.controller === true;
     initLab(config);
+    navigate();
     $("source").replaceChildren(...sources.map(source => option(source.label, source.id)),
       option("Seleção automática de servidor", "automatic", !controllerEnabled));
     $("policy").replaceChildren(...Object.entries(policies).filter(([key]) => key !== "manual").map(

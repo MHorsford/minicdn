@@ -1,5 +1,10 @@
 # Histórico de mudanças
 
+## 2026-11-30 — Interface da 05.4, primeira etapa
+
+- Integra o layout e os ícones do protótipo aos painéis existentes. O player HLS fica em Streaming em uso comum e experimental.
+- Recolhe as métricas adicionais, a entrega acumulada e o histórico. A preparação e a execução observada aparecem ao lado do vídeo.
+
 ## 2026-11-30 — Laboratório visual da 05.4
 
 - Mostra caminho de entrega, eventos HTTP, clientes por rota e confirmação do NetEm durante a execução.

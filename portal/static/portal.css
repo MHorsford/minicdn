@@ -168,3 +168,47 @@ input[type=checkbox] { accent-color: var(--accent); }
   .live-player { grid-template-columns: minmax(0, 1fr); }
   .live-preparation, .live-interventions, .live-observation, .live-player { padding: .7rem; }
 }
+
+/* Layout de navegação e ferramentas do protótipo 05.4. */
+.app-top { height: 60px; position: sticky; top: 0; z-index: 10; padding: 0 20px; }
+.app-top #prepare-class { margin-left: auto; display: flex; align-items: center; gap: .45rem; }
+.app-shell { display: grid; grid-template-columns: 65px minmax(0,1fr); }
+.app-nav { position: sticky; top: 60px; height: calc(100vh - 60px); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 15px 5px; background: #101a21; }
+.app-nav a, .app-nav button { display: grid; justify-items: center; gap: 4px; background: transparent;
+  border: 1px solid transparent; border-radius: 8px; color: var(--muted); width: 54px; padding: 9px 0; font-size: 10px; }
+.app-nav .bottom { margin-top: auto; }
+.app-shell > main { max-width: 1600px; width: min(100% - 2rem,1600px); margin-top: 1rem; }
+.presentation-layout { grid-template-columns: minmax(0,1fr) 338px 52px; gap: 14px; align-items: start; }
+.presentation-side { min-width: 0; display: grid; gap: 13px; position: sticky; top: 77px;
+  max-height: calc(100vh - 94px); overflow: auto; scrollbar-width: thin; }
+.experiment-rail { position: sticky; top: 77px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; padding: 5px 3px; display: flex; flex-direction: column; gap: 3px; align-items: center; }
+.experiment-rail button, .presentation-cardhead .icon { padding: .38rem; display: grid; place-items: center; }
+.experiment-rail button[aria-pressed="true"] { background: #20343c; color: var(--accent); border-color: var(--accent); }
+.ico { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65;
+  stroke-linecap: round; stroke-linejoin: round; }
+.playbig { width: 3.5rem; height: 3.5rem; display: grid; place-items: center; border-radius: 50%; pointer-events: auto; }
+.playbig .ico { width: 1.45rem; height: 1.45rem; fill: currentColor; }
+.presentation-cardhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: .4rem; }
+#experiment-panel #laboratorio > .intro, #experiment-panel #clientes > .intro, #quick-plan .guide-home { display: none; }
+#quick-plan .lab-layout, #quick-plan .form-grid { grid-template-columns: minmax(0,1fr); }
+#quick-plan .guide-panel { margin-block: .55rem; }
+#quick-live .live-interventions { background: transparent; padding: .5rem; margin: .5rem 0; }
+#quick-live .live-network-toolbar { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0; }
+#quick-live .range-band input { width: 100%; }
+@media (max-width: 1100px) {
+  .presentation-layout { grid-template-columns: minmax(0,1fr) 290px 48px; gap: 10px; }
+}
+@media (max-width: 800px) {
+  .app-shell { grid-template-columns: 48px minmax(0,1fr); }
+  .app-nav a, .app-nav button { width: 44px; font-size: 8px; }
+  .presentation-layout { grid-template-columns: minmax(0,1fr) 48px; }
+  .presentation-layout > .view { grid-column: 1; }
+  .experiment-rail { grid-column: 2; grid-row: 1 / 3; }
+  .presentation-side { grid-column: 1; position: static; max-height: none; }
+}
+#experiment-panel[data-tool="restore"] #live-network-form,
+#experiment-panel[data-tool="restore"] #live-groups,
+#experiment-panel[data-tool="availability"] #live-network-form,
+#experiment-panel[data-tool="clients"] #live-network-form { display: none; }

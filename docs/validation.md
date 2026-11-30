@@ -555,3 +555,12 @@ No Chrome do laboratório isolado, a condição C começou com um consumidor. O 
 No roteiro ABR, a revisão estimou 58 GETs de mídia e 22,42 MiB de segmentos. O Runner confirmou 58 objetos e 58 HITs de verificação, com 22,63 MiB preparados. O Chrome reproduziu o recorte de 24 s no próprio Laboratório. Durante a reprodução, a interface mostrou a confirmação do limite de 4 Mb/s pelo kernel quando o vídeo estava em 13,65 s. O recorte permaneceu em 720p, sem interrupções ou trocas de qualidade observadas. O gráfico de buffer apareceu em Resultados. Cache e rede foram restaurados.
 
 Passaram 23 testes dirigidos de contratos, preparação HLS, agenda NetEm, cálculo de cotas e instrumentação do player. Os ensaios de interface acima usaram o Origin sintético isolado. Latência, jitter, perda e roteamento não foram repetidos nesta rodada visual. A janela WAN mais recente já estava encerrada. A validação visual com o Origin da VPS segue pendente de nova autorização.
+
+
+### Interface definitiva da 05.4, primeira etapa
+
+O Chrome com Origin sintético isolado iniciou uma publicação adaptativa pelo botão sobre o vídeo. Acionar o ícone ABR abriu o painel ao lado da única instância do player. A reprodução continuou ao visitar Infraestrutura CDN e retornar a Streaming. A interface comum permaneceu sem formulário de janela WAN. Passaram 13 testes de guias, catálogo e instrumentação.
+
+A primeira tentativa automatizada com NetEm expirou ao navegar no Chrome. A leitura de estado preservada da tentativa posterior registrou três MISS reais no Edge 01 antes de o encerramento da automação cancelar a rodada. A validação com o Origin remoto permanece pendente. A janela registrada estava encerrada e esta execução enviou zero requisições à VPS.
+
+O reteste do cache frio pelo ícone lateral exibiu MISS e o gráfico TTFB na própria tela de Streaming. A rodada terminou com 3 MISS. O Runner confirmou a restauração do cache e da rede. A aplicação de banda durante o recorte pela interface nova ficou pendente de novo ensaio.

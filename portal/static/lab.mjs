@@ -2,7 +2,8 @@ import {control, policies} from "./controller.mjs";
 import {lineChart} from "./charts.mjs";
 import {mediaPath} from "./network.mjs";
 
-import {observeLive, observePlayer, showStages, showWarmEstimate, warmEstimate} from "./lab-live.mjs";
+import {paintIcons} from "./interface-icons.mjs";
+import {observeLive, showStages, showWarmEstimate, warmEstimate} from "./lab-live.mjs";
 import {guidePlan, guides, unavailable} from "./lab-guides.mjs";
 
 const $ = id => document.getElementById(id);
@@ -44,6 +45,98 @@ let reviewedPreparation;
 let controllerView;
 let editedNetworkRun;
 let pendingNetwork;
+let quickKey;
+
+const tools = {
+  abr:["video","Streaming adaptativo","abr"], bandwidth:["gauge","Largura de banda","bandwidth"],
+  latency:["timer","Latência","latency"], jitter:["activity","Jitter","impairments","jitter"],
+  loss:["loss","Perda de pacotes","impairments","loss"], clients:["users","Clientes virtuais"],
+  routing:["network","Balanceamento","routing"], cache:["database","Eficiência do cache","cache"],
+  availability:["shield","Disponibilidade","availability"], restore:["reset","Restaurar tudo"],
+  prepare:["package","Preparar aula","abr"], advanced:["settings","Configuração avançada"],
+};
+
+export function openQuick(key) {
+  const tool = tools[key];
+  if (!tool || !$("quick-restore")) return;
+  quickKey = key;
+  $("experiment-panel").dataset.tool = key;
+  $("experiment-panel").hidden = false;
+  $("quick-title").textContent = tool[1];
+  $("quick-feedback").textContent = "";
+  const configure = !platform?.active;
+  const laboratory = $("laboratorio");
+  const clients = $("clientes");
+  if (configure && tool[2]) selectGuide(tool[2], tool[3]);
+  if (key === "advanced" && $("guide-cards").lastElementChild) $("guide-cards").lastElementChild.click();
+  clients.hidden = key !== "clients";
+  laboratory.hidden = key === "clients" || key === "restore";
+  liveGuide();
+}
+
+function syncQuick() {
+  if (!quickKey) return;
+  const active = platform?.active;
+  const ready = active?.state === "running";
+  const preparation = quickKey === "abr" || quickKey === "prepare";
+  const status = $("quick-status");
+  status.textContent = active ? names[active.state] + (active.mode === "scientific" ? " · plano científico" :
+    preparation && !active.browser_plan ? " · rodada sem recorte de vídeo" : "")
+    : preparation ? "Requer preparação para aplicar banda ao vídeo. Play comum disponível."
+    : quickKey === "restore" ? "Nenhuma rodada ativa no laboratório." : "";
+  $("quick-prepare").hidden = quickKey !== "abr" || !!active;
+  $("quick-plan").hidden = quickKey === "restore" || quickKey === "abr" || preparation && ready && !!active.browser_plan;
+  $("quick-restore").hidden = quickKey !== "restore" || !active;
+  $("guide-player").hidden = !preparation || !ready || !active.browser_plan;
+  for (const key of Object.keys(tools)) {
+    $("experiment-rail").querySelector('[data-scenario="' + key + '"]')
+      ?.setAttribute("aria-pressed", String(quickKey === key));
+  }
+}
+
+function initQuick() {
+  const panel = $("quick-plan");
+  panel.append($("laboratorio"), $("clientes"));
+  const live = $("quick-live");
+  const toolbar = text("div", null, "live-network-toolbar");
+  const restore = button("Encerrar rodada e restaurar", () => $("lab-cancel").click());
+  restore.id = "quick-restore";
+  restore.hidden = true;
+  toolbar.append($("guide-player"), restore);
+  live.append(toolbar, $("live-preparation"), $("live-network-form"), $("live-groups"));
+  for (const [key,[icon,title]] of Object.entries(tools).slice(0,10)) {
+    const control = button("", () => {
+      if (quickKey === key && !$("experiment-panel").hidden) closeQuick();
+      else openQuick(key);
+    });
+    control.dataset.scenario = key;
+    control.title = title;
+    control.setAttribute("aria-label", title);
+    control.setAttribute("aria-pressed", "false");
+    const slot = text("span");
+    slot.dataset.icon = icon;
+    control.append(slot);
+    $("experiment-rail").append(control);
+  }
+  $("close-quick").onclick = closeQuick;
+  $("quick-prepare").onclick = () => openQuick("prepare");
+  for (const [id,key] of [["prepare-class","prepare"],["advanced-nav","advanced"]]) {
+    $(id).onclick = () => {
+      location.hash = "streaming";
+      openQuick(key);
+    };
+  }
+  const slider = $("live-rate-slider"), rate = $("live-rate");
+  slider.oninput = () => { rate.value = slider.value; };
+  rate.oninput = () => { slider.value = rate.value || "0"; };
+  paintIcons(document);
+}
+
+function closeQuick() {
+  $("experiment-panel").hidden = true;
+  $("experiment-rail").querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+  quickKey = null;
+}
 
 function text(tag, content, style) {
   const el = document.createElement(tag);
@@ -172,10 +265,11 @@ function invalidateGuide() {
   $("wan-message").textContent = "";
 }
 
-function selectGuide(id) {
+function selectGuide(id, treatment) {
   if (platform?.active && currentGuide && id !== currentGuide) return;
   currentGuide = id;
   guideValues = {edge:"edge-01", concurrency:4, rps:5, mib:16, guideMode:"scientific", clientLimit:4, ...guides[id].defaults};
+  if (treatment) guideValues.treatment = treatment;
   if (!("clients" in guideValues)) guideValues.clients = 1;
   invalidateGuide();
   for (const card of $("guide-cards").children) card.setAttribute("aria-pressed", String(card.dataset.guide === id));
@@ -207,7 +301,10 @@ function renderGuide(fieldsChanged = false) {
   $("guide-review").disabled = !!platform?.active || actionInFlight;
   const estimate = reviewedPreparation && warmEstimate(reviewedPreparation.media, reviewedGuide.browser_plan.play_seconds,
     reviewedPreparation.budget, platform?.wan);
-  if (estimate) showWarmEstimate(estimate, reviewedPreparation.budget);
+  if (estimate) {
+    showWarmEstimate(estimate, reviewedPreparation.budget);
+    if (estimate.blockers.length) $("guide-status").textContent = "Execução bloqueada. " + estimate.blockers.join(" ");
+  }
   $("guide-run").disabled = !!estimate?.blockers.length || !reviewedGuide || !!platform?.active || actionInFlight ||
     cfg?.environment === "wan" && !platform?.wan?.open || !!reason;
   if (lesson.observeOnly || reason) return;
@@ -351,30 +448,34 @@ function liveGuide() {
   observeLive({lesson:currentGuide ?? lesson, run,
     view:currentGuide === "availability" || lesson === "routing" && run ? controllerView : null,
     edge:run && lesson === "abr" && player?.edge, environment:cfg?.environment, wan:platform?.wan});
-  liveControls(run, player);
+  liveControls(run);
   for (const card of $("guide-cards").querySelectorAll("button")) {
     card.disabled = !!platform?.active && !!currentGuide && card.dataset.guide !== currentGuide;
   }
-  if (currentGuide && currentGuide !== "abr") $("live-player").hidden = true;
   $("guide-results").hidden = !run || !finish.has(run.state);
   $("guide-player").hidden = platform?.active?.state !== "running" || !platform?.active?.browser_plan;
+  syncQuick();
   const treatments = Object.keys(guides[currentGuide]?.treatments ?? {});
   $("guide-next").hidden = state?.id !== guideRun?.id || state?.state !== "completed" ||
     currentGuide !== guideRun?.key || guideValues.treatment !== guideRun?.values.treatment ||
     !treatments[treatments.indexOf(guideValues.treatment)+1];
 }
 
-function liveControls(run, player) {
+function liveControls(run) {
   if (pendingNetwork && (!run || run.id !== pendingNetwork.id || finish.has(run.state))) {
     pendingNetwork = null;
     $("live-network-feedback").textContent = "A execução terminou. Consulte a restauração registrada.";
   }
   const active = run && platform?.active?.id === run.id && run.state === "running" && run.mode === "exploratory";
-  const editable = active && platform?.netem?.available && run.demand_epoch;
-  $("live-network-form").hidden = !editable;
+  const player = platform?.active?.browser_plan;
+  const editable = active && platform?.netem?.available && run.demand_epoch && (quickKey !== "abr" || player);
+  const form = $("live-network-form");
+  const quickBand = ["abr","bandwidth"].includes(quickKey);
+  form.hidden = !editable && !quickBand;
+  for (const field of form.querySelectorAll("input,select")) field.disabled = !editable;
   $("live-groups").hidden = !active || cfg.environment !== "local" || !run.live?.groups;
   const playing = typeof player?.edge === "string";
-  for (const name of ["link","delay","jitter","loss"]) $("live-" + name + "-field").hidden = playing;
+  for (const name of ["link","delay","jitter","loss"]) $("live-" + name + "-field").hidden = playing || quickBand && !editable;
   if (editable && editedNetworkRun !== run.id) {
     editedNetworkRun = run.id;
     const value = run.network?.applied;
@@ -382,6 +483,7 @@ function liveControls(run, player) {
     for (const [name,key] of [["delay","delay_ms"],["jitter","jitter_ms"],["loss","loss_pct"],["rate","rate_mbps"]]) {
       $("live-" + name).value = value?.[key] ?? (name === "rate" ? "" : 0);
     }
+    $("live-rate-slider").value = $("live-rate").value || "0";
     $("live-network-feedback").textContent = "";
   }
   const network = run?.network;
@@ -395,7 +497,7 @@ function liveControls(run, player) {
       pendingNetwork = null;
     }
   }
-  $("live-apply").disabled = $("live-reset").disabled = actionInFlight || !!pendingNetwork;
+  $("live-apply").disabled = $("live-reset").disabled = !editable || actionInFlight || !!pendingNetwork;
   if ($("live-groups").hidden) return;
   const send = (group, count) => independent(async () => {
     await act({op:"resize", run_id:run.id, group, count});
@@ -432,7 +534,7 @@ async function liveNetwork(reset) {
   const delay = player ? 0 : num("live-delay");
   const jitter = player ? 0 : num("live-jitter");
   const loss = player ? 0 : num("live-loss");
-  const rate = nullableNumber("live-rate");
+  const rate = nullableNumber("live-rate") || null;
   if (!reset && !(delay || jitter || loss || rate)) throw new Error("Use Restaurar baseline para retirar a degradação.");
   const result = await act({op:reset ? "network-reset" : "network-apply", run_id:run.id, ...(!reset && {
     payload:{schema_version:1, link:player ? "client-" + player.edge : $("live-link").value,
@@ -451,9 +553,6 @@ $("live-network-form").onsubmit = event => {
   void independent(() => liveNetwork(false), "live-network-feedback")();
 };
 $("live-reset").onclick = independent(() => liveNetwork(true), "live-network-feedback");
-window.addEventListener("lab-player-telemetry", ({detail}) => {
-  if (detail.run === platform?.active?.id || detail.run === state?.id) observePlayer(detail);
-});
 
 function syncButtons() {
   const available = cfg?.experiment && platform?.online && !actionInFlight;
@@ -543,6 +642,7 @@ export function initLab(config) {
   advanced.className = "guide-card";
   advanced.append(text("span","⚙","guide-icon"), text("strong","Personalizado"), text("span","Configuração avançada"));
   $("guide-cards").append(advanced);
+  initQuick();
   labelEnvironment();
   syncButtons();
   renderNetworkPlan();
@@ -1224,7 +1324,7 @@ $("guide-run").onclick = independent(async () => {
   guideRun = {id, key, values, plan:reviewedGuide, media:catalogue.get(values.assetKey)?.asset};
   $("guide-status").textContent = "Rodada enviada. Acompanhe a preparação abaixo.";
   liveGuide();
-  $("lab-execution").scrollIntoView({block:"start"});
+  // O progresso fica no painel ao lado do player.
 }, "guide-status");
 $("guide-next").onclick = nextCondition;
 $("guide-results").onclick = () => {
@@ -1235,7 +1335,7 @@ $("guide-player").onclick = () => {
   const plan = platform?.active?.browser_plan;
   if (!plan || platform.active.state !== "running") return;
   window.dispatchEvent(new CustomEvent("lab-prepare-player", {detail:{
-    media:plan.media_id, edge:plan.edge, quality:plan.quality, embedded:true,
+    media:plan.media_id, edge:plan.edge, quality:plan.quality,
   }}));
 };
 for (const id of ["lab-mode", "lab-condition"]) $(id).addEventListener("change", syncButtons);

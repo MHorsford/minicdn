@@ -214,13 +214,3 @@ export function observeLive({lesson, run, view, edge, environment, wan}) {
     element("h3","Decisões observadas"), ...decisions.slice(-6).reverse().map(d =>
       element("p",(routes[d.edge_id] ?? "Sem rota") + " · " + d.policy + " · " + d.reason))] : []));
 }
-
-export function observePlayer({summary: s, series, requests}) {
-  $("live-qoe").replaceChildren(...[["Buffer",number(s.buffer_seconds," s")],["Qualidade apresentada",s.played_quality ?? "—"],
-    ["Bitrate médio",number(mbps(s.avg_played_bitrate_bps)," Mb/s")],["Vazão do último segmento",number(mbps(s.last_segment_throughput_bps)," Mb/s")],
-    ["Interrupções",number(s.stall_count) + " · " + number(s.stall_seconds," s")],["Trocas de qualidade",number(s.quality_switches)]].map(metric));
-  $("live-qoe-charts").replaceChildren(
-    lineChart("Buffer contínuo",series.map(r => [r.offset_ms/1000,r.buffer_s]),"s"),
-    lineChart("Bitrate apresentado",series.map(r => [r.offset_ms/1000,mbps(r.bitrate_bps)]),"Mb/s"),
-    lineChart("Vazão dos segmentos",requests.filter(r => r.kind === "segment").map(r => [r.offset_ms/1000,mbps(r.throughput_bps)]),"Mb/s"));
-}
