@@ -47,3 +47,17 @@ case "$EDGE_CACHE_STALE" in
 esac
 edge_matches "$EDGE_CACHE_SIZE" '^[1-9][0-9]*[kmg]$' || edge_config_error EDGE_CACHE_SIZE
 edge_matches "$EDGE_CACHE_INACTIVE" '^[1-9][0-9]*[smhd]$' || edge_config_error EDGE_CACHE_INACTIVE
+
+# A origem HTTPS do laboratório usa o mesmo host verificado do plano de mídia.
+# Renderize no contêiner para que um restart não dependa de um inode gerado no WSL.
+if [ -r /etc/nginx/minicdn-lab/probe.conf ]; then
+    mkdir -p /etc/nginx/lab-edge /etc/nginx/lab-status || edge_config_error EDGE_DIAGNOSTIC
+    if [ "$EDGE_UPSTREAM_SCHEME:$EDGE_ISOLATED_RUN" = https:0 ]; then
+        envsubst '${EDGE_UPSTREAM_HOST}' < /etc/nginx/minicdn-lab/wan-probe.conf.template \
+            > /etc/nginx/lab-edge/probe.conf || edge_config_error EDGE_DIAGNOSTIC
+        cp /etc/nginx/minicdn-lab/wan-control-cache.conf /etc/nginx/lab-status/ \
+            || edge_config_error EDGE_DIAGNOSTIC
+    else
+        cp /etc/nginx/minicdn-lab/probe.conf /etc/nginx/lab-edge/probe.conf || edge_config_error EDGE_DIAGNOSTIC
+    fi
+fi

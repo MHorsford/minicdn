@@ -19,6 +19,8 @@ test -e stop.sh || printf '%s\n' '#!/usr/bin/env bash' 'exec bash "$(dirname "$0
 chmod +x start.sh stop.sh
 ~~~
 
+Se o Docker Desktop apontar um erro de montagem de `/etc/nginx/lab-edge/probe.conf` depois de reiniciar uma instalação anterior, atualize a revisão e execute `./start.sh`. O Compose recria os Edges para usar o diretório de configuração e o Nginx gera `probe.conf` dentro de cada contêiner. Os volumes ficam no mesmo projeto.
+
 O workspace padrão é `~/.local/state/minicdn/platform-wan`. `./stop.sh` cancela o Runner, espera a retirada das filas e encerra o projeto local, preservando mídia, caches, volumes e resultados. A fixture com Origin local tem procedimento explícito no [manual do laboratório](experiment-lab.md).
 
 ## Caminhos de entrega

@@ -63,7 +63,7 @@ services:
     volumes:
       - ./edges/lab/status.conf:/etc/nginx/lab-status/status.conf:ro
       - ./edges/lab/log.conf:/etc/nginx/lab-log/log.conf:ro
-      - ./edges/lab/probe.conf:/etc/nginx/lab-edge/probe.conf:ro
+      - ./edges/lab:/etc/nginx/minicdn-lab:ro
       - controller-log1:/observability
   edge2:
     environment:
@@ -71,7 +71,7 @@ services:
     volumes:
       - ./edges/lab/status.conf:/etc/nginx/lab-status/status.conf:ro
       - ./edges/lab/log.conf:/etc/nginx/lab-log/log.conf:ro
-      - ./edges/lab/probe.conf:/etc/nginx/lab-edge/probe.conf:ro
+      - ./edges/lab:/etc/nginx/minicdn-lab:ro
       - controller-log2:/observability
 networks:
   outside:

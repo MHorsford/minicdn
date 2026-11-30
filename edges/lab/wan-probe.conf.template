@@ -1,6 +1,6 @@
-# O Runner substitui @WAN_HOST@ pelo hostname HTTPS verificado do workspace.
+# O entrypoint expande somente EDGE_UPSTREAM_HOST, validado antes do envsubst.
 proxy_ssl_server_name on;
-proxy_ssl_name @WAN_HOST@;
+proxy_ssl_name ${EDGE_UPSTREAM_HOST};
 proxy_ssl_session_reuse on;
 proxy_ssl_verify on;
 proxy_ssl_verify_depth 4;
@@ -12,14 +12,14 @@ proxy_read_timeout 3s;
 proxy_next_upstream off;
 proxy_pass_request_headers off;
 proxy_pass_request_body off;
-proxy_set_header Host @WAN_HOST@;
+proxy_set_header Host ${EDGE_UPSTREAM_HOST};
 proxy_set_header Connection "";
 
 location = /_diag/media {
     if ($invalid_method) { return 405; }
     if ($request_uri != $uri) { return 400; }
     proxy_pass https://edge_origin_backend/healthz;
-    include /etc/nginx/lab-edge/wan-snapshot.inc;
+    include /etc/nginx/minicdn-lab/wan-snapshot.inc;
     proxy_cache_valid 200 30s;
     add_header Cache-Control no-store always;
     add_header Access-Control-Allow-Origin $player_origin always;
@@ -31,6 +31,6 @@ location = /_diag/catalog {
     if ($request_method != GET) { return 405; }
     if ($args !~ "^limit=20(&after=[a-f0-9]{32})?$") { return 400; }
     proxy_pass https://edge_origin_backend/api/v1/catalog;
-    include /etc/nginx/lab-edge/wan-snapshot.inc;
+    include /etc/nginx/minicdn-lab/wan-snapshot.inc;
     proxy_cache_valid 200 30s;
 }

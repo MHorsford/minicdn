@@ -57,8 +57,11 @@ PY
                 timeout 40s docker stop "${legacy[@]}" >/dev/null
             fi
         fi
+        log="$work/runner.log"
+        touch -- "$log"
+        first_line=$(( $(wc -l < "$log") + 1 ))
         nohup python3 "$repo/scripts/experiment.py" serve "$work" --netem --recover \
-            9>&- </dev/null >>"$work/runner.log" 2>&1 &
+            9>&- </dev/null >>"$log" 2>&1 &
         pid=$!
         printf '%s\n' "$pid" > "$pidfile"
         for ((check=0; check<410; check++)); do
@@ -79,7 +82,7 @@ PY
         done
         if running; then kill -TERM "$pid"; fi
         if (("${#legacy[@]}")); then timeout 55s docker start "${legacy[@]}" >/dev/null || true; fi
-        tail -12 "$work/runner.log" >&2
+        tail -n "+$first_line" "$log" | tail -n 12 >&2
         exit 1
         ;;
     stop)

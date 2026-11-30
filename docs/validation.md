@@ -510,3 +510,7 @@ O Chrome respondeu ao CDP por WebSocket em uma página vazia. A tentativa de rep
 A comparação de desempenho com `93434c3` em Chrome e na VPS requer autorização adicional para incluir a cadência real do HLS. A solicitação é uma janela de até 15 min, 96 GET/HEAD e 180 MiB, uma sessão Chrome por vez com até quatro requisições de mídia em andamento, sem carga virtual na VPS e sem mudanças remotas. Até essa validação, os critérios de reprodução WAN contínua nas três rotas, comparação quantitativa, ABR WAN, seleção automática no navegador com o Origin real e a rodada integrada sob emulação na nova topologia continuam pendentes.
 
 [Arquitetura e procedimento de operação](wan-integration.md)
+
+### Regressão de reinício no Docker Desktop
+
+O workspace do operador registrou falha no bind mount de `probe.conf` durante a reinicialização. O Runner anterior substituía atomicamente o arquivo que o Docker Desktop montava nos Edges, reabrindo a origem com outra identidade no WSL. O entrypoint do Nginx agora monta um diretório estável e gera o arquivo dentro do contêiner. Com Docker Engine 29.9.3 e Compose 5.7.1, dois ciclos de `./start.sh` e `./stop.sh` em um projeto persistente isolado preservaram os IDs dos Edges e devolveram 200 no portal e nos dois Edges. `nginx -T` aprovou os perfis HTTPS e experimental. O teste usou autoridade loopback e verificou a partida, sem demanda de mídia WAN.

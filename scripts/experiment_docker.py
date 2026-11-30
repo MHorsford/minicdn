@@ -9,8 +9,6 @@ import subprocess
 import threading
 import time
 
-from wan_gateway import origin_host
-
 ROOT = Path(__file__).resolve().parents[1]
 DOCKER = ("docker", "--host", "unix:///var/run/docker.sock")
 NETWORK = "minicdn-loadgen-044_lab"
@@ -70,13 +68,6 @@ class Docker:
         if not active:
             self.run("bash", "scripts/loadgen-network.sh", timeout=55)
             self.run("bash", "scripts/controller-network.sh", timeout=55)
-        if self.wan:
-            template = ROOT / "edges/lab/wan-probe.conf.template"
-            probe = self.workspace / "wan/normal-probe.conf"
-            temporary = probe.with_suffix(".tmp")
-            temporary.write_text(template.read_text().replace("@WAN_HOST@", origin_host(self.wan)))
-            temporary.chmod(0o644)
-            temporary.replace(probe)
         self.run(*self.normal, "up", "-d", "--build" if build else "--no-build", timeout=290 if build else 120)
 
     def switch_wan(self, *, metered):
