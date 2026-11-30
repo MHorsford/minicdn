@@ -127,6 +127,8 @@ A 05.1 oferece um laboratório isolado com NetEm e perfis declarativos para os e
 
 A 05.2 integra os mesmos perfis ao Experiment Runner. Use `serve --netem` no workspace local e importe um cenário v2 para programar transições. [Operação, recuperação e métricas](docs/network-integration.md)
 
+O roteiro da 05.3 inclui corpus sintético, execução da matriz NetEm e análise a partir dos arquivos brutos. [Campanha de rede e defesa](docs/network-campaign.md)
+
 ## Documentação técnica
 
 - [Arquitetura e fluxo HTTP](docs/architecture.md)

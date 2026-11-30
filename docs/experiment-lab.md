@@ -115,7 +115,7 @@ Monte B, C e D a partir do mesmo plano de grupos fixos. Para A, mantenha o plano
 
 ## Modo científico de roteamento
 
-A condição `R` usa o mesmo Runner e motor. O contrato exige um run científico local de uma rodada, um grupo automático, carga dirigida e nenhuma emulação ou navegador. O Runner reinicia somente o Controller do projeto isolado para obter uma geração nova de reservas e decisões. O cache aquece o conjunto integral nos dois Edges, a política varia por condição e o trace recompilado precisa ser o mesmo. A API devolve somente destinos internos autorizados. As decisões do run ficam em `r1/routing.json`.
+A condição `R` usa o mesmo Runner e motor. O contrato exige um run científico local de uma rodada, um grupo automático e carga dirigida. O perfil de rede opcional é um único atraso bidirecional estático no acesso a um Edge, confirmado antes da demanda. O navegador fica fora de R. O Runner reinicia somente o Controller do projeto isolado para obter uma geração nova de reservas e decisões. O cache aquece o conjunto integral nos dois Edges, a política varia por condição e o trace recompilado precisa ser o mesmo. A API devolve somente destinos internos autorizados. As decisões do run ficam em `r1/routing.json`.
 
 Antes da demanda congelada, a recarga de workers encerra o pool upstream anterior sem descartar os objetos aquecidos. O registro guarda os PIDs antes e depois. Em cache frio, comprovar um MISS por par Edge/objeto é mais robusto sob cache lock do que ordenar pelo instante de admissão do cliente. [Protocolo](benchmark-protocol.md)
 
@@ -128,3 +128,8 @@ A CLI de emulação usa uma geração descartável dos serviços locais e o sche
 ## Integração local das condições de rede na 05.2
 
 Use `serve --netem` para habilitar perfis reais no Runner. O schema 2 do cenário usa o perfil NetEm v1. Os planos v1 sem eventos continuam em baseline. A preparação de cache termina antes do início da agenda. As execuções registram perfil solicitado, aplicação, observações e restauração no artefato de rede. [Operação da 05.2](network-integration.md)
+
+
+## Rodadas 05.3
+
+O supervisor local congela os cenários, acompanha orçamento e registra as rodadas inválidas. Na comparação ABR, cada rodada de exploração começa com o Edge 01 frio, um perfil novo do Chrome e uma sessão autorizada. A lista de grupos pode ser vazia nesse caso. As duas modalidades compartilham mídia, estado inicial, duração e tratamento. [Comandos e critérios](network-campaign.md)

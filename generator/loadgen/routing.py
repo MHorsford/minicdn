@@ -52,12 +52,14 @@ class Routing:
 
     async def probe(self, edge):
         started = time.monotonic()
+        wire_started = None
         ok = False
         try:
             # Usa o mesmo conector/host da mídia, mas uma URI diagnóstica fora do corpus.
             transport = self.run.transport
             async with transport.sems[edge]:
                 await transport.rate(edge)
+                wire_started = time.monotonic()
                 async with transport.client.get(
                     "http://" + ("edge1" if edge == "edge-01" else "edge2") + ":80/_diag/media",
                     timeout=aiohttp.ClientTimeout(total=.8), allow_redirects=False, trace_request_ctx={},
@@ -65,7 +67,11 @@ class Routing:
                     ok = response.status == 200 and await response.content.read(64) == b"mini-cdn-diagnostic-v1\n"
         except (aiohttp.ClientError, TimeoutError):
             pass
-        return {"edge": edge, "ok": ok, "latency_ms": min((time.monotonic() - started) * 1000, 5000)}
+        ended = time.monotonic()
+        latency_ms = min((ended - (wire_started or started)) * 1000, 5000)
+        self.run.event("controller-probe", edge=edge, ok=ok, latency_ms=latency_ms,
+                       limiter_wait_ms=((wire_started or ended) - started) * 1000)
+        return {"edge": edge, "ok": ok, "latency_ms": latency_ms}
 
     async def maintain_probes(self, ready):
         while True:

@@ -136,3 +136,8 @@ O inventário de encerramento registrou as duas bridges sem endpoints do laborat
 ## Integração com o laboratório na 05.2
 
 Para programar eventos e coletar resultados junto à telemetria, use o mesmo Experiment Runner com `--netem`. A CLI independente acima permanece útil para reproduzir a calibração da 05.1. [Agenda e recuperação no Runner](network-integration.md)
+
+
+## Troca de taxa e campanha 05.3
+
+O Runner pode alterar em linha perfis temporais adjacentes que diferem apenas na taxa e nos campos de agenda. A operação verifica previamente topologia, identidade, geração e filtros. O journal conserva os dados da geração antes do comando, e os contadores anteriores ficam arquivados. O tempo observado de instalação e verificação depende do host. [Medições e uso](network-campaign.md)

@@ -138,3 +138,8 @@ Para cache frio, diretórios e zonas exclusivos separam rodadas da zona comum. O
 ## 05.2 — Perfil compartilhado, intervenção e comparabilidade
 
 O schema 1 do laboratório descrevia intenções em outra escala. O schema 2 referencia o contrato NetEm validado, e o histórico permanece legível. A agenda no Runner evita uma segunda orquestração e serializa a propriedade da fila. A presença de um perfil no plano tem significado diferente da sua confirmação e da observação HTTP. Por isso a comparação estrita exige estabilidade durante a demanda. O contraste de rede tem identificação própria. [Decisão e consequência metodológica](network-integration.md)
+
+
+## ADR — Tratamento estático na comparação principal de QoE
+
+O piloto de troca em linha preservou a topologia e reduziu as operações nas filas do mesmo enlace. O atraso acumulado no host excedeu a tolerância planejada. Mantivemos os ensaios temporais registrados como exploração e congelamos a comparação principal com 2 Mb/s. O fator comparado é a seleção da qualidade. Os perfis temporais continuam disponíveis para ensaios que registrem a cronologia efetiva. [Dados do piloto](network-campaign.md)

@@ -254,3 +254,8 @@ sequenceDiagram
 ```
 
 Os auxiliares ficam nos namespaces do mesmo projeto Docker. O Controller observa tráfego real pelas rotas da 04.5. O portal conserva acesso restrito ao spool e a dados de observação. [Contrato e ciclo de vida](network-integration.md)
+
+
+## Isolamento da campanha 05.3
+
+O supervisor local usa o spool já existente do Runner. Cada rodada separa aquecimento e aplicação de rede. Origin e Edges produzem logs de entrega. O Chrome usa o ingresso TCP local, exporta métricas da reprodução e associa requisições CDP a logs Nginx. CSVs consolidados são derivados dos arquivos brutos após o encerramento. [Topologia e fluxos](network-campaign.md)

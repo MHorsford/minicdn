@@ -14,9 +14,9 @@ import sys
 import time
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/netem"))
-from lab import ENV, Lab, cancel, docker, lock, write
-from profile import IPS, Profile
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from netem.lab import ENV, Lab, cancel, docker, lock, write
+from netem.profile import IPS, Profile
 
 BASE = Profile(json.loads(Path("scenarios/network/baseline.json").read_text())).values
 LIMITS = {"rtt_delta_tolerance_ms": 8, "control_delta_tolerance_ms": 6,

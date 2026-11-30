@@ -147,3 +147,8 @@ O pacote acadêmico inclui as tentativas parciais, as séries e o inventário. [
 **Uma sonda lenta prova que um HIT ficou lento?** A sonda diagnóstica sem cache depende do Origin. Um HIT pode pular esse caminho, mas continua atravessando o enlace Cliente–Edge.
 
 **Por que conservar o tratamento solicitado e o efetivo?** A intenção diz o que deveria acontecer. As verificações, horários e restauração mostram o tratamento que foi realmente entregue. Essa diferença limita quais rodadas podem ser comparadas.
+
+
+## Evolução na 05.3
+
+As medições desta página pertencem à 05.2. A campanha seguinte mede o custo de cada etapa, usa troca de taxa em linha quando aplicável e conserva a cronologia efetiva. O protocolo R ganhou um perfil estático restrito no enlace de acesso, com janela de estabilização antes das chegadas. [Campanha e metodologia](network-campaign.md)

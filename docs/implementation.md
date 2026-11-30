@@ -192,3 +192,8 @@ Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB c
 ## 05.2 — Contrato, agenda e atribuição
 
 `portal/lab/netem_profile.py` valida o perfil v1 usado pela CLI 05.1 e pelo cenário v2 do Runner. `NetworkRound` em `scripts/experiment_network.py` serializa as mudanças e registra os marcos do kernel. `Lab.attach` reaproveita os namespaces verificados do workspace. `attribution()` diferencia a identidade do trace, o perfil solicitado, o tratamento verificado e a cobertura efetiva da demanda. O portal correlaciona a série de QoE do HLS.js ao marco de liberação da rodada. [Método e funções](network-integration.md)
+
+
+## Scripts da campanha de rede
+
+`scripts/network_campaign/corpus.py` gera o HLS sintético e o manifesto criptográfico. `run.py` congela a matriz e supervisiona a CLI do Runner. `player.cjs` captura o Chrome e `browser.py` cruza IDs, caminhos, status e tamanhos. `analyze.py` preserva uma linha principal por run e gera figuras a partir de tabelas. Em `scripts/netem/lab.py`, `Lab.change_rate` registra a troca no journal, mantém a raiz e confirma a fila no kernel. [Procedimento e limites](network-campaign.md)

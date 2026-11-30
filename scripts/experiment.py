@@ -282,6 +282,7 @@ class Runner:
         suffix = job.id + "-" + str(index)
         models = {}
         network = None
+        tcp_start = None
         try:
             job.update("preparing", round=index, live=None)
             job.check()
@@ -334,16 +335,24 @@ class Runner:
                     network.event("error", detail=network.error)
                     raise
             job.check()
+            if network and job.spec["load"]["name"].startswith("053-e04-"):
+                tcp_start = self.netem.tcp_retransmissions(("edge1", "generator"))
             if network:
                 network.release()
             job.update("running", demand_epoch=network.epoch if network else None)
-            self.run_engine(job, suffix, raw, part, frozen=trace)
+            if raw["groups"]:
+                self.run_engine(job, suffix, raw, part, frozen=trace)
             if network and (network.plan or job.spec["browser"]):
                 # O navegador e a agenda podem continuar após a última tentativa virtual.
                 deadline = network.epoch["monotonic_s"] + network.limit
                 while time.monotonic() < deadline:
                     job.check()
                     job.cancel.wait(min(.15, max(0, deadline-time.monotonic())))
+            if tcp_start is not None:
+                counts = self.netem.tcp_retransmissions(tcp_start)
+                write_json(part/"tcp.json", {"method": "namespace /proc/net/snmp",
+                           "baseline": tcp_start, "final": counts, "observed_utc": utc(),
+                           "retransmissions": {key: counts[key]-value for key,value in tcp_start.items()}})
             if condition == "R":
                 view = self.controller_dashboard()
                 decisions = [row for row in view["decisions"] if row["run_id"] == suffix]

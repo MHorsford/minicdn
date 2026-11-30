@@ -19,6 +19,9 @@ let pageSession;
 let input = "";
 const pending = new Map();
 const responses = [];
+const eventListeners = new Set();
+
+function onEvent(fn) { eventListeners.add(fn); }
 const browserErrors = [];
 const pausedRequests = [];
 let sequence = 0;
@@ -68,6 +71,7 @@ async function attach() {
         if (event.error) reject(new Error(event.error.message));
         else resolve(event.result);
       }
+      for (const listener of eventListeners) listener(event);
       if (event.method === "Fetch.requestPaused") pausedRequests.push(event.params);
       if (event.method === "Network.responseReceived") responses.push(event.params.response);
       if (event.method === "Runtime.exceptionThrown") browserErrors.push(event.params.exceptionDetails.text);
@@ -191,4 +195,4 @@ function run(test, duration = 135000) {
 }
 
 if (require.main === module) run(main);
-module.exports = {run, attach, evaluate, until, send, responses, pausedRequests};
+module.exports = {run, attach, evaluate, until, send, responses, pausedRequests, onEvent};

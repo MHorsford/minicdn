@@ -74,8 +74,8 @@ def scenario(raw):
          "Exploração usa uma rodada A, B ou C. O aquecimento integral exige destinos congelados.")
     need(isinstance(raw.setdefault("network_plan", []), list), "network_plan deve ser uma lista.")
     if condition == "R":
-        need(mode == "scientific" and repetitions == 1 and not raw["network_plan"] and not raw.get("baseline_id"),
-             "R usa uma rodada científica local, sem baseline A, navegador ou emulação.")
+        need(mode == "scientific" and repetitions == 1 and not raw.get("baseline_id"),
+             "R usa uma rodada científica local, sem baseline A ou navegador.")
     if raw.get("baseline_id") is not None:
         need(isinstance(raw["baseline_id"], str) and ID.fullmatch(raw["baseline_id"]),
              "Identificador de baseline inválido.")
@@ -90,9 +90,16 @@ def scenario(raw):
         number(caps[field], 1, hi, integer=field != "rps")
     number(caps["duration_s"], 1, 180)
     network_plan(raw["network_plan"], raw["schema_version"], caps["duration_s"])
+    if condition == "R" and raw["network_plan"]:
+        plan = raw["network_plan"]
+        p = plan[0]
+        need(len(plan) == 1 and p["link"] in {"client-edge-01", "client-edge-02"} and p["offset_s"] == 0
+             and p["duration_s"] >= caps["duration_s"] - 5 and p["delay_ms"] > 0
+             and p["direction"] == "both" and not (p["rate_mbps"] or p["jitter_ms"] or p["loss_pct"]),
+             "R só aceita atraso estático bidirecional em um enlace de acesso.")
     retries = number(load.get("retries", 0), 0, 2, integer=True)
     groups = load["groups"]
-    need(isinstance(groups, list) and 1 <= len(groups) <= 10, "Quantidade de grupos inválida.")
+    need(isinstance(groups, list) and len(groups) <= 10 and (groups or browser), "Quantidade de grupos inválida.")
     clients, objects = 0, 0
     for group in groups:
         validate_group(group)

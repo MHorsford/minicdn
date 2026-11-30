@@ -173,3 +173,8 @@ Use um workspace privado e a mídia sintética em um projeto descartável. Rode 
 ## Agendar e recuperar emulação da 05.2
 
 Use `serve --netem` no laboratório do Runner e importe `scenarios/experiments/netem-timeline.json`. No modo exploratório, restaure baseline pelo painel ou CLI. As transições futuras desse plano serão descartadas e registradas. Cancele a rodada para fechar conexões e restaurar filas e cache. Para retomar um workspace interrompido, use `serve --recover --netem`. [Comandos exatos](network-integration.md#como-operar)
+
+
+## Campanha de rede local
+
+Use `scripts/network_campaign/run.py` para congelar e executar a matriz em um workspace dedicado. O relatório inclui preparação, orçamento, cancelamento, reprodução e geração de gráficos. Use as séries arquivadas para a apresentação. [Guia e roteiro de defesa](network-campaign.md)

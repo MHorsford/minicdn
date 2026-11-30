@@ -1,6 +1,7 @@
 """Agenda de uma rodada. Só o executor do workspace manipula o backend NetEm."""
 from collections import deque
 from datetime import datetime, timedelta
+import json
 import queue
 import subprocess
 import threading
@@ -82,23 +83,38 @@ class NetworkRound:
         self.thread = threading.Thread(target=self.run, name="minicdn-network-timeline")
         self.thread.start()
 
-    def apply(self, slot, profile, source, requested):
+    def apply(self, slot, profile, source, requested, *, previous=None):
         started = stamp()
         owner = self.job.id + "-" + str(slot)
-        self.current = {"owner": owner, "profile": profile, "slot": slot, "expiry": None}
         self.job.update(network={"state": "applying", "desired": profile})
         self.event("apply_started", slot=slot, source=source, requested=requested, requested_profile=profile)
-        snapshot = self.backend.apply(Profile(profile), owner)
+        if previous is None:
+            self.current = {"owner": owner, "profile": profile, "slot": slot, "expiry": None}
+            snapshot = self.backend.apply(Profile(profile), owner)
+        else:
+            try:
+                snapshot = self.backend.change_rate(Profile(previous["profile"]), Profile(profile), previous["owner"], owner)
+            except ERRORS:
+                # A operação pode ter falhado antes ou depois de atualizar o journal.
+                self.current = previous
+                if self.backend.state.exists():
+                    journal_owner = json.loads(self.backend.state.read_text())["owner"]
+                    if journal_owner in {previous["owner"], owner}:
+                        self.current["owner"] = journal_owner
+                raise
         confirmed = stamp()
-        self.current["expiry"] = confirmed["monotonic_s"] + profile["duration_s"]
-        baseline_idle = None if self.last_reset is None else started["monotonic_s"] - self.last_reset
-        gap = None if self.last_reset is None else confirmed["monotonic_s"] - self.last_reset
+        self.current = {"owner": owner, "profile": profile, "slot": slot,
+                        "expiry": confirmed["monotonic_s"] + profile["duration_s"]}
+        baseline_idle = None if previous or self.last_reset is None else started["monotonic_s"] - self.last_reset
+        gap = None if previous or self.last_reset is None else confirmed["monotonic_s"] - self.last_reset
         details = {"slot": slot, "source": source, "profile": snapshot["profile"],
                    "requested": requested, "started": started, "confirmed": confirmed,
                    "administrative_s": confirmed["monotonic_s"] - started["monotonic_s"],
                    "dispatch_lag_s": started["monotonic_s"] - requested["monotonic_s"],
                    "verified_baseline_gap_s": baseline_idle, "gap_between_confirmations_s": gap,
-                   "kernel": snapshot["interfaces"]}
+                   "kernel": snapshot["interfaces"], "timings": snapshot.get("timings"),
+                   "installation_method": "change-rate" if previous else "apply",
+                   "previous_kernel": snapshot.get("previous")}
         self.applied.append(details)
         self.event("applied", **details)
         self.job.update(network={"state": "verified", "applied": profile, "confirmed_utc": confirmed["utc"],
@@ -117,7 +133,7 @@ class NetworkRound:
             raise RuntimeError("A propriedade do perfil mudou durante a rodada.")
         self.current = None
         stopped = self.event("restored", slot=current["slot"], reason=reason, started=started,
-                             counters=result.get("previous", {}))
+                             counters=result.get("previous", {}), timings=result.get("timings", {}))
         self.last_reset = stopped["monotonic_s"]
         self.job.update(network={"state": "baseline", "last_verification": "restored",
                                  "confirmed_utc": stopped["utc"]})
@@ -137,6 +153,28 @@ class NetworkRound:
         self.interventions += 1
         self.wake.set()
 
+    def rate_transition(self, now):
+        if not self.pending or self.current is None:
+            return False
+        slot, upcoming = self.pending[0]
+        before = self.current["profile"]
+        adjustable = {"rate_mbps", "offset_s", "duration_s"}
+        if (before["offset_s"] + before["duration_s"] != upcoming["offset_s"]
+                or not before["rate_mbps"] or not upcoming["rate_mbps"]
+                or any(before[key] != upcoming[key] for key in before.keys() - adjustable)):
+            return False
+        offset = upcoming["offset_s"]
+        due = self.epoch["monotonic_s"] + offset
+        if now < due:
+            return False
+        if now + upcoming["duration_s"] > self.epoch["monotonic_s"] + self.limit:
+            return False
+        self.pending.popleft()
+        requested = {"monotonic_s": due,
+                     "utc": (datetime.fromisoformat(self.epoch["utc"]) + timedelta(seconds=offset)).isoformat()}
+        self.apply(slot, upcoming, "scheduled", requested, previous=self.current)
+        return True
+
     def run(self):
         try:
             while not self.closed.is_set() and not self.job.cancel.is_set():
@@ -155,7 +193,8 @@ class NetworkRound:
                     if profile:
                         self.apply("manual-" + str(len(self.applied)), profile, "manual", requested)
                 elif self.current and now >= self.current["expiry"]:
-                    self.restore("duration")
+                    if not self.rate_transition(now):
+                        self.restore("duration")
                 elif not self.current and self.pending:
                     slot, profile = self.pending[0]
                     offset = profile["offset_s"]

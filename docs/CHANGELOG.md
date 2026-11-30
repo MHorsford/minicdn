@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-29 — 05.3
+
+- Registra custos por etapa das operações NetEm e troca de taxa na fila já verificada.
+- Separa espera de admissão da duração HTTP da sonda do gerador. O protocolo R suporta um enlace de acesso com atraso estático.
+- Acrescenta corpus reproduzível, matriz congelada, captura CDP e análise de rodadas pareadas. [Campanha de rede](network-campaign.md)
+
 ## 2026-11-29 — 05.2
 
 - Integra NetEm ao workspace do Runner e mantém a CLI 05.1 para sondas dirigidas.

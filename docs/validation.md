@@ -446,3 +446,13 @@ I01–I08 passaram nos pilotos dirigidos. O contrato v2 unifica CLI e portal. A 
 [Resultados por gate, instrumentos, registros parciais e reprodução](network-integration.md#resultados-e-gates)
 
 O inventário 05.2 encerrou com zero contêineres ativos e zero processos de teste no Debian e Windows. Os logs e volumes isolados continuam disponíveis. A sessão real em Chrome confirmou transferência de rede no portal para 11 dos 39 objetos observados pelo CDP. Consulte a distinção de instrumentos e as lacunas na série de goodput no [manual da integração](network-integration.md).
+
+
+## Fase 05.3 — Campanha científica local
+
+| Gate | Estado | Recorte |
+|---|---|---|
+| N05 | PASSOU | 34 rodadas válidas na matriz de recuperação, incluindo dois pares de QoE em Chrome, E01 em blocos pareados e seis rodadas E06. Duas inválidas preservadas. |
+| N06 | PASSOU | Contrato e correlação (3), portal (7), Controller (6), sintaxe e inventário. |
+
+A leitura dos arquivos de Runner comprova a restauração das rodadas persistentes. Os 345 objetos da passagem volátil foram conciliados separadamente e ficam fora da análise principal. A meta de 2 s nas transições não foi atingida. O contraste temporal permanece piloto. [Método, resultados e comandos de reprodução](network-campaign.md)

@@ -23,6 +23,8 @@ LAB = "minicdn-loadgen-044_lab"
 INGRESS = "minicdn-controller-ingress"
 IMAGE = "python:3.13.11-slim-trixie@sha256:2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e"
 LABEL = "org.minicdn.netem"
+# Maior que o teto de 7.200 s da campanha. A parada normal encerra os auxiliares.
+RUNNER_HELPER_LIFETIME_S = 7500
 ROLES = {*IPS, "portal", "catalog"}
 MATCH = re.compile(r"minicdn-netem\.[A-Za-z0-9]{8}")
 HOST = "unix:///var/run/docker.sock"
@@ -176,7 +178,7 @@ class Lab:
                                    "--memory", "48m", "--cpus", ".25", "--pids-limit", "20",
                                    "-e", "TC_LIB_DIR=/tools", "-v", f"{self.work}/tools:/tools:ro",
                                    "-v", f"{ROOT}/scripts/netem/measure.py:/measure.py:ro",
-                                   IMAGE, "sleep", "1800")
+                                   IMAGE, "sleep", str(RUNNER_HELPER_LIFETIME_S if self.integrated else 1800))
             write(self.inventory, {"fixture": fixture, "project": self.project,
                                    "ids": ids, "helpers": helpers})
         self.log("started", interfaces={role: self.identity(role) for role in IPS})
@@ -209,7 +211,7 @@ tc qdisc del dev lo root handle 510:
                             "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--read-only",
                             "--security-opt", "no-new-privileges", "--memory", "48m", "--pids-limit", "12",
                             "-v", f"{self.work}/tools:/tools:ro", IMAGE, "sh", "-c", script,
-                            "probe", "yes" if seed_syntax else "no")
+                            "probe", "yes" if seed_syntax else "no", seconds=45)
         except BaseException:
             try:
                 docker("stop", "-t", "1", probe)
@@ -236,7 +238,8 @@ tc qdisc del dev lo root handle 510:
         return docker("exec", helper, "/tools/ld-linux-x86-64.so.2", "--library-path", "/tools",
                       f"/tools/{utility}", *args)
 
-    def identity(self, role):
+    def identity(self, role, timings=None):
+        started = time.monotonic()
         data = self.owners()
         target, helper = data["ids"][role], data["helpers"][role]
         endpoint, tool = json.loads(docker("inspect", target, helper))
@@ -254,15 +257,20 @@ tc qdisc del dev lo root handle 510:
                 or set(host["CapDrop"]) != {"ALL"} or not endpoint["State"]["Running"]
                 or not tool["State"]["Running"]):
             raise RuntimeError("Recusado: identidade do endpoint ou do auxiliar divergente.")
+        inspected = time.monotonic()
         ns = namespace(helper)
         if ns != namespace(target):
             raise RuntimeError("Recusado: namespace mudou. Use stop para encerrar a geração do laboratório.")
+        located = time.monotonic()
         links = json.loads(self.helper_exec(helper, "ip", "-j", "addr", "show"))
         matches = [row for row in links if row.get("address") == network["MacAddress"] and
                    any(a.get("local") == IPS[role] and a.get("prefixlen") == 28 for a in row["addr_info"])]
         if len(matches) != 1 or not re.fullmatch(r"eth[0-9]+", matches[0]["ifname"]):
             raise RuntimeError("Recusado: interface da bridge não identificada.")
         dev = matches[0]
+        if timings is not None:
+            timings[role] = {"inspect_s": inspected-started, "namespace_s": located-inspected,
+                             "interface_s": time.monotonic()-located}
         return dict(helper=helper, namespace=ns, interface=dev["ifname"],
                     ifindex=dev["ifindex"], mac=dev["address"], address=IPS[role])
 
@@ -286,17 +294,23 @@ tc qdisc del dev lo root handle 510:
     def apply(self, profile, owner):
         if self.state.exists():
             raise RuntimeError("Já existe geração de perfil ativa. Faça reset ou aguarde seu término.")
+        start = time.monotonic()
         self.topology(self.owners()["ids"])
+        topology = time.monotonic()
         peers = profile.endpoints()
-        devices = {role: self.identity(role) for role in peers}
+        identities = {}
+        devices = {role: self.identity(role, identities) for role in peers}
+        identified = time.monotonic()
         for dev in devices.values():
             if not default(self.qdiscs(dev)):
                 raise RuntimeError("Interface com qdisc preexistente. Nenhuma fila foi substituída.")
+        checked = time.monotonic()
         state = dict(owner=owner, executor_pid=os.getpid(), executor_start=process_start(os.getpid()),
                      applied_epoch_s=None, profile=profile.values, devices=devices, peers=peers)
         write(self.state, state)
         self.log("requested", **state)
         try:
+            installing = time.monotonic()
             if profile.shaped:
                 for role, dev in devices.items():
                     add = ("qdisc", "add", "dev", dev["interface"])
@@ -306,7 +320,12 @@ tc qdisc del dev lo root handle 510:
                         self.tc(dev, "filter", "add", "dev", dev["interface"], "parent", "510:",
                                 "protocol", "ip", "pref", str(pref), "u32", "match", "ip", "dst",
                                 address + "/32", "flowid", "510:2")
+            installed = time.monotonic()
             status = self.verify(profile)
+            status["timings"] = {"topology_s": topology-start, "identities": identities,
+                                 "identity_total_s": identified-topology, "ownership_precheck_s": checked-identified,
+                                 "journal_s": installing-checked, "installation_s": installed-installing,
+                                 "kernel_confirmation_s": time.monotonic()-installed}
             state["applied_epoch_s"] = time.time()
             write(self.state, state)
             status["lease"] = lease(state)
@@ -316,6 +335,55 @@ tc qdisc del dev lo root handle 510:
             self.log("apply_error", message=str(error))
             self.reset(owner)
             raise
+
+    def change_rate(self, before, after, current_owner, owner):
+        """Troca a taxa em uma geração existente, preservando os filtros."""
+        unchanged = set(before.values) - {"rate_mbps", "duration_s", "offset_s"}
+        if (not before.values["rate_mbps"] or not after.values["rate_mbps"]
+                or before.endpoints() != after.endpoints()
+                or any(before.values[key] != after.values[key] for key in unchanged)):
+            raise ValueError("A troca em linha aceita somente uma alteração de taxa.")
+        started = time.monotonic()
+        self.topology(self.owners()["ids"])
+        state = json.loads(self.state.read_text())
+        if state["owner"] != current_owner or state["profile"] != before.values:
+            raise RuntimeError("Propriedade da geração divergente.")
+        previous = self.verify(before)
+        verified = time.monotonic()
+        # A restauração valida identidade e filtros. O journal de destino
+        # registra inclusive uma mudança parcial caso o processo seja encerrado.
+        state.update(owner=owner, profile=after.values, applied_epoch_s=None)
+        write(self.state, state)
+        try:
+            for dev in state["devices"].values():
+                self.tc(dev, "qdisc", "change", "dev", dev["interface"], "parent", "510:2",
+                        "handle", "511:", "netem", *after.netem())
+            installed = time.monotonic()
+            status = self.verify(after)
+            confirmed = time.monotonic()
+            state["applied_epoch_s"] = time.time()
+            write(self.state, state)
+            status.update(previous=previous["interfaces"], lease=lease(state),
+                          timings={"topology_ownership_and_verification_s": verified-started,
+                                   "installation_s": installed-verified,
+                                   "kernel_confirmation_s": confirmed-installed})
+            self.log("rate_changed", status=status)
+            return status
+        except BaseException as error:
+            self.log("change_rate_error", message=str(error))
+            self.reset(owner)
+            raise
+
+    def tcp_retransmissions(self, roles):
+        counts = {}
+        for role in roles:
+            dev = self.identity(role)
+            lines = docker("exec", dev["helper"], "cat", "/proc/net/snmp").splitlines()
+            tcp = [line.split() for line in lines if line.startswith("Tcp:")]
+            if len(tcp) != 2 or "RetransSegs" not in tcp[0]:
+                raise RuntimeError("Contador TCP RetransSegs indisponível.")
+            counts[role] = int(tcp[1][tcp[0].index("RetransSegs")])
+        return counts
 
     def verify(self, profile=None):
         if not self.state.exists():
@@ -361,9 +429,11 @@ tc qdisc del dev lo root handle 510:
             return {"restored": False, "changed": False}
         errors = {}
         previous = {}
+        timings = {}
         for role, expected in state["devices"].items():
             try:
-                dev = self.identity(role)
+                dev = self.identity(role, timings)
+                checked = time.monotonic()
                 if dev != expected:
                     raise RuntimeError("Identidade da interface mudou.")
                 before = self.qdiscs(dev)
@@ -385,9 +455,13 @@ tc qdisc del dev lo root handle 510:
                         if (options.get("flowid") != "510:2" or match["mask"] != "ffffffff"
                                 or match["off"] != 16 or int(match["value"],16) not in expected_ips):
                             raise RuntimeError("Foi detectado filtro não pertencente ao perfil.")
+                verified = time.monotonic()
                 self.tc(dev, "qdisc", "del", "dev", dev["interface"], "root", "handle", "510:")
+                removed = time.monotonic()
                 if not default(self.qdiscs(dev)):
                     raise RuntimeError("Noqueue não restaurada.")
+                timings[role].update(ownership_s=verified-checked, removal_s=removed-verified,
+                                     kernel_confirmation_s=time.monotonic()-removed)
             except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                 errors[role] = str(error)
         if errors:
@@ -395,7 +469,7 @@ tc qdisc del dev lo root handle 510:
             raise RuntimeError(f"Restauração incompleta, journal preservado: {errors}")
         self.state.unlink()
         self.log("restored", previous=previous)
-        return {"restored": True, "changed": True, "previous": previous}
+        return {"restored": True, "changed": True, "previous": previous, "timings": timings}
 
     def stop(self):
         if not self.inventory.exists():
