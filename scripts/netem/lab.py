@@ -183,24 +183,18 @@ class Lab:
                                    "ids": ids, "helpers": helpers})
         self.log("started", interfaces={role: self.identity(role) for role in IPS})
 
-    def capabilities(self):
-        tools = self.owners()["helpers"]["origin"]
-        # "help" é processado pelo parser, sem instalar fila.
-        result = subprocess.run(["docker", "exec", tools, "/tools/ld-linux-x86-64.so.2",
-                                 "--library-path", "/tools", "/tools/tc", "qdisc", "add",
-                                 "dev", "lo", "root", "netem", "help"],
-                                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=12, env=ENV)
-        usage = result.stdout + result.stderr
-        if "netem" not in usage or "PACKETS" not in usage:
-            raise RuntimeError("O utilitário tc não confirmou o suporte de sintaxe NetEm.")
-        seed_syntax = bool(re.search(r"\bseed\s", usage, re.I))
+    def capabilities(self, *, attached=True):
+        if not (self.work / "tools").is_dir():
+            prepare_tools(self.work / "tools")
+        # A sondagem usa um namespace descartável sem enlace com a mídia.
         script = """
 set -eu
 tc() { /tools/ld-linux-x86-64.so.2 --library-path /tools /tools/tc "$@"; }
+tc -V
 tc qdisc add dev lo root handle 510: prio bands 2 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 tc qdisc add dev lo parent 510:2 handle 511: netem delay 1ms rate 5mbit limit 100
 tc filter add dev lo parent 510: protocol ip pref 1 u32 match ip dst 127.0.0.1/32 flowid 510:2
-if [ "$1" = yes ] && tc qdisc change dev lo parent 510:2 handle 511: netem loss random 1% seed 52; then
+if tc qdisc change dev lo parent 510:2 handle 511: netem loss random 1% seed 52 2>/dev/null; then
     echo seed-confirmed
 fi
 tc qdisc del dev lo root handle 510:
@@ -210,17 +204,16 @@ tc qdisc del dev lo root handle 510:
             result = docker("run", "--rm", "--name", probe, "--network", "none", "--pull", "never",
                             "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--read-only",
                             "--security-opt", "no-new-privileges", "--memory", "48m", "--pids-limit", "12",
-                            "-v", f"{self.work}/tools:/tools:ro", IMAGE, "sh", "-c", script,
-                            "probe", "yes" if seed_syntax else "no", seconds=45)
+                            "-v", f"{self.work}/tools:/tools:ro", IMAGE, "sh", "-c", script, seconds=45)
         except BaseException:
             try:
                 docker("stop", "-t", "1", probe)
             except (RuntimeError, OSError, subprocess.SubprocessError):
                 pass
             raise
-        info = self.verify()
+        baseline = self.verify()["profile"] is None if attached else not self.state.exists()
         return {"available": True, "seed_supported": "seed-confirmed" in result.splitlines(),
-                "tc_version": self.helper_exec(tools, "tc", "-V"), "baseline_verified": info["profile"] is None}
+                "tc_version": result.splitlines()[0], "baseline_verified": baseline}
 
 
     def topology(self, ids):

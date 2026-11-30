@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-30 — Correção da 05.4
+
+- Restaura catálogo e HTTPS direto no uso normal. A troca de perfil confina o gateway e a emulação às rodadas autorizadas.
+- Distingue saúde do upstream de falha observada no HLS para reatribuição de sessões automáticas.
+- Preserva os resultados anteriores e omite goodput do corpo quando a resolução da medição é insuficiente.
+
 ## 2026-11-30 — 05.4
 
 - Integra catálogo remoto, Edges, Controller, gerador, portal e Runner ao perfil WAN com janela persistente de leitura.

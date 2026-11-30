@@ -2,7 +2,7 @@
 
 ## Plataforma com Origin na VPS
 
-Use `./start.sh`, abra o portal em `http://127.0.0.1:8090` e habilite a janela de leitura em **Laboratório experimental**. `./stop.sh` cancela, persiste o estado e para os componentes locais. [Manual da operação unificada](wan-integration.md)
+Use `./start.sh` e abra o portal em `http://127.0.0.1:8090`. O catálogo e as três rotas de reprodução ficam disponíveis no uso cotidiano por HTTPS. Autorize a janela apenas para rodadas WAN do Laboratório. `./stop.sh` cancela, persiste o estado e para os componentes locais. [Manual da operação unificada](wan-integration.md)
 
 ## Publicar e reproduzir
 

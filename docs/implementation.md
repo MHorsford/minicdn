@@ -200,4 +200,4 @@ Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB c
 
 ## Perfil operacional WAN
 
-`scripts/platform.sh` supervisiona `scripts/experiment.py serve --recover`. `Docker.verify` verifica a topologia antes do tráfego. `scripts/wan_gateway.py` contém o contador persistente e a conexão HTTPS única. O catálogo, o corpus, o aquecimento e os HITs são diferenciados nos registros. [Percurso de uma requisição e funções](wan-integration.md)
+`scripts/platform.sh` supervisiona `scripts/experiment.py serve --recover`. `Docker.verify` verifica a topologia antes do tráfego. No uso normal, `compose.wan-normal.yml` restaura o HTTPS Nginx direto ao Origin. Uma rodada usa `Docker.switch_wan` para remover a rede externa dos Edges e encaminhar a demanda a `scripts/wan_gateway.py`. O gateway conserva o orçamento experimental. O catálogo, o corpus, o aquecimento e os HITs são diferenciados nos registros. [Percurso de uma requisição e funções](wan-integration.md)

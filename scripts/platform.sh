@@ -67,8 +67,8 @@ PY
 import json,sys,time
 try:
     status=json.load(open(sys.argv[1]))
-    assert status["online"] and status["netem"]["available"] and time.time()-status["heartbeat"] < 3
-except (OSError,ValueError,KeyError,AssertionError):
+    assert status["online"] and status["inventory"]["edge_path"] == "https-direct" and time.time()-status["heartbeat"] < 3
+except (OSError,ValueError,KeyError,TypeError,AssertionError):
     raise SystemExit(1)
 PY
             then

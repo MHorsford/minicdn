@@ -23,6 +23,8 @@ STATUS = re.compile(
     r"\s+Reading:\s+(\d+)\s+Writing:\s+(\d+)\s+Waiting:\s+(\d+)\s*"
 )
 LOG_BYTES = 256 * 1024
+WAN = os.getenv("EXPERIMENT_WAN") == "1"
+PLATFORM = Path("/experiments/platform.json")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -44,14 +46,14 @@ def fetch(url, expected=None, limit=4096):
                 "timeout": isinstance(getattr(exc, "reason", exc), TimeoutError)}, b""
 
 
-def catalogue():
+def catalogue(base=CATALOG):
     assets = {}
     cursor = ""
     for _ in range(12):
         params = {"limit": 20}
         if cursor:
             params["after"] = cursor
-        result, body = fetch(f"{CATALOG}?{urlencode(params)}", limit=64 * 1024)
+        result, body = fetch(f"{base}?{urlencode(params)}", limit=64 * 1024)
         if not result["ok"]:
             return None
         try:
@@ -118,12 +120,14 @@ class EdgeLog:
         self.offset = 0
         self.rows = deque(maxlen=12000)
         self.seen = {}
+        self.delivery_failures = {}
         self.available = False
         self.invalid = 0
         self.duplicates = 0
 
     def read(self, now, window):
         self.seen = {key: stamp for key, stamp in self.seen.items() if stamp > now - window}
+        self.delivery_failures = {key: row for key, row in self.delivery_failures.items() if row[0] > now-window}
         try:
             with self.path.open("rb") as file:
                 stat = os.fstat(file.fileno())
@@ -174,6 +178,8 @@ class EdgeLog:
             self.invalid += 1
             return
         self.seen[request_id] = stamp
+        if status in (502, 503, 504) and method == "GET":
+            self.delivery_failures[request_id] = (stamp, row["uri"])
         self.rows.append((stamp, method, status, size, cache, seconds))
 
     def snapshot(self, now, window):
@@ -198,22 +204,44 @@ class EdgeLog:
                 "mean_total_ms": None if not rows else sum(row[5] for row in rows) * 1000 / len(rows)}
 
 
-def inspect_edge(which):
+def inspect_edge(which, normal_wan=False):
     base = NODES[which]["internal"]
     process, _ = fetch(base + "/healthz", b"ok\n")
-    delivery, _ = fetch(base + DIAGNOSTIC, PROBE_BODY)
+    delivery, _ = fetch(base + DIAGNOSTIC, None if normal_wan else PROBE_BODY)
+    if normal_wan:
+        delivery["kind"] = "origin-health-snapshot"
     _, body = fetch(base + ":8091/stub")
     match = STATUS.fullmatch(body.decode("ascii", errors="replace"))
     counters = tuple(map(int, match.groups())) if match else None
     return process, delivery, counters
 
 
+def wan_normal():
+    if not WAN:
+        return False
+    try:
+        return not json.loads(PLATFORM.read_text())["wan_experiment"]
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def selected_catalogue(normal_wan):
+    if normal_wan:
+        for node in NODES.values():
+            found = catalogue(node["internal"] + "/_diag/catalog")
+            if found is not None:
+                return found
+        return None
+    return catalogue()
+
+
 async def monitor(core):
     while True:
         start = time.monotonic()
         # Cada coleta tem timeout próprio. A finalização aguarda a onda corrente.
-        readings = await asyncio.gather(*(asyncio.to_thread(inspect_edge, edge) for edge in NODES),
-                                        asyncio.to_thread(catalogue))
+        normal_wan = wan_normal()
+        readings = await asyncio.gather(*(asyncio.to_thread(inspect_edge, edge, normal_wan) for edge in NODES),
+                                        asyncio.to_thread(selected_catalogue, normal_wan))
         now = time.monotonic()
         for edge, (process, delivery, counters) in zip(NODES, readings[:-1]):
             core.update_edge(edge, process, delivery, counters, now)

@@ -9,6 +9,8 @@ import subprocess
 import threading
 import time
 
+from wan_gateway import origin_host
+
 ROOT = Path(__file__).resolve().parents[1]
 DOCKER = ("docker", "--host", "unix:///var/run/docker.sock")
 NETWORK = "minicdn-loadgen-044_lab"
@@ -53,6 +55,8 @@ class Docker:
         if wan:
             self.env.update(WAN_ORIGIN=wan, WAN_UID=str(os.getuid()), WAN_GID=str(os.getgid()))
             self.compose += ("-f", "compose.wan.yml")
+        self.normal = (*self.compose, "-f", "compose.wan-normal.yml") if wan else self.compose
+        self.metered = False
         self.ids = {}
 
     def run(self, *args, timeout=35, check=True):
@@ -62,10 +66,27 @@ class Docker:
     def dc(self, *args, **kwargs):
         return self.run(*self.compose, *args, **kwargs)
 
-    def initialize(self, build):
-        self.run("bash", "scripts/loadgen-network.sh", timeout=55)
-        self.run("bash", "scripts/controller-network.sh", timeout=55)
-        self.dc("up", "-d", "--build" if build else "--no-build", timeout=290 if build else 120)
+    def initialize(self, build, active=False):
+        if not active:
+            self.run("bash", "scripts/loadgen-network.sh", timeout=55)
+            self.run("bash", "scripts/controller-network.sh", timeout=55)
+        if self.wan:
+            template = ROOT / "edges/lab/wan-probe.conf.template"
+            probe = self.workspace / "wan/normal-probe.conf"
+            temporary = probe.with_suffix(".tmp")
+            temporary.write_text(template.read_text().replace("@WAN_HOST@", origin_host(self.wan)))
+            temporary.chmod(0o644)
+            temporary.replace(probe)
+        self.run(*self.normal, "up", "-d", "--build" if build else "--no-build", timeout=290 if build else 120)
+
+    def switch_wan(self, *, metered):
+        if not self.wan:
+            raise ValueError("Transição WAN fora do workspace autorizado.")
+        # Recriação encerra workers/keepalive do caminho anterior e retira a rota externa dos Edges.
+        self.run(*(self.compose if metered else self.normal), "up", "-d", "--no-deps", "--no-build",
+                 "--force-recreate", "edge1", "edge2", timeout=90)
+        self.metered = metered
+        return self.verify()
 
     def verify(self):
         ids = self.dc("ps", "-q", timeout=20).stdout.split()
@@ -74,6 +95,12 @@ class Docker:
         if len(ids) != len(services):
             raise ValueError("Serviços incompletos no projeto do laboratório.")
         inspected = json.loads(self.run(*DOCKER, "inspect", *ids, timeout=20).stdout)
+        normal_wan = self.wan and not self.metered
+        outside_ips = {"ingress": "10.229.45.2"}
+        if self.wan:
+            outside_ips["wan"] = "10.229.45.3"
+        if normal_wan:
+            outside_ips.update(edge1="10.229.45.4", edge2="10.229.45.5")
         found = {}
         for item in inspected:
             labels = item["Config"]["Labels"]
@@ -81,8 +108,10 @@ class Docker:
             if labels["com.docker.compose.project"] != self.project or name not in services:
                 raise ValueError("Contêiner fora do projeto.")
             networks = set(item["NetworkSettings"]["Networks"])
-            expected = {NETWORK, INGRESS} if name in {"ingress", "wan"} else {NETWORK}
-            if networks != expected:
+            expected = {NETWORK, INGRESS} if name in outside_ips else {NETWORK}
+            if networks != expected or name in outside_ips and (
+                item["NetworkSettings"]["Networks"][INGRESS]["IPAddress"] != outside_ips[name]
+            ):
                 raise ValueError("Contêiner conectado a uma rede inesperada.")
             bindings = [bind for values in item["NetworkSettings"]["Ports"].values() if values for bind in values]
             if name == "ingress":
@@ -93,13 +122,18 @@ class Docker:
             elif bindings:
                 raise ValueError("Porta inesperada em serviço interno.")
             if name in ("edge1", "edge2"):
-                if "EDGE_UPSTREAM=http://origin" not in item["Config"]["Env"]:
+                expected_upstream = self.wan if normal_wan else "http://origin"
+                env = item["Config"]["Env"]
+                if "EDGE_UPSTREAM="+expected_upstream not in env or self.wan and (
+                    f"EDGE_ISOLATED_RUN={int(self.metered)}" not in env
+                ):
                     raise ValueError("Upstream fora do laboratório.")
                 conf = self.dc("exec", "-T", name, "nginx", "-T", timeout=15).stdout
-                if 'set $edge_origin "http://origin";' not in conf or 'set $probe_origin "http://origin";' not in conf:
-                    raise ValueError("Upstream efetivo fora do laboratório.")
-            if name == "wan" and ("WAN_ORIGIN="+self.wan not in item["Config"]["Env"]
-                    or item["NetworkSettings"]["Networks"][INGRESS]["IPAddress"] != "10.229.45.3"):
+                expected_probe = ("proxy_pass https://edge_origin_backend/healthz;" if normal_wan
+                                  else 'set $probe_origin "http://origin";')
+                if f'set $edge_origin "{expected_upstream}";' not in conf or expected_probe not in conf:
+                    raise ValueError("Upstream efetivo fora do perfil selecionado.")
+            if name == "wan" and "WAN_ORIGIN="+self.wan not in item["Config"]["Env"]:
                 raise ValueError("Saída WAN divergente.")
             host = item["HostConfig"]
             cores = host["NanoCpus"] / 1e9 or None
@@ -108,10 +142,11 @@ class Docker:
         by_name = {net["Name"]: net for net in networks}
         if (not by_name[NETWORK]["Internal"] or by_name[INGRESS]["Internal"] or
             set(by_name[NETWORK]["Containers"]) != {entry["id"] for entry in found.values()} or
-            set(by_name[INGRESS]["Containers"]) != {found[name]["id"] for name in ("ingress", "wan") if name in found}):
+            set(by_name[INGRESS]["Containers"]) != {found[name]["id"] for name in outside_ips}):
             raise ValueError("Rede com endpoints ou política de isolamento divergentes.")
         self.ids = found
         return {"project": self.project, "services": found, "upstream": self.wan or "http://origin",
+                "edge_path": "https-direct" if normal_wan else "metered" if self.wan else "fixture",
                 "media_network": NETWORK, "ingress_network": INGRESS, "loopback_ports": sorted(bindings_expected)}
 
     def stop(self):

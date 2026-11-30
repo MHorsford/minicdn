@@ -17,7 +17,7 @@ export async function control(path, method = "GET", body, keepalive = false) {
 
 let probeAt = -Infinity;
 let probePending;
-export async function probeBrowser(sources) {
+export async function probeBrowser(sources, normalWan = false) {
   if (probePending) return probePending;
   if (performance.now() - probeAt < 1900) return;
   probeAt = performance.now();
@@ -29,7 +29,7 @@ export async function probeBrowser(sources) {
       try {
         const response = await fetch(url + "/_diag/media", {credentials: "omit", redirect: "error",
           signal: AbortSignal.timeout(1200)});
-        ok = response.ok && await response.text() === "mini-cdn-diagnostic-v1\n";
+        ok = response.ok && (normalWan || await response.text() === "mini-cdn-diagnostic-v1\n");
       } catch { /* A falha é uma observação do caminho do navegador. */ }
       return {edge: id, ok, latency_ms: Math.min(5000, performance.now() - start)};
     }));
@@ -61,7 +61,7 @@ export function transfer(route, row) {
   return {
     decision_id: route.decision_id, request_id: /^[a-f0-9]{32}$/.test(row.request_id) ? row.request_id : null,
     status: row.status, cache: cacheStates.includes(row.cache_status) ? row.cache_status : null,
-    bytes: row.bytes, ttfb_ms: row.first_byte_ms, total_ms: row.total_ms, body_ms: row.body_ms,
+    bytes: row.bytes, ttfb_ms: row.first_byte_ms, total_ms: row.total_ms, body_ms: row.kind === "segment" && row.throughput_bps == null ? null : row.body_ms,
     profile: row.representation, segment: row.kind === "segment",
     outcome: !row.error ? "ok" : row.error === "timeout" ? "timeout" : row.status >= 400 ? "http" : "network",
   };

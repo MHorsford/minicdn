@@ -1,0 +1,27 @@
+# Uso cotidiano. Durante ensaios o Runner recria somente os Edges sem este overlay.
+x-normal-edge: &normal-edge
+  environment:
+    EDGE_UPSTREAM: ${WAN_ORIGIN}
+    EDGE_ISOLATED_RUN: "0"
+    EDGE_BROWSER_CACHE: inherit
+services:
+  edge1:
+    <<: *normal-edge
+    volumes:
+      - ${EXPERIMENT_ROOT}/wan/normal-probe.conf:/etc/nginx/lab-edge/probe.conf:ro
+      - ./edges/lab/wan-snapshot.inc:/etc/nginx/lab-edge/wan-snapshot.inc:ro
+      - ./edges/lab/wan-control-cache.conf:/etc/nginx/lab-status/wan-control-cache.conf:ro
+    networks:
+      outside:
+        gw_priority: 10
+        ipv4_address: 10.229.45.4
+  edge2:
+    <<: *normal-edge
+    volumes:
+      - ${EXPERIMENT_ROOT}/wan/normal-probe.conf:/etc/nginx/lab-edge/probe.conf:ro
+      - ./edges/lab/wan-snapshot.inc:/etc/nginx/lab-edge/wan-snapshot.inc:ro
+      - ./edges/lab/wan-control-cache.conf:/etc/nginx/lab-status/wan-control-cache.conf:ro
+    networks:
+      outside:
+        gw_priority: 10
+        ipv4_address: 10.229.45.5

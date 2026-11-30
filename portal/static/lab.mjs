@@ -141,9 +141,9 @@ function labelEnvironment() {
   const services = platform?.inventory?.services ? Object.keys(platform.inventory.services).length : null;
   const wan = cfg.environment === "wan";
   const budget = platform?.wan;
-  const windowText = wan && budget ? " · WAN " + (budget.open ? "aberta" : "fechada") +
+  const windowText = wan && budget ? " · janela experimental " + (budget.open ? "aberta" : "fechada") +
     " · " + budget.attempts + "/" + budget.attempt_limit + " tentativas" : "";
-  info.textContent = (wan ? "Origin VPS via gateway · upstream " : "Laboratório isolado · upstream ") + (platform?.upstream ?? "aguardando") + windowText +
+  info.textContent = (wan ? (platform?.wan_experiment ? "Experimento WAN com orçamento · " : "Uso normal · HTTPS direto · ") : "Laboratório isolado · upstream ") + (platform?.upstream ?? "aguardando") + windowText +
     " · Runner " + (platform?.online ? "online" : "indisponível") +
     (services ? " · " + services + " serviços verificados" : "") + (cache ? " · " + cache : "") +
     (age != null ? " · amostra " + age + " s atrás" : "");
@@ -300,6 +300,9 @@ function independent(fn, target = "lab-status") {
 }
 
 async function submit() {
+  if (cfg?.environment === "wan" && !window.dispatchEvent(new Event("wan-before-submit", {cancelable: true}))) {
+    throw new Error("Encerre a reprodução antes de executar o experimento WAN.");
+  }
   const validated = await control("/api/lab/scenario", "POST", scenario());
   const action = await act({op: "submit", scenario: validated.scenario});
   $("lab-status").textContent = "Execução enviada · " + action.id;
@@ -588,13 +591,21 @@ function renderNetworkResults(network, observations, browser) {
 
 export async function playbackPermission() {
   if (!cfg?.experiment) return {run: null, experimental: false};
-  const value = await control("/api/lab");
-  if (!value.online) throw new Error("Runner local indisponível.");
-  if (cfg.environment === "wan" && !value.wan?.open) throw new Error("Abra a janela WAN moderada no Laboratório.");
-  if (value.active && (!value.active.browser_allowed || value.active.state !== "running")) {
+  const value = await control("/api/lab").catch(error => {
+    if (cfg.environment !== "wan" || platform?.active || platform?.wan_experiment) throw error;
+    return null;
+  });
+  if (!value?.online && (cfg.environment !== "wan" || value?.active || value?.wan_experiment)) {
+    throw new Error("Runner local indisponível.");
+  }
+  if (value?.active && (!value.active.browser_allowed || value.active.state !== "running")) {
     throw new Error("A reprodução está reservada ao plano da execução atual.");
   }
-  return {run: value.active?.id ?? null, experimental: true, network_epoch: value.active?.demand_epoch ?? null};
+  if (cfg.environment === "wan" && value?.active && (!value.wan?.open || !value.wan_experiment)) {
+    throw new Error("O caminho experimental WAN ainda não está disponível.");
+  }
+  return {run: value?.active?.id ?? null, direct_origin: value?.active ? cfg.experiment_origin : null,
+    network_epoch: value?.active?.demand_epoch ?? null};
 }
 
 export async function reportPlayback(run, payload) {
@@ -660,7 +671,6 @@ $("results-run").onchange = results;
 $("compare-run").onchange = results;
 $("wan-open").addEventListener("click", independent(async () => {
   await act({op:"wan-open"});
-  window.dispatchEvent(new Event("wan-window-open"));
   await refreshLab();
 }, "environment"));
 window.addEventListener("hashchange", () => { void refreshLab(); });

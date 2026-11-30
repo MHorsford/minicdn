@@ -15,6 +15,7 @@ const profileName = name => name === "auto" ? "Automática (ABR)" : name === "fi
 const view = {items: [], byId: new Map(), refreshing: false, catalogAt: null, catalogError: null};
 let sources = [];
 let catalogOrigin;
+let experimentCatalog;
 let wanProfile = false;
 let current;
 let activePlayer;
@@ -93,7 +94,15 @@ async function refreshCatalog() {
   view.refreshing = true;
   $("refresh").disabled = true;
   try {
-    const items = await getCatalog(catalogOrigin);
+    let origin = catalogOrigin;
+    if (wanProfile) {
+      const lab = await control("/api/lab").catch(() => null);
+      if (lab?.active || lab?.wan_experiment) {
+        if (!lab.active?.browser_allowed || lab.active.state !== "running" || !lab.wan_experiment) return;
+        origin = experimentCatalog;
+      }
+    }
+    const items = await getCatalog(origin);
     const previous = $("asset").value;
     view.items = items;
     setLabCatalogue(items);
@@ -328,10 +337,14 @@ async function start() {
   routeMessage(null);
   try {
     experiment = await playbackPermission();
-    if (controllerEnabled && choice !== "origin") {
+    if (source?.id === "origin" && experiment.direct_origin) {
+      source = {...source, url: experiment.direct_origin, label: "Origin via gateway do experimento"};
+    }
+    if (controllerEnabled && (choice === "automatic" || !wanProfile && choice !== "origin" ||
+        experiment.run && choice !== "origin")) {
       $("player-status").textContent = "Solicitando rota local…";
       const policy = choice === "automatic" ? $("policy").value : "manual";
-      if (choice === "automatic") await probeBrowser(sources);
+      if (choice === "automatic") await probeBrowser(sources, wanProfile && !experiment.run);
       route = await control("/api/sessions", "POST", {
         run_id: run, media_id: selected.id, version: asset.version, profile: quality, policy,
         seed: parseInt(run.replaceAll("-", "").slice(0, 12), 16),
@@ -365,12 +378,12 @@ async function start() {
   startPlayer(selected, source, session, route, null, cachePolicy);
 }
 
-function localAutomaticLoadPolicies() {
+function localAutomaticLoadPolicies(maxRetries = 1) {
   // O Controller confirma a falha do Edge antes de autorizar uma única reatribuição.
   // Um retry cobre falhas transitórias e evita que o HLS.js prolongue a detecção.
   return Object.fromEntries(["manifestLoadPolicy", "playlistLoadPolicy", "fragLoadPolicy"].map(key => {
     const policy = Hls.DefaultConfig[key].default;
-    const limit = retry => retry && {...retry, maxNumRetry: Math.min(retry.maxNumRetry, 1)};
+    const limit = retry => retry && {...retry, maxNumRetry: Math.min(retry.maxNumRetry, maxRetries)};
     return [key, {default: {...policy, errorRetry: limit(policy.errorRetry), timeoutRetry: limit(policy.timeoutRetry)}}];
   }));
 }
@@ -378,11 +391,13 @@ function localAutomaticLoadPolicies() {
 function startPlayer(selected, source, session, route, reconnect, cachePolicy) {
   const asset = mediaPath(selected.manifest_path);
   routeMessage(route);
+  const metered = wanProfile && Boolean(session.fields.experiment_id);
   const hls = new Hls({
-    ...(route && route.policy !== "manual"
+    ...(metered ? localAutomaticLoadPolicies(0) : route && route.policy !== "manual"
       ? localAutomaticLoadPolicies() : {}),
     loader: observedLoader(source.url, asset, row => {
       session.addRequest({...row, source_id: source.id, decision_id: route?.decision_id ?? null});
+      if (route && row.failed_request_id) player.failedRequestId = row.failed_request_id;
       if (route && player.samples.length < 24) {
         const sample = transfer(route, row);
         if (sample) player.samples.push(sample);
@@ -395,7 +410,7 @@ function startPlayer(selected, source, session, route, reconnect, cachePolicy) {
         });
       }
       if (activePlayer === player) render();
-    }, cachePolicy),
+    }, cachePolicy, wanProfile && source.id !== "origin" ? metered ? "run" : "live" : null),
     enableWorker: false, progressive: false, lowLatencyMode: false, maxBufferLength: 6,
     maxMaxBufferLength: 10, backBufferLength: 20, startFragPrefetch: false, startLevel: 0,
     startPosition: reconnect?.position ?? -1,
@@ -454,7 +469,7 @@ function startPlayer(selected, source, session, route, reconnect, cachePolicy) {
           state: !player.ready ? "starting" : video.paused ? "paused" : "active",
         });
         await sendSamples(player);
-        if (route.policy !== "manual") await probeBrowser(sources);
+        if (route.policy !== "manual") await probeBrowser(sources, wanProfile && !session.fields.experiment_id);
       } catch {
         session.event("controller_telemetry_unavailable");
       }
@@ -487,11 +502,13 @@ async function failover(player) {
       if (activePlayer !== player) return;
       try {
         player.session.event("route_reassign_attempt", {source_id: player.route.edge_id});
-        route = await control(leasePath(player.route, "/reassign"), "POST", {decision_id: player.route.decision_id});
+        route = await control(leasePath(player.route, "/reassign"), "POST", {
+          decision_id: player.route.decision_id, failed_request_id: player.failedRequestId ?? null,
+        });
         break;
       } catch (error) {
-        player.session.event("route_reassign_rejected", {status: error.status ?? null});
-        if (error.status !== 409) throw error;
+        player.session.event("route_reassign_rejected", {status: error.status ?? null, reason: error.message});
+        if (error.status !== 409 || error.message !== "Falha de entrega ainda não confirmada.") throw error;
       }
     }
     if (!route) throw new Error("O Controller não confirmou a indisponibilidade a tempo.");
@@ -562,7 +579,9 @@ $("quality").addEventListener("change", () => {
 });
 $("asset").addEventListener("change", qualitySelect);
 $("refresh").addEventListener("click", refreshCatalog);
-window.addEventListener("wan-window-open", refreshCatalog);
+window.addEventListener("wan-before-submit", event => {
+  if (activePlayer || choosing) event.preventDefault();
+});
 $("event-filter").addEventListener("input", () => { eventsRendered = -1; render(); });
 $("request-filter").addEventListener("change", () => { requestsRendered = -1; render(); });
 $("source").addEventListener("change", updateForm);
@@ -598,7 +617,8 @@ async function refreshInfrastructure() {
   if (!controllerEnabled || refreshingEdges || $("infraestrutura").hidden || document.hidden) return;
   refreshingEdges = true;
   try {
-    await probeBrowser(sources);
+    const normalWan = wanProfile && !(await control("/api/lab")).wan_experiment;
+    await probeBrowser(sources, normalWan);
     renderDashboard(await control("/api/edges"), sources);
   } catch {
     $("infra-status").textContent = "Controller local indisponível. As medições anteriores podem estar vencidas.";
@@ -616,6 +636,7 @@ async function init() {
     sources = config.sources.map(source => ({...source, url:new URL(source.url).origin}));
     catalogOrigin = new URL(config.catalog_origin).origin;
     wanProfile = config.environment === "wan";
+    experimentCatalog = wanProfile ? new URL(config.experiment_catalog).origin : null;
     controllerEnabled = config.controller === true;
     initLab(config);
     $("source").replaceChildren(...sources.map(source => option(source.label, source.id)),
@@ -632,6 +653,6 @@ async function init() {
   updateForm();
 }
 init();
-setInterval(() => { if (!wanProfile && document.visibilityState === "visible") refreshCatalog(); }, 60000);
+setInterval(() => { if (document.visibilityState === "visible") refreshCatalog(); }, 60000);
 
 setInterval(refreshInfrastructure, 2000);

@@ -1,4 +1,4 @@
-# Overlay do mesmo Runner. O relay é o único serviço com rota para a WAN.
+# Overlay do Runner. Somente o gateway tem rota externa durante experimentos.
 services:
   origin:
     profiles: [fixture-disabled]
@@ -27,12 +27,20 @@ services:
       lab:
         ipv4_address: 10.229.44.2
         aliases: [origin]
+  edge1:
+    environment:
+      EDGE_ISOLATED_RUN: "1"
+  edge2:
+    environment:
+      EDGE_ISOLATED_RUN: "1"
   generator:
     environment:
       EXPERIMENT_WAN: "1"
   portal:
     environment:
       EXPERIMENT_WAN: "1"
+      PORTAL_CATALOG_ORIGIN: ${WAN_ORIGIN}
+      PORTAL_DIRECT_ORIGIN: ${WAN_ORIGIN}
   ingress:
     environment:
       EXPERIMENT_WAN: "1"

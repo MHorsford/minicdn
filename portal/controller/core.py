@@ -189,9 +189,15 @@ class Controller:
         if session.state in ("ended", "expired") or session.spec.policy == "manual" or session.moves:
             raise ValueError("Sessão sem reatribuição disponível.")
         process, delivery = self.node_health(session.edge, now)
-        if (process["state"] != "down" and delivery["state"] != "down" and
+        failures = self.logs[session.edge].delivery_failures
+        failure = failures.get(request.failed_request_id)
+        publication = session.manifest.rsplit("/", 1)[0] + "/"
+        confirmed = bool(failure and time.time()-self.settings.window_s < failure[0] <= time.time()+1
+                         and failure[1].startswith(publication))
+        if (not confirmed and process["state"] != "down" and delivery["state"] != "down" and
                 not self.class_path_down(session.edge, session.kind, now)):
-            raise ValueError("Edge atribuído ainda não foi declarado indisponível.")
+            raise ValueError("Falha de entrega ainda não confirmada.")
+
         allowed = set(session.spec.allowed_edges) & set(request.allowed_edges)
         edge, decision = self.select(session.id, session.kind, session.spec, allowed, now, session.edge)
         session.edge, session.decision, session.touched = edge, decision, now

@@ -31,6 +31,7 @@ class Heartbeat(Input):
 
 class Reassign(Input):
     decision_id: Hex
+    failed_request_id: Hex | None = None
     allowed_edges: list[Edge] = Field(default_factory=lambda: ["edge-01", "edge-02"], min_length=1, max_length=2)
 
 

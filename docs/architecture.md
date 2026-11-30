@@ -2,7 +2,7 @@
 
 ## Integração operacional 05.4
 
-O uso normal conecta o portal, os Edges e o Runner locais ao Origin da VPS. O gateway de leitura aplica um orçamento WAN comum e o Media Manager permanece na VPS. A fixture com Media Manager local continua disponível como ambiente de desenvolvimento, teste e contingência explícita. [Arquitetura e fronteiras do perfil WAN](wan-integration.md)
+O uso normal conecta o portal, os Edges e o Runner locais ao Origin da VPS. No uso normal, os Edges e o acesso sem Edge usam HTTPS direto. O gateway aplica o orçamento WAN apenas em experimentos, com os Edges em bridge interna. O Media Manager permanece na VPS. A fixture com Media Manager local continua disponível como ambiente de desenvolvimento, teste e contingência explícita. [Arquitetura e fronteiras do perfil WAN](wan-integration.md)
 
 ## Arquitetura da Fase 01
 

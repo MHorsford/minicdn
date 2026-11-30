@@ -6,7 +6,7 @@ import time
 import unittest
 
 from controller.core import Controller, EdgeState, Unavailable
-from controller.models import Metrics, OpenSession, Transfer
+from controller.models import Metrics, OpenSession, Reassign, Transfer
 from controller.monitor import EdgeLog
 from controller.policies import pick
 from controller.settings import NODES, Settings
@@ -73,6 +73,32 @@ class ControllerTests(unittest.TestCase):
         for now in (4.1, 4.2, 5.3):
             core.record(session, Metrics(samples=[sample]), now)
         self.assertEqual(core.observers(route["edge_id"], "generator", 5.4)["transfer_n"], 1)
+
+    def test_failover_from_correlated_upstream_error(self):
+        core = Controller(Settings())
+        for edge in NODES:
+            for now in (1, 3):
+                core.update_edge(edge, {"ok": True}, {"ok": True}, None, now)
+        mid, version = "a"*32, "b"*32
+        manifest = f"/videos/{mid}/{version}/index.m3u8"
+        core.catalogue = {(mid, version): (manifest, {"fixed"})}
+        core.catalogue_at = 3
+        route = core.reserve("browser", OpenSession(run_id="failed-manifest", media_id=mid,
+                             version=version, profile="fixed", policy="round-robin"), 4)
+        lease = core.sessions[route["session_id"]]
+        failed_id = "c"*32
+        request = Reassign(decision_id=route["decision_id"], failed_request_id=failed_id)
+        log = core.logs[route["edge_id"]]
+        with self.assertRaisesRegex(ValueError, "ainda não confirmada"):
+            core.failover(lease, request, 4)
+        log.delivery_failures[failed_id] = (time.time(), manifest.replace(mid, "d"*32))
+        with self.assertRaisesRegex(ValueError, "ainda não confirmada"):
+            core.failover(lease, request, 4)
+        observed = {"timestamp_utc_epoch": time.time(), "edge_id": route["edge_id"],
+                    "request_id": failed_id, "status": 502, "uri": manifest,
+                    "body_bytes_sent": 0, "request_time_s": .2, "method": "GET"}
+        log.record(json.dumps(observed), time.time(), 10)
+        self.assertNotEqual(core.failover(lease, request, 4)["edge_id"], route["edge_id"])
 
     def test_counter_reset_and_unknown(self):
         state = EdgeState()

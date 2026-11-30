@@ -196,6 +196,24 @@ class Runner:
         write_json(file, {"id": uuid4().hex, "opened": now, "deadline": now+WINDOW})
         return self.wan_status()
 
+    def warm_wan_catalogue(self, job):
+        cursor = None
+        for _ in range(12):
+            job.check()
+            target = "/api/v1/catalog?limit=20"
+            if cursor:
+                target += "&after=" + cursor
+            status, _, body, _ = http_get(47089, target, limit=64*1024, timeout=12)
+            if status != 200:
+                raise RuntimeError(f"Catálogo do experimento WAN retornou HTTP {status}.")
+            next_cursor = json.loads(body).get("next_after")
+            if next_cursor is None:
+                return
+            if not re.fullmatch(r"[a-f0-9]{32}", next_cursor) or cursor and next_cursor <= cursor:
+                raise ValueError("Cursor inválido no catálogo WAN do experimento.")
+            cursor = next_cursor
+        raise ValueError("Catálogo experimental excedeu o limite de paginação.")
+
     def remote_corpus(self, trace, job):
         models = {}
         for entry in trace:
@@ -220,13 +238,15 @@ class Runner:
         write_json(self.public / "platform.json",
                    {"online": online, "heartbeat": time.time(), "updated_utc": utc(),
                     "environment": self.environment, "project": self.docker.project, "upstream": self.wan or "http://origin",
-                    "wan": self.wan_status(),
+                    "wan": self.wan_status(), "wan_experiment": self.docker.metered,
                     "cache_modes": self.cache_state, "inventory": self.inventory, "netem": self.capabilities,
                     "active": None if not active else {"id": active["id"], "state": active["state"],
                                                         "mode": active["mode"], "browser_allowed": active["browser_allowed"],
                                                         "demand_epoch": active.get("demand_epoch")}})
 
     def preflight(self, job):
+        if self.wan and not self.docker.metered:
+            raise RuntimeError("A carga WAN exige Edges isolados com saída contabilizada.")
         self.inventory = self.docker.verify()
         if self.netem and self.capabilities["available"]:
             if self.netem.verify()["profile"] is not None:
@@ -449,9 +469,22 @@ class Runner:
     def run_job(self, job):
         collector = threading.Thread(target=self.sampling, args=(job,))
         collector.start()
+        wan_switch_started = False
         state, reason = "failed", None
         restored = False
         try:
+            if self.wan:
+                job.update("preparing")
+                if any(sum(edge["sessions"].values()) for edge in self.controller_dashboard()["edges"]):
+                    raise RuntimeError("Encerre as sessões de streaming antes da execução WAN.")
+                job.check()
+                wan_switch_started = True
+                self.inventory = self.docker.switch_wan(metered=True)
+                job.log("wan_path", mode="metered", topology=self.inventory)
+                if self.netem:
+                    self.netem = Lab(self.netem.work, project=self.docker.project, wan=True)
+                    self.attach_netem()
+                self.warm_wan_catalogue(job)
             for index in range(1, job.spec["repetitions"] + 1):
                 self.run_round(job, index)
             job.check()
@@ -463,7 +496,19 @@ class Runner:
         finally:
             job.update("stopping")
             try:
-                self.apply_cache("hls")
+                if self.wan and (self.docker.metered or wan_switch_started):
+                    if self.netem:
+                        if self.netem.state.exists():
+                            self.netem.reset()
+                        errors = self.netem.stop_helpers()
+                        if errors:
+                            raise RuntimeError(f"Encerramento dos auxiliares incompleto: {errors}")
+                    self.clear_cache_selection()
+                    self.inventory = self.docker.switch_wan(metered=False)
+                    self.cache_state = {"edge-01": "hls", "edge-02": "hls"}
+                    job.log("wan_path", mode="https-direct", topology=self.inventory)
+                elif not self.wan:
+                    self.apply_cache("hls")
                 restored = True
             except ERRORS as exc:
                 state, reason = "failed", "Restauração pendente: " + note(exc)
@@ -604,6 +649,17 @@ class Runner:
                         ended_utc=utc())
             write_json(file, data)
 
+    def clear_cache_selection(self):
+        for edge in ("edge1", "edge2"):
+            for directory in ("selection", "zones"):
+                (self.root / edge / "config" / directory / "run.conf").unlink(missing_ok=True)
+
+    def attach_netem(self):
+        ids = {role: row["id"] for role, row in self.docker.ids.items()}
+        if self.wan:
+            ids["origin"] = ids.pop("wan")
+        self.netem.attach(ids, str(self.fixture))
+
     def setup_netem(self, active):
         work = self.root / "netem"
         work.mkdir(mode=0o700, exist_ok=True)
@@ -637,7 +693,10 @@ class Runner:
                 controlled = True
                 if netem or old_netem or active and (self.root / "netem").is_dir():
                     self.setup_netem(active)
-                if not active:
+                if self.wan:
+                    self.clear_cache_selection()
+                    self.docker.initialize(build, active=active)
+                elif not active:
                     self.docker.initialize(build)
                 self.inventory = self.docker.verify()
                 self.pipe = Pipe(self.docker)
@@ -654,11 +713,15 @@ class Runner:
                         time.sleep(.25)
                 if pending:
                     self.recover(pending)
-                if netem:
-                    ids = {role: row["id"] for role, row in self.docker.ids.items()}
-                    if self.wan:
-                        ids["origin"] = ids.pop("wan")
-                    self.netem.attach(ids, str(self.fixture))
+                if netem and self.wan:
+                    try:
+                        self.capabilities = self.netem.capabilities(attached=False)
+                    except ERRORS as error:
+                        self.capabilities["reason"] = note(error)
+                        self.netem = None
+                        print("NetEm indisponível; o uso normal continua.", file=sys.stderr, flush=True)
+                elif netem:
+                    self.attach_netem()
                     self.capabilities = self.netem.capabilities()
                 print(f"Laboratório local http://127.0.0.1:{self.docker.portal_port} · {self.root}", flush=True)
                 while not self.stop_flag.is_set():

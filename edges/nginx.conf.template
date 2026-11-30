@@ -27,6 +27,8 @@ map $upstream_http_vary $edge_vary {
 map $http_accept $experimental_accept {
     default 0;
     application/vnd.minicdn.browser-experimental 1;
+    application/vnd.minicdn.run-experimental 1;
+    application/vnd.minicdn.live-experimental 1;
 }
 
 map "$experimental_accept|$http_cache_control|$http_pragma" $browser_reload_headers {
@@ -60,6 +62,15 @@ map "$browser_cache_policy:${EDGE_BROWSER_CACHE}:$upstream_http_cache_control" $
 map $browser_cache_policy $effective_request_cache_headers {
     experimental-v1 "";
     default "$http_cache_control$http_pragma";
+}
+
+# Uma sessão não migra entre os perfis WAN nem altera a chave de cache.
+map "${EDGE_ISOLATED_RUN}:$http_accept" $run_path_closed {
+    default 0;
+    "0:application/vnd.minicdn.run-experimental" 1;
+    "0:application/vnd.minicdn.run-normal" 1;
+    "1:application/vnd.minicdn.live-experimental" 1;
+    "1:application/vnd.minicdn.live-normal" 1;
 }
 
 map "$http_range$http_if_range$http_if_none_match$http_if_modified_since$http_if_match$http_if_unmodified_since$effective_request_cache_headers" $edge_bypass {
@@ -164,6 +175,7 @@ server {
         if ($http_authorization != "") { return 400; }
         if ($http_cookie != "") { return 400; }
 
+        if ($run_path_closed) { return 409; }
         if ($invalid_browser_profile) { return 400; }
 
         access_log /dev/stdout edge_json;

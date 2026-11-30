@@ -488,3 +488,25 @@ Cada rodada transferiu 1.454.867 bytes na demanda, com o mesmo conjunto de objet
 A API do laboratório devolveu 429 no catálogo antes da abertura da janela, sem tentativa WAN. Na inicialização foi corrigida uma falha de importação de `os` no Controller. O log inicial também registrou desconexões de leitura de snapshots locais. Após a janela, o Controller foi desacoplado da espera de admissão e o prazo da tentativa passou a abranger a resolução DNS e o estabelecimento TCP/TLS. Essas mudanças têm regressão local. A janela WAN ficou restrita à implementação observada naquela execução. Duas tentativas de regressão de reprodução em fixture local pararam na conexão CDP, antes da reprodução. Os contêineres e os navegadores de teste foram encerrados. Arquivos brutos sanitizados e inventário ficam no repositório acadêmico.
 
 [Procedimento e interpretação](wan-integration.md)
+
+## Correção da regressão da Fase 05.4
+
+Os dois JSONs do operador descrevem sessões sem ensaio ativo. Foram correlacionados com os logs do Nginx e do gateway disponíveis no Debian. Os exports originais ficam com o operador.
+
+| Sintoma na revisão `203a673` | Evidência e correção |
+|---|---|
+| Catálogo HTTP 429 fora da janela | A admissão do gateway impedia a leitura. O perfil cotidiano volta a consultar o catálogo por HTTPS direto. |
+| Edge 02 com startup de 6,66 s, 1,99 s ativos e 13,21 s de interrupção | O Edge registrou 6,352 s até os cabeçalhos da playlist de 4.833 bytes e 0 ms indicados de conexão ao gateway. O segmento repetido foi observado em 2.960,8 ms em MISS e 9 ms em HIT. A serialização e o intervalo do gateway explicam espera no caminho, sem separar todos os componentes da latência. O tráfego normal volta ao Nginx HTTPS com pool persistente. |
+| Manifesto 502 no Edge 01 | O manifesto coincidiu por caminho e hora no log do Edge, que recebeu 502 do gateway. A linha correlacionada do gateway não registrou status HTTP da VPS. O log disponível não distingue DNS, TLS, socket reutilizado e outras causas antes da resposta. |
+| Cinco recusas HTTP 409 em reatribuição | O player registrou as recusas, mas o log de controle disponível não confirmou a razão específica da instância. O Controller agora pode usar 502/503/504 recente do mesmo Edge, publicação e ID de requisição como evidência de falha. A seleção mantém as políticas anteriores. |
+| Três cancelamentos HLS e goodput instável | O export distingue cancelamento de erro HTTP. O goodput do corpo exige mais de uma leitura e pelo menos 2 ms de intervalo. A medição total, o detector de interrupções e a estimativa do HLS.js permanecem independentes. |
+
+Na fixture HTTPS isolada, o Edge validou o certificado de teste e reutilizou a mesma conexão upstream em dois MISS. Os dois objetos e o HIT repetido tinham o mesmo SHA-256. Os tempos locais observados foram 16,91 ms, 6,74 ms e 2,43 ms. O modo Experimental manteve HIT com `no-store` downstream. Uma marca de sessão do ensaio enviada ao Edge normal recebeu 409 antes do upstream, e o catálogo interno recusou um cliente fora da ACL. Esses tempos de loopback têm metodologia distinta dos números enviados pelo operador.
+
+O perfil real do Compose também foi iniciado localmente com uma autoridade HTTPS loopback, sem aplicação Origin. O controle normal iniciou sem janela útil. O ensaio offline confirmou a saída isolada no modo contabilizado e a restauração do caminho normal após uma falha de catálogo induzida. O estado falho, os recibos e os eventos foram preservados. As suítes do Controller, admissão WAN e contratos de campanha foram direcionadas.
+
+O Chrome respondeu ao CDP por WebSocket em uma página vazia. A tentativa de reproduzir a fixture local expirou em `Page.navigate`, antes do player. Nenhuma sessão de Chrome contra a VPS foi executada.
+
+A comparação de desempenho com `93434c3` em Chrome e na VPS requer autorização adicional para incluir a cadência real do HLS. A solicitação é uma janela de até 15 min, 96 GET/HEAD e 180 MiB, uma sessão Chrome por vez com até quatro requisições de mídia em andamento, sem carga virtual na VPS e sem mudanças remotas. Até essa validação, os critérios de reprodução WAN contínua nas três rotas, comparação quantitativa, ABR WAN, seleção automática no navegador com o Origin real e a rodada integrada sob emulação na nova topologia continuam pendentes.
+
+[Arquitetura e procedimento de operação](wan-integration.md)

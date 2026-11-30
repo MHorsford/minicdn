@@ -95,7 +95,11 @@ export async function browserCachePolicy(source, mode) {
   throw new Error(message);
 }
 
-export function observedLoader(base, asset, record, policy = "normal") {
+export function observedLoader(base, asset, record, policy = "normal", pathProfile = null) {
+  const controlledCache = policy === "edge-experimental-v1";
+  const accept = pathProfile
+    ? `application/vnd.minicdn.${pathProfile}-${controlledCache ? "experimental" : "normal"}`
+    : controlledCache ? EXPERIMENTAL_ACCEPT : null;
   return class Loader {
     constructor() {
       this.stats = stats();
@@ -126,6 +130,8 @@ export function observedLoader(base, asset, record, policy = "normal") {
         const segment = Boolean(path?.endsWith(".ts"));
 
         const response = this.response;
+        const requestId = response?.headers.get("X-Request-ID") ?? null;
+        const goodput = segment && this.bodyReads > 1 && transfer >= 2 ? this.stats.loaded * 8000 / transfer : null;
         const emit = transport => {
           const verified = transport === "network";
           record({
@@ -136,9 +142,10 @@ export function observedLoader(base, asset, record, policy = "normal") {
             first_byte_ms: first === null ? null : first - time, total_ms: loading.end - time,
             body_ms: transfer, transport, cache_status_header: response?.headers.get("X-Cache-Status") ?? null,
             cache_status: verified ? response.headers.get("X-Cache-Status") : null,
-            request_id: verified ? response.headers.get("X-Request-ID") : null,
+            request_id: verified ? requestId : null,
+            failed_request_id: [502, 503, 504].includes(status) && /^[a-f0-9]{32}$/.test(requestId) ? requestId : null,
             edge_id: verified ? response.headers.get("X-Edge-ID") : null,
-            throughput_bps: verified && segment && transfer > 0 ? this.stats.loaded * 8000 / transfer : null,
+            throughput_bps: verified ? goodput : null,
             error,
           });
         };
@@ -172,7 +179,7 @@ export function observedLoader(base, asset, record, policy = "normal") {
       }
       this.response = await fetch(this.url, {mode: "cors", credentials: "omit", redirect: "error",
         ...(policy === "normal" ? {} : {cache: "no-store"}),
-        ...(policy === "edge-experimental-v1" ? {headers: {Accept: EXPERIMENTAL_ACCEPT}} : {}),
+        ...(accept ? {headers: {Accept: accept}} : {}),
         signal: this.controller.signal});
       this.headersReceived = performance.now();
       if (!this.response.ok) {
@@ -188,6 +195,7 @@ export function observedLoader(base, asset, record, policy = "normal") {
       }
       const reader = this.response.body.getReader();
       const chunks = [];
+      this.bodyReads = 0;
       try {
         while (true) {
           const {done, value} = await reader.read();
@@ -200,6 +208,7 @@ export function observedLoader(base, asset, record, policy = "normal") {
           this.stats.loaded += value.byteLength;
           if (this.stats.loaded > MAX_BODY) throw new Error("object-too-large");
           chunks.push(value);
+          this.bodyReads++;
         }
       } catch (error) {
         this.controller.abort();
