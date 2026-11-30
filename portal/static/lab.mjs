@@ -2,6 +2,8 @@ import {control, policies} from "./controller.mjs";
 import {lineChart} from "./charts.mjs";
 import {mediaPath} from "./network.mjs";
 
+import {guidePlan, guides, unavailable} from "./lab-guides.mjs";
+
 const $ = id => document.getElementById(id);
 const num = id => Number($(id).value);
 const finish = new Set(["completed", "failed", "cancelled"]);
@@ -28,6 +30,13 @@ let historySignature = "";
 let resultSequence = 0;
 let resultRefresh = "";
 let lastPanelAge = null;
+let currentGuide = null;
+let guideValues = {};
+let guideSignature = "";
+let reviewedGuide = null;
+let guideRun = null;
+let wanReview = false;
+let preferredResult = null;
 
 function text(tag, content, style) {
   const el = document.createElement(tag);
@@ -90,16 +99,228 @@ async function act(raw) {
   return answer.result;
 }
 
+function limits(warm) {
+  if (cfg?.environment !== "wan") return {clients:20, connections:12, rps:80};
+  return warm && platform?.wan?.warm_client_limits || {clients:1, connections:1, rps:1};
+}
+
+function syncAdvancedLimits() {
+  if (cfg?.environment !== "wan") return;
+  const cap = limits($("lab-mode").value === "scientific" && ["D", "R"].includes($("lab-condition").value));
+  for (const [name, value] of Object.entries(cap)) {
+    const field = $(fields[name]);
+    field.max = value;
+    field.disabled = value === 1;
+    if (Number(field.value) > value) field.value = value;
+  }
+  $("group-count").max = cap.clients;
+  if (num("group-count") > cap.clients) $("group-count").value = cap.clients;
+}
+
+function guideField(key, label, help, options, bounds) {
+  const fieldId = "guide-" + key;
+  const field = document.createElement(options ? "select" : "input");
+  field.id = fieldId;
+  if (options) {
+    field.replaceChildren(...Object.entries(options).map(([value, name]) => new Option(name, value)));
+  } else {
+    const [min, max, step = 1] = bounds;
+    Object.assign(field, {type:"number", min, max, step, required:true});
+  }
+  field.value = options && !(guideValues[key] in options) ? Object.keys(options)[0] : guideValues[key] ?? field.value;
+  guideValues[key] = options ? field.value : Number(field.value);
+  const title = text("label", label);
+  title.htmlFor = fieldId;
+  const note = text("span", help);
+  note.id = fieldId + "-help";
+  note.setAttribute("role", "tooltip");
+  field.setAttribute("aria-describedby", note.id);
+  const info = button("i", () => info.focus());
+  info.setAttribute("aria-label", "Ajuda sobre " + label);
+  info.setAttribute("aria-describedby", note.id);
+  const hint = text("span", null, "guide-help");
+  hint.append(info, note);
+  const line = text("div", null, "guide-label");
+  line.append(title, hint);
+  const wrap = text("div");
+  wrap.append(line, field);
+  field.addEventListener("input", () => {
+    guideValues[key] = options ? field.value : field.value === "" ? NaN : Number(field.value);
+    invalidateGuide();
+    summarizeGuide();
+    $("guide-run").disabled = true;
+    showWanConsent();
+  });
+  if (key === "treatment") field.addEventListener("change", () => { renderGuide(true); syncButtons(); });
+  else field.addEventListener("change", syncButtons);
+  return wrap;
+}
+
+function invalidateGuide() {
+  reviewedGuide = null;
+  wanReview = false;
+  $("guide-status").textContent = "";
+  $("wan-message").textContent = "";
+}
+
+function selectGuide(id) {
+  currentGuide = id;
+  guideValues = {edge:"edge-01", concurrency:4, rps:5, mib:16, ...guides[id].defaults};
+  if (!("clients" in guideValues)) guideValues.clients = 1;
+  invalidateGuide();
+  for (const card of $("guide-cards").children) card.setAttribute("aria-pressed", String(card.dataset.guide === id));
+  $("lab-advanced").open = false;
+  $("guide-setup").hidden = false;
+  renderGuide(true);
+  liveGuide();
+  $("guide-title").focus();
+}
+
+function guideAssets() {
+  return [...catalogue.entries()].filter(([, row]) => currentGuide !== "abr" || row.asset.profile !== "fixed");
+}
+
+function renderGuide(fieldsChanged = false) {
+  if (!currentGuide) return;
+  const id = currentGuide;
+  const lesson = guides[id];
+  const values = guideValues;
+  const assets = guideAssets();
+  const reason = unavailable(id, platform, assets);
+  $("guide-title").textContent = lesson.title;
+  $("guide-objective").textContent = lesson.objective;
+  $("guide-reading").textContent = lesson.question;
+  $("guide-availability").textContent = reason ?? "";
+  $("guide-infra").hidden = !lesson.observeOnly;
+  $("guide-health").hidden = !lesson.observeOnly;
+  $("guide-form").hidden = lesson.observeOnly || !!reason;
+  $("guide-review").disabled = !!platform?.active || actionInFlight;
+  $("guide-run").disabled = !reviewedGuide || !!platform?.active || actionInFlight ||
+    cfg?.environment === "wan" && !platform?.wan?.open || !!reason;
+  if (lesson.observeOnly || reason) return;
+
+  const cap = limits(lesson.warm || id === "cache" && values.treatment === "D");
+  const signature = JSON.stringify([id, values.treatment, cap, assets.map(([key]) => key)]);
+  if (fieldsChanged || signature !== guideSignature) {
+    guideSignature = signature;
+    for (const [name, max] of Object.entries(cap)) values[name === "connections" ? "concurrency" : name] = Math.min(
+      values[name === "connections" ? "concurrency" : name], max);
+    const fields = $("guide-fields");
+    const show = (key, ...args) => fields.append(guideField(key, ...args));
+    fields.replaceChildren();
+    show("treatment", id === "routing" ? "Política" : "Condição", "Mantenha os demais parâmetros ao trocar esta condição.", lesson.treatments);
+    show("assetKey", id === "abr" ? "Publicação e qualidade fixa de referência" : "Mídia e representação",
+      id === "abr" ? "Na condição automática, a mesma publicação será reproduzida em ABR." : "O gerador mantém esta representação em toda a demanda.",
+      Object.fromEntries(assets.map(([key, item]) => [key,item.label])));
+    if (id !== "routing" && !(id === "cache" && values.treatment === "A")) {
+      show("edge","Edge","Este Edge recebe o tráfego e define o enlace local do tratamento.", {"edge-01":"Edge 01","edge-02":"Edge 02"});
+    }
+    show("duration","Duração da demanda (s)", "Tempo de coleta após a preparação. Em ABR, reserve tempo para abrir o player.", null, [id === "abr" ? 30 : 8,120]);
+    if (id !== "abr") {
+      show("clients","Clientes virtuais", "Cada consumidor faz requisições HTTP na mesma rodada.", null, [id === "routing" ? 2 : 1, cap.clients]);
+      if (id === "routing") show("directed","Clientes dirigidos ao Edge 01",
+        "Os demais clientes consultam a política automática. Preserve ao menos um cliente automático.", null, [1,cap.clients-1]);
+      show("objects","Objetos por cliente","Inclui playlists. Use poucos objetos para uma demonstração curta.",null,[3,12]);
+      show("concurrency","Conexões do gerador","Limite operacional de conexões locais. A cota HTTPS à VPS é independente.",null,[1,cap.connections]);
+      show("rps","Requisições/s locais","Proteção do gerador. Este valor não é uma condição de rede simulada.",null,[1,cap.rps]);
+      show("mib","Orçamento do gerador (MiB)","Teto de bytes recebidos pelo gerador na demanda. A janela WAN tem orçamento próprio.",null,[1,128]);
+    }
+    if (id === "latency" && values.treatment === "delay" || id === "impairments") {
+      show("delay","Atraso adicional por sentido (ms)","Com 25 ms em cada sentido, o acréscimo nominal de ida e volta é 50 ms.",null,[1,300]);
+    }
+    if (id === "impairments" && values.treatment === "jitter") {
+      show("jitter","Jitter (ms)","Variação do atraso. Use um valor menor ou igual ao atraso base.",null,[1,100]);
+    }
+    if (id === "impairments" && values.treatment === "loss") {
+      show("loss","Perda de pacotes (%)","Percentual nominal aplicado pelo kernel. Meça os drops e os efeitos no HTTP.",null,[0.1,10,0.1]);
+    }
+    if (id === "abr" || id === "bandwidth" && values.treatment === "rate") {
+      show("rate","Banda agregada (Mb/s)","Teto agregado no sentido Edge → clientes. Vários consumidores compartilham o enlace.",null,[1,100]);
+    }
+  }
+  summarizeGuide();
+}
+
+function currentGuidePlan() {
+  const values = guideValues;
+  const asset = catalogue.get(values.assetKey)?.asset;
+  if (!asset || !$("guide-form").checkValidity()) throw new Error("Confira os campos do plano.");
+  if (currentGuide === "routing" && values.directed >= values.clients) {
+    throw new Error("Reserve pelo menos um cliente para a política automática.");
+  }
+  if (currentGuide === "impairments" && values.treatment === "jitter" && values.jitter > values.delay) {
+    throw new Error("O jitter não pode superar o atraso base.");
+  }
+  return guidePlan(currentGuide, cfg.environment, {...values, asset});
+}
+
+function summarizeGuide() {
+  const v = guideValues, g = guides[currentGuide];
+  const plan = guidePlan(currentGuide, cfg.environment, {...v, asset:null});
+  const route = currentGuide === "routing" ? `${v.directed} dirigidos ao Edge 01 · ${v.clients-v.directed} automáticos`
+    : plan.condition === "A" ? "Origin direto" : v.edge === "edge-01" ? "Edge 01" : "Edge 02";
+  $("guide-summary").textContent = `${g.treatments[v.treatment]} · ${route} · ${show(v.duration," s")} · ` +
+    (plan.browser ? "player real" : `${show(v.clients)} cliente(s) · ${show(v.objects)} objetos/cliente`) +
+    " · " + (plan.network_plan[0] ? profileName(plan.network_plan[0]) : "rede sem degradação artificial");
+}
+
+function showWanConsent() {
+  const budget = platform?.wan;
+  $("lab-wan-consent").hidden = !wanReview || cfg?.environment !== "wan" || !budget;
+  $("wan-open").disabled = !platform?.online || !!platform?.active ||
+    (budget?.deadline ?? 0) > Date.now()/1000 || actionInFlight;
+  if (!budget || $("lab-wan-consent").hidden) return;
+  const attempts = Math.max(0, budget.attempt_limit - budget.attempts);
+  const bytes = Math.max(0, budget.byte_limit - budget.bytes);
+  const cooldown = !budget.open && budget.deadline > Date.now()/1000
+    ? " A janela anterior termina às " + new Date(budget.deadline*1000).toLocaleTimeString("pt-BR") + "." : "";
+  const restriction = "Uma conexão à VPS, intervalo mínimo de 2 s e zero retries. Catálogo de preparo, aquecimento e MISS compartilham a cota.";
+  $("wan-budget").textContent = (budget.open ? `Janela aberta · saldo de ${attempts} tentativas e ${show(bytes/1048576," MiB")}. `
+    : `Nova janela de ${show((budget.window_seconds ?? 720)/60," min")}, até ${budget.attempt_limit} tentativas e ${show(budget.byte_limit/1048576," MiB")}. `) +
+    restriction + cooldown + " Os controles de carga local são separados da emulação de rede.";
+}
+
+function nextCondition() {
+  const treatments = Object.keys(guides[currentGuide].treatments);
+  const next = treatments[treatments.indexOf(guideValues.treatment)+1];
+  if (next) {
+    guideValues.treatment = next;
+    invalidateGuide();
+    renderGuide(true);
+    syncButtons();
+    $("guide-title").focus();
+  }
+}
+
+function liveGuide() {
+  const delivery = Object.values(state?.live?.delivery ?? {});
+  $("guide-live").replaceChildren(...(delivery.length ? [
+    node("Requisições", show(delivery.reduce((sum, row) => sum+row.attempts,0))),
+    node("Bytes recebidos", show(delivery.reduce((sum, row) => sum+row.bytes,0)," B")),
+    node("Erros", show(delivery.reduce((sum, row) => sum+row.errors,0))),
+  ] : []));
+  $("guide-results").hidden = !state || !finish.has(state.state);
+  $("guide-player").hidden = state?.id !== guideRun?.id || guideRun?.key !== "abr" || state?.state !== "running";
+  const treatments = Object.keys(guides[currentGuide]?.treatments ?? {});
+  $("guide-next").hidden = state?.id !== guideRun?.id || state?.state !== "completed" ||
+    currentGuide !== guideRun?.key || guideValues.treatment !== guideRun?.values.treatment ||
+    !treatments[treatments.indexOf(guideValues.treatment)+1];
+}
+
 function syncButtons() {
   const available = cfg?.experiment && platform?.online && !actionInFlight;
   const active = platform?.active;
   const wan = cfg?.environment === "wan";
-  $("wan-open").hidden = !wan;
-  $("wan-open").disabled = !available || Boolean(active) || (platform?.wan?.deadline ?? 0) > Date.now()/1000;
+  syncAdvancedLimits();
+  showWanConsent();
+  renderGuide();
   const editing = active?.state === "running" && active?.mode === "exploratory";
   $("add-group").textContent = editing ? "Adicionar à execução" : "Adicionar ao plano";
   $("add-group").disabled = !available || (Boolean(active) && !editing);
-  for (const id of ["start-explore", "lab-start", "lab-validate"]) $(id).disabled = !available || Boolean(active) || (wan && !platform?.wan?.open);
+  const cannotRun = !available || Boolean(active) || (wan && !platform?.wan?.open);
+  $("lab-start").disabled = cannotRun;
+  $("start-explore").disabled = cannotRun || ["D","R"].includes($("lab-condition").value);
+  $("lab-validate").disabled = !available || Boolean(active);
   for (const id of ["cancel-run", "lab-cancel"]) $(id).disabled = !available || !active || active.state === "stopping";
   for (const id of ["lab-export", "lab-import"]) $(id).disabled = !cfg?.experiment || Boolean(active);
   const netem = available && platform?.netem?.available;
@@ -141,7 +362,7 @@ function labelEnvironment() {
   const services = platform?.inventory?.services ? Object.keys(platform.inventory.services).length : null;
   const wan = cfg.environment === "wan";
   const budget = platform?.wan;
-  const windowText = wan && budget ? " · janela experimental " + (budget.open ? "aberta" : "fechada") +
+  const windowText = wan && budget && platform?.wan_experiment ? " · janela experimental " + (budget.open ? "aberta" : "fechada") +
     " · " + budget.attempts + "/" + budget.attempt_limit + " tentativas" : "";
   info.textContent = (wan ? (platform?.wan_experiment ? "Experimento WAN com orçamento · " : "Uso normal · HTTPS direto · ") : "Laboratório isolado · upstream ") + (platform?.upstream ?? "aguardando") + windowText +
     " · Runner " + (platform?.online ? "online" : "indisponível") +
@@ -151,6 +372,29 @@ function labelEnvironment() {
 
 export function initLab(config) {
   cfg = config;
+  $("guide-cards").replaceChildren(...Object.entries(guides).map(([key, lesson]) => {
+    const card = button("", () => selectGuide(key));
+    card.className = "guide-card";
+    card.dataset.guide = key;
+    card.title = lesson.objective;
+    card.setAttribute("aria-pressed","false");
+    const icon = text("span", lesson.icon, "guide-icon");
+    icon.setAttribute("aria-hidden","true");
+    card.append(icon, text("strong", lesson.title), text("span", lesson.subtitle));
+    return card;
+  }));
+  const advanced = button("", () => {
+    currentGuide = null;
+    invalidateGuide();
+    $("guide-setup").hidden = true;
+    $("lab-advanced").open = true;
+    for (const card of $("guide-cards").querySelectorAll("[aria-pressed]")) card.setAttribute("aria-pressed","false");
+    $("lab-advanced").querySelector("summary").focus();
+    syncButtons();
+  });
+  advanced.className = "guide-card";
+  advanced.append(text("span","⚙","guide-icon"), text("strong","Personalizado"), text("span","Configuração avançada"));
+  $("guide-cards").append(advanced);
   labelEnvironment();
   syncButtons();
   renderNetworkPlan();
@@ -164,7 +408,6 @@ export function initLab(config) {
       $(fields[key]).disabled = true;
     }
     $("group-max").value = 3;
-    $("group-count").max = 1;
     $("group-work").value = "paced";
     $("group-work").querySelector('[value="saturation"]').disabled = true;
     for (const id of ["client-origin", "edge-01-origin", "edge-02-origin"]) {
@@ -193,6 +436,7 @@ export function setLabCatalogue(items) {
   }
   $("group-assets").replaceChildren(...[...catalogue].map(([key, entry]) =>
     new Option(entry.label, key, false, selected.has(key))));
+  renderGuide();
 }
 
 function group() {
@@ -213,8 +457,7 @@ function scenario() {
     repetitions: wan ? 1 : num("lab-repetitions"), browser: mode === "exploratory" && $("lab-browser").checked,
     load: {...imported?.load, schema_version: 1, name: imported?.load?.name ?? "portal-local",
       seed: num("lab-seed"), ...(wan ? {timeout_s:10} : {}), mode: mode === "scientific" ? "frozen" : "exploratory",
-      global_limits: {...Object.fromEntries(Object.entries(fields).map(([key, id]) => [key, num(id)])),
-        ...(wan ? {clients:1, connections:1, rps:1} : {})},
+      global_limits: Object.fromEntries(Object.entries(fields).map(([key, id]) => [key, num(id)])),
       groups: draft, ...(wan ? {retries: 0} : {})}};
 }
 
@@ -299,20 +542,28 @@ function independent(fn, target = "lab-status") {
   };
 }
 
-async function submit() {
+async function submit(plan = scenario()) {
   if (cfg?.environment === "wan" && !window.dispatchEvent(new Event("wan-before-submit", {cancelable: true}))) {
     throw new Error("Encerre a reprodução antes de executar o experimento WAN.");
   }
-  const validated = await control("/api/lab/scenario", "POST", scenario());
+  const validated = await control("/api/lab/scenario", "POST", plan);
   const action = await act({op: "submit", scenario: validated.scenario});
   $("lab-status").textContent = "Execução enviada · " + action.id;
   await refreshLab();
+  return action.id;
 }
 
 function groups() {
   const live = state?.live;
   const active = platform?.active;
   const area = $("group-list");
+  const planned = row => {
+    const card = text("div", row.id, "lab-row");
+    card.append(text("p", row.clients + " · " + row.destination + " · " + row.workload));
+    card.append(button("Remover do plano", () => { draft = draft.filter(group => group.id !== row.id); groups(); }, !!active));
+    return card;
+  };
+  $("advanced-group-list").replaceChildren(...draft.map(planned));
   // Preserve um valor de resize que o operador esteja digitando.
   if (!area.contains(document.activeElement)) {
     area.replaceChildren(...(live && active ? Object.entries(live.groups).map(([id, row]) => {
@@ -332,12 +583,7 @@ function groups() {
       button("Encerrar grupo", independent(() => act({op: "stop", run_id: state.id, group: id}), "group-status"), disabled));
       card.append(edit);
       return card;
-    }) : draft.map(row => {
-      const card = text("div", row.id, "lab-row");
-      card.append(text("p", row.clients + " · " + row.destination + " · " + row.workload));
-      card.append(button("Remover do plano", () => { draft = draft.filter(group => group.id !== row.id); groups(); }));
-      return card;
-    })));
+    }) : draft.map(planned)));
   }
   $("group-delivery").replaceChildren(...Object.entries(active ? live?.delivery ?? {} : {}).map(([dest, data]) => {
     const card = text("div", dest, "lab-row");
@@ -381,6 +627,17 @@ async function refreshLab() {
       await timeline(state);
     }
     groups();
+    liveGuide();
+    if (currentGuide === "availability" && !$("laboratorio").hidden && platform.online) {
+      const health = await control("/api/edges").catch(() => null);
+      const labels = {up:"Disponível", down:"Indisponível", unknown:"Sem amostra"};
+      const rows = (health?.edges ?? []).map(edge => node(edge.edge_id,
+        "Processo " + labels[edge.process.state] + " · entrega " + labels[edge.delivery.state]));
+      if (!rows.length) rows.push(node("Controller", "Sem medição disponível"));
+      const move = health?.decisions?.findLast(row => row.previous_edge && row.edge_id);
+      if (move) rows.push(node("Última reatribuição observada", move.previous_edge + " → " + move.edge_id));
+      $("guide-health").replaceChildren(...rows);
+    }
     if (!$("resultados").hidden) await refreshHistory();
   } catch {
     $("lab-status").textContent = "Observação do Runner indisponível.";
@@ -393,7 +650,7 @@ async function refreshLab() {
 async function refreshHistory() {
   const {runs} = await control("/api/lab/runs");
   const signature = JSON.stringify(runs.map(run => [run.id, run.state]));
-  if (signature === historySignature) return;
+  if (signature === historySignature && !preferredResult) return;
   historySignature = signature;
   history = runs;
   const labels = runs.map(run => [run.id, run.condition + " · " + names[run.state] + " · " + run.id.slice(0, 8)]);
@@ -402,6 +659,10 @@ async function refreshHistory() {
     $(id).replaceChildren(...(id === "compare-run" ? [new Option("Sem comparação", "")] : []),
       ...labels.map(([value, label]) => new Option(label, value)));
     if ([...$(id).options].some(option => option.value === previous)) $(id).value = previous;
+  }
+  if (preferredResult && runs.some(row => row.id === preferredResult)) {
+    $("results-run").value = preferredResult;
+    preferredResult = null;
   }
   await results();
 }
@@ -502,6 +763,7 @@ async function results() {
       ["r1","network.json"], ["r1","controller.json"]]
       .map(([part,name]) => file(selected,part,name).then(blob => blob.text()).then(JSON.parse).catch(() => null)));
   if (token !== resultSequence) return;
+  explainGuide(current, browser, attempts, network);
   if (resources?.samples?.length) {
     const start = Date.parse(resources.samples[0].utc);
     for (const name of ["origin", "edge1", "edge2", "generator", "portal", "ingress", "catalog"]) {
@@ -532,6 +794,71 @@ async function results() {
     $("results-summary").append(text("p", "QoE real · " + item.session_id + " · início " +
       show(item.metrics.startup_ms," ms") + " · interrupção " + show(item.metrics.stall_seconds," s")));
   }
+}
+
+function bars(title, data) {
+  const values = Object.entries(data ?? {}).filter(([, value]) => Number.isFinite(value));
+  if (!values.length) return null;
+  const chart = text("figure", null, "lab-row");
+  chart.append(text("figcaption", title));
+  const list = text("ul", null, "guide-bars");
+  const max = Math.max(1, ...values.map(([,value]) => value));
+  for (const [label, value] of values) {
+    const row = text("li");
+    const meter = document.createElement("meter");
+    meter.max = max;
+    meter.value = value;
+    meter.setAttribute("aria-label", label);
+    row.append(text("span", label), meter, text("span", show(value)));
+    list.append(row);
+  }
+  chart.append(list);
+  return chart;
+}
+
+function explainGuide(run, browser, attempts, network) {
+  const id = run.name?.match(/^guia-([a-z]+)-/)?.[1];
+  if (!guides[id]) return;
+  const card = text("section", null, "lab-row");
+  card.append(text("h3", "O que esta rodada mostrou"));
+  const summary = run.rounds[0]?.summary;
+  if (id === "abr") {
+    for (const row of browser ?? []) {
+      const {startup_ms, stall_count, stall_seconds, avg_played_bitrate_bps, quality_switches} = row.metrics;
+      card.append(text("p", `Início ${show(startup_ms," ms")} · ${show(stall_count)} interrupção(ões), ${show(stall_seconds," s")} · ` +
+        `bitrate apresentado ${show(avg_played_bitrate_bps == null ? null : avg_played_bitrate_bps/1e6," Mb/s")} · ${show(quality_switches)} troca(s).`));
+    }
+    if (!browser?.length) card.append(text("p", "Nenhuma sessão do player foi registrada nesta rodada."));
+  } else if (summary) {
+    const n = summary.successful_attempts;
+    card.append(text("p", `${show(n)} respostas bem-sucedidas · ${show(summary.failed_attempts)} falhas · TTFB p95 ${show(summary.first_body_ms_success?.p95," ms")}.`));
+    if (id === "cache") {
+      const chart = bars("Estados observados do cache · requisições", summary.cache_states);
+      if (chart) $("results-charts").prepend(chart);
+      const observation = Object.entries(summary.cache_states ?? {}).map(([key,value]) => `${value} ${key === "unavailable" ? "sem indicação de cache" : key}`).join(" · ");
+      if (observation) card.append(text("p", observation + ". Compare com a próxima condição mantendo mídia, representação e trace."));
+    }
+    if (id === "routing") {
+      const routes = {};
+      for (const row of attempts ?? []) if (row.phase === "demand" && row.requested && row.group_id === "automaticos" && row.client_id) {
+        (routes[row.destination] ??= new Set()).add(row.client_id);
+      }
+      const chart = bars("Clientes automáticos observados na demanda", Object.fromEntries(
+        Object.entries(routes).map(([edge, clients]) => [edge, clients.size])));
+      if (chart) $("results-charts").prepend(chart);
+      card.append(text("p", chart ? "O gráfico conta clientes automáticos distintos por rota. A carga dirigida permanece separada."
+        : "Nenhuma rota de cliente automático foi observada na demanda."));
+    }
+    if (id === "bandwidth") card.append(text("p", `Vazão agregada observada ${show(summary.aggregate_bps == null ? null : summary.aggregate_bps/1e6," Mb/s")}. Compare com a rodada livre mantendo os clientes e o trace.`));
+    const applied = network?.events?.filter(row => row.event === "applied") ?? [];
+    for (const row of applied) card.append(text("p", "Tratamento confirmado · " + profileName(row.profile)));
+  } else {
+    card.append(text("p", "A rodada ainda não tem observações de demanda."));
+  }
+  if (run.environment === "wan") card.append(text("p",
+    "Buscas à VPS podem incluir espera da janela experimental. O tratamento de rede aparece separadamente."));
+  if (run.state !== "completed") card.append(text("p", "Dados parciais. Confira o estado e o motivo da execução."));
+  $("results-summary").append(card);
 }
 
 function renderNetworkResults(network, observations, browser) {
@@ -629,6 +956,7 @@ $("start-explore").onclick = independent(async () => {
 $("lab-start").onclick = independent(submit);
 $("lab-validate").onclick = independent(async () => {
   const {budget} = await control("/api/lab/scenario", "POST", scenario());
+  wanReview = true;
   $("lab-status").textContent = "Plano válido · até " + show(budget.request_attempts) + " tentativas e " +
     show(budget.bytes / 1048576, " MiB") + " de demanda · " + show(budget.demand_seconds, " s");
 });
@@ -669,9 +997,48 @@ $("cancel-run").onclick = cancel;
 $("lab-cancel").onclick = cancel;
 $("results-run").onchange = results;
 $("compare-run").onchange = results;
+$("guide-form").onsubmit = event => {
+  event.preventDefault();
+  void independent(async () => {
+    const plan = currentGuidePlan();
+    const {scenario:clean, budget} = await control("/api/lab/scenario", "POST", plan);
+    reviewedGuide = clean;
+    wanReview = true;
+    $("guide-status").textContent = clean.browser ? "Plano validado. Abra o player quando a demanda começar."
+      : `Plano validado · até ${budget.request_attempts} tentativas de demanda · ${show(budget.demand_seconds," s")} · ${show(budget.bytes/1048576," MiB da demanda")}.`;
+  }, "guide-status")();
+};
+$("guide-run").onclick = independent(async () => {
+  if (!reviewedGuide) return;
+  const key = currentGuide;
+  const values = {...guideValues};
+  const id = await submit(reviewedGuide);
+  guideRun = {id, key, values, media:catalogue.get(values.assetKey)?.asset};
+  $("guide-status").textContent = "Rodada enviada. Acompanhe a preparação abaixo.";
+  liveGuide();
+  $("lab-execution").scrollIntoView({block:"start"});
+}, "guide-status");
+$("guide-next").onclick = nextCondition;
+$("guide-results").onclick = () => {
+  preferredResult = state?.id ?? null;
+  void refreshHistory();
+};
+$("guide-player").onclick = () => {
+  const {media:asset, values} = guideRun ?? {};
+  if (!asset || state?.id !== guideRun.id || state.state !== "running") return;
+  window.dispatchEvent(new CustomEvent("lab-prepare-player", {detail:{
+    media:asset.media_id, edge:values.edge,
+    quality:values.treatment === "auto" ? "auto" : asset.profile,
+  }}));
+};
+for (const id of ["lab-mode", "lab-condition"]) $(id).addEventListener("change", syncButtons);
+$("lab-advanced").addEventListener("toggle", () => {
+  if ($("lab-advanced").open) $("lab-network-settings").open = true;
+});
 $("wan-open").addEventListener("click", independent(async () => {
   await act({op:"wan-open"});
+  $("wan-message").textContent = "Janela aberta. Execute a condição revisada quando estiver pronto.";
   await refreshLab();
-}, "environment"));
+}, "wan-message"));
 window.addEventListener("hashchange", () => { void refreshLab(); });
 setInterval(refreshLab, 1400);

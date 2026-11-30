@@ -15,6 +15,7 @@ GROUP = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 TERMINAL = {"completed", "failed", "cancelled"}
 DESTS = {"origin", "edge-01", "edge-02", "automatic"}
 MAX_JSON = 48 * 1024
+WAN_WARM_LIMITS = {"clients": 8, "connections": 4, "rps": 10}
 
 
 def need(condition, message):
@@ -75,13 +76,14 @@ def scenario(raw):
     need(isinstance(raw.setdefault("network_plan", []), list), "network_plan deve ser uma lista.")
     if condition == "R":
         need(mode == "scientific" and repetitions == 1 and not raw.get("baseline_id"),
-             "R usa uma rodada científica local, sem baseline A ou navegador.")
+             "R usa uma rodada científica, sem baseline A ou navegador.")
     if raw.get("baseline_id") is not None:
         need(isinstance(raw["baseline_id"], str) and ID.fullmatch(raw["baseline_id"]),
              "Identificador de baseline inválido.")
     load = shape(raw["load"], ("schema_version", "name", "seed", "mode", "groups", "global_limits",
                               "destinations", "retries", "timeout_s", "retry_delay_s"),
                  ("schema_version", "name", "seed", "groups", "global_limits"))
+    need(isinstance(load["name"], str) and GROUP.fullmatch(load["name"]), "Nome de cenário fora do contrato.")
     load["mode"] = "frozen" if mode == "scientific" else "exploratory"
     number(load["seed"], 0, 2**53-1, integer=True)
     caps = shape(load["global_limits"], ("clients", "connections", "rps", "mib", "duration_s"),
@@ -110,11 +112,13 @@ def scenario(raw):
             need(group["destination"] != "automatic", "A matriz A/B/C/D exige rotas fixas por grupo.")
     need(clients <= caps["clients"], "Quantidade de clientes supera a cota do cenário.")
     if raw["environment"] == "wan":
-        need(raw["schema_version"] == 2 and caps["clients"] == caps["connections"] == 1
-             and caps["rps"] == 1 and not retries and repetitions == 1 and (not browser or not groups)
+        ceilings = WAN_WARM_LIMITS if mode == "scientific" and condition in ("D", "R") else dict.fromkeys(WAN_WARM_LIMITS, 1)
+        need(raw["schema_version"] == 2 and all(caps[key] <= limit for key, limit in ceilings.items())
+             and not retries and repetitions == 1 and (not browser or not groups)
              and all(not group.get("loop") and group["workload"] != "saturation" for group in groups)
              and not load.get("destinations"),
-             "WAN moderada usa uma rodada, um consumidor, sem saturação, loop, retries ou limites personalizados.")
+             "WAN usa uma rodada sem saturação, loop, retries ou limites por destino. "
+             "Vários clientes só em D/R científicos com cache verificado.")
 
     # A preserva a demanda e usa a origem. B/C/D mantêm a mesma distribuição pelos Edges.
     if mode == "scientific" and condition == "A":
@@ -131,7 +135,7 @@ def scenario(raw):
     rounds = repetitions
     byte_cap = caps["mib"] * rounds * 1024**2
     need(byte_cap <= 384 * 1024**2, "Orçamento total da campanha excedido.")
-    demand_bound = 60 * 80 if mode == "exploratory" else objects
+    demand_bound = 60 * 80 if mode == "exploratory" and groups and raw["environment"] == "local" else objects
     budget = {"clients": caps["clients"], "initial_clients": clients, "connections": caps["connections"],
               "request_attempts": rounds*demand_bound*(retries+1), "bytes": byte_cap,
               "warm_bytes_cap": 64 * 1024**2 * rounds if condition in ("D", "R") else 0,

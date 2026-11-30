@@ -21,7 +21,6 @@
     </nav>
   </header>
   <main>
-    <button id="wan-open" type="button" hidden>Autorizar janela do experimento WAN</button>
     <p id="environment" class="environment" role="status">Identificando ambiente…</p>
     <section id="streaming" class="area">
       <header class="intro">
@@ -114,8 +113,50 @@
       </section>
     </section>
     <section id="clientes" class="area" hidden>
-      <header class="intro"><div><h1>Clientes virtuais</h1><p>Grupos e tráfego do gerador local.</p></div></header>
+      <header class="intro"><div><h1>Clientes virtuais</h1><p>Acompanhe o tráfego gerado pelo seu experimento.</p></div></header>
       <div class="lab-layout">
+        <section class="panel">
+          <h2>Grupos e distribuição</h2>
+          <p><a class="lab-link" href="#laboratorio">Montar um experimento no Laboratório →</a></p>
+          <p id="group-status" role="status">Aguardando o laboratório local.</p>
+          <div id="group-list" class="lab-list"></div>
+          <div id="group-delivery" class="lab-list"></div>
+          <button id="cancel-run" class="quiet" type="button" disabled>Cancelar execução</button>
+        </section>
+      </div>
+    </section>
+    <section id="laboratorio" class="area" hidden>
+      <header class="intro"><div><h1>Laboratório experimental</h1><p>Escolha o que quer demonstrar e execute uma condição por vez.</p></div></header>
+      <section class="guide-home" aria-labelledby="guide-choose-title">
+        <h2 id="guide-choose-title">O que você deseja testar?</h2>
+        <div id="guide-cards" class="guide-grid"></div>
+      </section>
+      <section id="guide-setup" class="panel guide-panel" hidden aria-labelledby="guide-title">
+        <h2 id="guide-title" tabindex="-1"></h2>
+        <p id="guide-objective"></p>
+        <p id="guide-reading" class="annotation"></p>
+        <p id="guide-availability" role="status"></p>
+        <div id="guide-health" class="metrics" hidden></div>
+        <a id="guide-infra" class="lab-link" href="#infraestrutura" hidden>Abrir Infraestrutura CDN →</a>
+        <form id="guide-form" hidden>
+          <div id="guide-fields" class="form-grid"></div>
+          <p id="guide-summary" class="guide-summary"></p>
+          <div class="actions">
+            <button id="guide-review" type="submit" class="quiet">Revisar plano</button>
+            <button id="guide-run" type="button" disabled>Executar condição</button>
+          </div>
+          <p id="guide-status" role="status"></p>
+        </form>
+      </section>
+      <section id="lab-wan-consent" class="panel guide-panel wan-consent" hidden aria-labelledby="wan-title">
+        <h2 id="wan-title">Autorizar acesso experimental à VPS</h2>
+        <p id="wan-budget"></p>
+        <button id="wan-open" type="button" class="quiet">Autorizar janela WAN</button>
+        <p id="wan-message" role="status"></p>
+      </section>
+      <details id="lab-advanced" class="advanced-lab">
+        <summary>Configuração avançada e importação de cenários</summary>
+        <div class="lab-layout">
         <section class="panel">
           <h2>Configurar grupo</h2>
           <div class="form-grid">
@@ -133,24 +174,13 @@
           </div>
           <p class="annotation">Selecione mais de uma representação apenas para o workload misto.</p>
           <div class="actions"><button id="add-group" type="button">Adicionar ao plano</button>
-            <button id="start-explore" class="quiet" type="button">Iniciar exploração</button></div>
+            <button id="start-explore" class="quiet" type="button" title="Exploração usa cenários A, B ou C.">Iniciar exploração</button></div>
+          <div id="advanced-group-list" class="lab-list"></div>
         </section>
         <section class="panel">
-          <h2>Grupos e distribuição</h2>
-          <p id="group-status" role="status">Aguardando o laboratório local.</p>
-          <div id="group-list" class="lab-list"></div>
-          <div id="group-delivery" class="lab-list"></div>
-          <button id="cancel-run" class="quiet" type="button" disabled>Cancelar execução</button>
-        </section>
-      </div>
-    </section>
-    <section id="laboratorio" class="area" hidden>
-      <header class="intro"><div><h1>Laboratório experimental</h1><p>Valide o plano, prepare o cache e acompanhe a execução.</p></div></header>
-      <div class="lab-layout">
-        <section class="panel">
-          <h2>Cenário</h2>
+          <h2>Cenário personalizado</h2>
           <div class="form-grid">
-            <label>Condição<select id="lab-condition"><option value="A">A · Origin direto</option><option value="B">B · Edge sem cache</option><option value="C" selected>C · Edges frios</option><option value="D">D · Edges aquecidos</option></select></label>
+            <label>Condição<select id="lab-condition"><option value="A">A · Origin direto</option><option value="B">B · Edge sem cache</option><option value="C" selected>C · Edges frios</option><option value="D">D · Edges aquecidos</option><option value="R">R · Roteamento com caches aquecidos</option></select></label>
             <label>Modo<select id="lab-mode"><option value="scientific">Científico</option><option value="exploratory">Exploratório</option></select></label>
             <label>Seed<input id="lab-seed" type="number" min="0" max="9007199254740991" value="46"></label>
             <label>Repetições<input id="lab-repetitions" type="number" min="1" max="3" value="1"></label>
@@ -161,7 +191,6 @@
             <label>Duração da rodada (s)<input id="lab-duration" type="number" min="1" max="180" value="25"></label>
             <label class="check"><input id="lab-browser" type="checkbox"> Permitir Streaming durante exploração</label>
           </div>
-          <p class="annotation">Use a área Clientes virtuais para definir os grupos.</p>
           <label>Importar plano JSON<input id="lab-import" type="file" accept="application/json,.json"></label>
           <div class="actions">
             <button id="lab-validate" type="button" class="quiet">Validar orçamento</button>
@@ -169,13 +198,22 @@
             <button id="lab-start" type="button">Executar cenário</button>
           </div>
         </section>
-        <section class="panel">
+        </div>
+      </details>
+      <section id="lab-execution" class="panel guide-panel">
           <h2>Execução</h2>
           <p id="lab-status" role="status">Aguardando o laboratório local.</p>
           <dl id="lab-summary" class="details"></dl>
           <ol id="lab-timeline" class="history-items"></ol>
-          <div class="actions"><button id="lab-cancel" class="quiet" disabled>Cancelar execução</button></div>
-          <h3>Condições de rede</h3>
+          <div id="guide-live" class="metrics"></div>
+          <div class="actions">
+            <button id="lab-cancel" class="quiet" disabled>Cancelar execução</button>
+            <button id="guide-player" type="button" hidden>Abrir player da rodada</button>
+            <a id="guide-results" class="lab-link" href="#resultados" hidden>Ver resultados →</a>
+            <button id="guide-next" class="quiet" type="button" hidden>Preparar próxima condição</button>
+          </div>
+          <details class="advanced-lab" id="lab-network-settings">
+            <summary>Condições de rede avançadas</summary>
           <p id="network-status" class="annotation" role="status">Emulação disponível no Runner local com NetEm.</p>
           <fieldset id="network-editor" disabled>
             <legend>Perfil de rede</legend>
@@ -201,8 +239,8 @@
             </div>
             <ol id="network-plan" class="history-items"></ol>
           </fieldset>
-        </section>
-      </div>
+          </details>
+      </section>
     </section>
     <section id="resultados" class="area" hidden>
       <header class="intro"><div><h1>Resultados</h1><p>Execuções concluídas, falhas e resultados parciais.</p></div></header>

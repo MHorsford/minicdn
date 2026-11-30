@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-30 — Laboratório guiado da 05.4
+
+- Reúne clientes, tratamento e revisão do plano em roteiros com ajuda contextual e acompanhamento.
+- Apresenta a autorização WAN durante a revisão. D/R permitem concorrência local com cache verificado e envelope WAN preservado.
+- Oferece a comparação ABR no perfil isolado e disponibilidade como observação do Controller.
+
 ## 2026-11-30 — Correção da 05.4
 
 - Gera a configuração de diagnóstico dos Edges dentro do Nginx a partir de um diretório montado. Isso corrige a falha de reinício do Docker Desktop ao reaproveitar a montagem obsoleta de `probe.conf`.

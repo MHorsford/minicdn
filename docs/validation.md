@@ -514,3 +514,13 @@ A comparação de desempenho com `93434c3` em Chrome e na VPS requer autorizaç�
 ### Regressão de reinício no Docker Desktop
 
 O workspace do operador registrou falha no bind mount de `probe.conf` durante a reinicialização. O Runner anterior substituía atomicamente o arquivo que o Docker Desktop montava nos Edges, reabrindo a origem com outra identidade no WSL. O entrypoint do Nginx agora monta um diretório estável e gera o arquivo dentro do contêiner. Com Docker Engine 29.9.3 e Compose 5.7.1, dois ciclos de `./start.sh` e `./stop.sh` em um projeto persistente isolado preservaram os IDs dos Edges e devolveram 200 no portal e nos dois Edges. `nginx -T` aprovou os perfis HTTPS e experimental. O teste usou autoridade loopback e verificou a partida, sem demanda de mídia WAN.
+
+### Roteiros guiados da 05.4
+
+No Chrome em laboratório Debian WSL2 isolado, a interface exibiu oito cartões e ajuda contextual. O piloto **Cache inicialmente frio** passou por configuração, revisão, envio, acompanhamento e gráfico de resultados. O gerador observou 3 respostas e 3 MISS. A primeira tentativa foi preservada após a rejeição do nome do cenário com maiúscula. O nome gerado passou a usar minúsculas e a revisão passou a validar o contrato antes do envio.
+
+O piloto **Balanceamento · Round Robin** revisou 4 clientes e 12 tentativas. As 12 respostas da demanda foram HITs. Dos três clientes automáticos, dois receberam Edge 01 e um recebeu Edge 02. O cliente dirigido permaneceu no Edge 01. A aba Resultados mostrou o gráfico de clientes automáticos distintos por rota. As duas rodadas confirmaram restauração. Portas e contêineres de teste foram encerrados e a infraestrutura remota ficou fora do ensaio.
+
+Os testes de contrato aceitaram concorrência D/R sob os tetos novos e recusaram concorrência fria, excesso, retries e saturação. Os testes de configuração cobriram a matriz A/B/C/D, distinção entre roteiro de browser e carga virtual e tratamentos separados de jitter e perda. Os demais roteiros não foram executados de ponta a ponta nesta rodada de regressão. O cartão de disponibilidade observa o Controller. Injeção guiada de falha permanece pendente. A validação quantitativa com a VPS continua separada.
+
+[Operação e leitura dos resultados](experiment-lab.md#roteiros-guiados-no-portal-integrado)

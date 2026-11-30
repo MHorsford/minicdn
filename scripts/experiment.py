@@ -18,7 +18,7 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "portal"))
 
-from lab.contract import ID, MAX_JSON, TERMINAL, command, heartbeat_fresh, read_json, scenario, send, supports_network, write_json
+from lab.contract import ID, MAX_JSON, TERMINAL, WAN_WARM_LIMITS, command, heartbeat_fresh, read_json, scenario, send, supports_network, write_json
 from experiment_docker import Docker, PORTS, Pipe, Rejected, http_get
 from experiment_records import MEDIA, attribution, corpus, offload, server_logs, utc
 from experiment_network import NetworkRound
@@ -180,7 +180,8 @@ class Runner:
         started = lease.get("opened", 0)
         state = {"open": started <= time.time() < deadline and used.get("failures", 0) < 2,
                  "deadline": deadline, "attempts": used.get("attempts", 0), "bytes": used.get("bytes", 0),
-                 "attempt_limit": ATTEMPTS, "byte_limit": BUDGET}
+                 "attempt_limit": ATTEMPTS, "byte_limit": BUDGET, "window_seconds": WINDOW,
+                 "warm_client_limits": WAN_WARM_LIMITS}
         state["open"] = state["open"] and state["attempts"] < ATTEMPTS and state["bytes"] < BUDGET
         return state
 

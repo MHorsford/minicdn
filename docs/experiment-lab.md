@@ -2,7 +2,29 @@
 
 A 04.6 integra o portal, o Controller e o gerador em um perfil local. O Runner prepara e encerra experimentos. O motor HTTP da 04.4 continua responsável pelo trace, cliente assíncrono e limites reais. O navegador usa as portas de dados já definidas para os Edges. O plano de controle usa o FastAPI e um intercâmbio de arquivos JSON entre a interface e o processo do operador.
 
-## Uso normal com Origin configurado na VPS
+## Roteiros guiados no portal integrado
+
+Abra o portal com `./start.sh`, selecione **Laboratório experimental** e escolha um cartão. O formulário recomenda mídia, clientes, tempo e tratamento. As ajudas **i** funcionam por mouse e teclado. Clique em **Revisar plano**, confira o resumo e execute. Os cenários com acesso experimental à VPS pedem autorização nesse ponto. O catálogo e a reprodução cotidiana têm seu próprio caminho HTTPS.
+
+| Roteiro | O que variar | O que ler |
+|---|---|---|
+| Eficiência do cache | A, B, C e D, uma condição por vez | TTFB, tempo total, estados do cache e tráfego observado |
+| Latência e distância | Enlace livre e atraso adicional por sentido | TTFB e perfil confirmado no kernel |
+| Banda e congestionamento | Mesmo grupo e cache aquecido, com e sem limite de banda na saída | Vazão agregada e tempo HTTP |
+| Jitter e perda | Mesmo atraso base, comparando jitter e perda em rodadas separadas | Tempos HTTP, drops do kernel e falhas |
+| Streaming adaptativo | Mesma publicação e enlace, ABR ou qualidade fixa | Representação, bitrate, buffer e interrupções do player |
+| Balanceamento | Mesma carga, parte dirigida ao Edge 01 e parte automática, trocando a política | Clientes automáticos distintos por rota e dados de entrega |
+| Disponibilidade e failover | Observação de saúde e decisões do Controller | Saúde do processo, entrega diagnóstica e reatribuições registradas |
+
+Para repetir uma condição, mantenha mídia, parâmetros e seed. **Preparar próxima condição** preserva a configuração do roteiro. **Ver resultados** abre a execução correspondente, com métricas, gráficos e exportação. O painel **Personalizado** concentra grupos, configuração avançada, importação de cenário e intervenção de rede permitida. A aba **Clientes virtuais** acompanha o tráfego durante a execução.
+
+O roteiro ABR fica disponível no perfil isolado quando o catálogo tem uma publicação adaptativa. Inicie a rodada, clique em **Abrir player da rodada** durante a demanda e dê play. A comparação usa sessões reais. Em WAN, a cadência do gateway influenciaria a adaptação e os atrasos. O cartão de disponibilidade é observacional. A agenda do Runner ainda não executa uma falha focal confirmada.
+
+### Proteções de carga
+
+A janela WAN conserva o envelope global de 48 tentativas, 120 MiB, 12 minutos, uma conexão upstream, intervalo de 2 s e zero retries. Nos cenários científicos D e R, o Runner exige o aquecimento e a verificação dos objetos antes da demanda. Esses dois cenários aceitam cota informada no plano de até 8 clientes locais, 4 conexões do gerador e 10 requisições/s locais. Nos demais, a execução continua limitada a um cliente e uma conexão local. A janela conta buscas de preparação, aquecimento e eventuais MISS. O teto do gerador e o limite de banda NetEm são controles diferentes.
+
+## Perfil manual legado com Origin configurado na VPS
 
 No Debian WSL2, a configuração compartilhada `.env.edges` define o Origin do projeto. Veja o valor local antes de iniciar casos manuais. O portal oferece Streaming com as fontes configuradas. Os controles de carga e o Runner ficam desabilitados.
 
@@ -27,7 +49,7 @@ chmod a+rX "$FIXTURE"
 chmod -R a+rX "$FIXTURE/public"
 export LAB="$(mktemp -d /tmp/minicdn-experiment.XXXXXX)/lab"
 python3 scripts/experiment.py init "$LAB" --fixture "$FIXTURE"
-python3 scripts/experiment.py serve "$LAB"
+python3 scripts/experiment.py serve "$LAB" --netem
 ~~~
 
 O Runner bloqueia o workspace, reutiliza as duas bridges validadas e sobe o projeto identificado em `workspace.json`. O projeto usa o overlay `compose.experiment.yml`. A topologia de dados é interna e ambos os upstreams efetivos devem ser `http://origin`. Apenas o ingresso publica as portas 8090, 47080, 47089, 47181 e 47182, no loopback. Para desligar o laboratório, use **Ctrl+C no Runner**. O processo aguarda fechamento do gerador, restaura a seleção de cache e para seu projeto. Os resultados e históricos permanecem acessíveis pela CLI após a parada. Para preservá-los após limpezas do sistema ou reinício, escolha desde o início um workspace persistente fora de /tmp. Para reabrir o histórico na interface, execute `serve` no mesmo workspace. Use `--no-build` se as imagens desse projeto já estiverem disponíveis e corresponderem à revisão desejada.

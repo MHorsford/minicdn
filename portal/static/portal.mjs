@@ -579,6 +579,18 @@ $("quality").addEventListener("change", () => {
 });
 $("asset").addEventListener("change", qualitySelect);
 $("refresh").addEventListener("click", refreshCatalog);
+window.addEventListener("lab-prepare-player", ({detail}) => {
+  if (activePlayer || choosing || !view.byId.has(detail.media)) return;
+  $("asset").value = detail.media;
+  qualitySelect();
+  $("source").value = detail.edge;
+  $("quality").value = detail.quality;
+  $("playback-mode").value = "experimental";
+  updateForm();
+  location.hash = "streaming";
+  navigate();
+  $("start").focus();
+});
 window.addEventListener("wan-before-submit", event => {
   if (activePlayer || choosing) event.preventDefault();
 });

@@ -108,3 +108,32 @@ input[type=checkbox] { accent-color: var(--accent); }
 @media (max-width: 490px) {
   .form-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+.guide-home > h2 { margin-bottom: .8rem; }
+.guide-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.guide-card { display: grid; gap: .2rem; justify-items: start; text-align: start; padding: .9rem 1rem;
+  color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: .7rem; }
+.guide-card:hover, .guide-card[aria-pressed=true] { border-color: var(--accent); background: #192e36; }
+.guide-card > span { font-size: .83rem; font-weight: 450; color: var(--muted); }
+.guide-card .guide-icon { color: var(--accent); line-height: 1; font-size: 1.25rem; padding-bottom: .25rem; }
+.guide-panel { margin-top: 1rem; }
+.guide-panel > p, #guide-status, #wan-message { margin-top: .35rem; }
+.guide-summary { background: #10202a; border-left: 3px solid var(--accent); border-radius: .3rem;
+  color: var(--text); padding: .55rem .75rem; min-height: 2.5rem; }
+.lab-link { color: var(--accent); text-decoration: underline; text-underline-offset: .18em; }
+.wan-consent { border-color: #6e6541; background: #28271e; }
+.wan-consent button { margin-top: .6rem; }
+.advanced-lab { margin-top: 1rem; }
+.advanced-lab summary { color: var(--accent); cursor: pointer; margin-bottom: .65rem; }
+.guide-label { display: inline-flex; gap: .3rem; align-items: center; }
+.guide-help { position: relative; display: inline-flex; }
+.guide-help button { width: 1.24rem; height: 1.24rem; padding: 0; border-radius: 50%; color: var(--accent);
+  background: transparent; border: 1px solid #527673; font-size: .73rem; line-height: 1; }
+.guide-help [role=tooltip] { display: none; position: absolute; bottom: calc(100% + .4rem); left: -.5rem; z-index: 3;
+  width: min(15rem, 52vw); padding: .5rem; border: 1px solid var(--border); border-radius: .4rem;
+  background: #0e1920; color: var(--text); font-size: .76rem; font-weight: 450; box-shadow: 0 4px 12px #0007; }
+.guide-help:hover [role=tooltip], .guide-help:focus-within [role=tooltip] { display: block; }
+.guide-bars { display: grid; gap: .5rem; margin: .7rem 0; }
+.guide-bars li { display: grid; grid-template-columns: minmax(6rem, 1fr) 3fr minmax(2rem, auto); align-items: center; gap: .55rem; }
+.guide-bars meter { width: 100%; }
+@media (max-width: 560px) { .guide-grid { grid-template-columns: 1fr; } }
