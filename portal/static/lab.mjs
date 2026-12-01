@@ -46,6 +46,8 @@ let controllerView;
 let editedNetworkRun;
 let pendingNetwork;
 let quickKey;
+let preparedSignature;
+let quickClients = 2;
 
 const tools = {
   abr:["video","Streaming adaptativo","abr"], bandwidth:["gauge","Largura de banda","bandwidth"],
@@ -59,6 +61,7 @@ const tools = {
 export function openQuick(key) {
   const tool = tools[key];
   if (!tool || !$("quick-restore")) return;
+  if (quickKey !== key) wanReview = false;
   quickKey = key;
   $("experiment-panel").dataset.tool = key;
   $("experiment-panel").hidden = false;
@@ -69,8 +72,9 @@ export function openQuick(key) {
   const clients = $("clientes");
   if (configure && tool[2]) selectGuide(tool[2], tool[3]);
   if (key === "advanced" && $("guide-cards").lastElementChild) $("guide-cards").lastElementChild.click();
-  clients.hidden = key !== "clients";
+  clients.hidden = key !== "advanced";
   laboratory.hidden = key === "clients" || key === "restore";
+  showWanConsent();
   liveGuide();
 }
 
@@ -85,13 +89,97 @@ function syncQuick() {
     : preparation ? "Requer preparação para aplicar banda ao vídeo. Play comum disponível."
     : quickKey === "restore" ? "Nenhuma rodada ativa no laboratório." : "";
   $("quick-prepare").hidden = quickKey !== "abr" || !!active;
-  $("quick-plan").hidden = quickKey === "restore" || quickKey === "abr" || preparation && ready && !!active.browser_plan;
+  $("quick-prepare").textContent = platform?.prepared?.length ? "Preparar outro recorte" : "Preparar aula";
+  renderPrepared(preparation, active);
+  if (!active && state?.state === "failed" && state.id === guideRun?.id &&
+      (quickKey === guideRun.key || preparation && guideRun.key === "abr" ||
+       quickKey === "clients" && ["cache","bandwidth"].includes(guideRun.key))) {
+    status.textContent = state.reason ?? "A rodada falhou. Consulte os resultados parciais.";
+  } else if (preparation && !active && !$("quick-prepared").hidden) {
+    status.textContent = "Há recorte preparado. O cache será revalidado localmente ao abrir.";
+  }
+  $("quick-plan").hidden = ["restore","abr","cache","clients"].includes(quickKey) ||
+    !!(ready && active?.browser_plan && ["bandwidth","latency","jitter","loss"].includes(quickKey));
+  syncQuickDemand(active);
   $("quick-restore").hidden = quickKey !== "restore" || !active;
-  $("guide-player").hidden = !preparation || !ready || !active.browser_plan;
+  $("guide-player").hidden = !ready || !active.browser_plan;
+  if (active?.state === "running" && active.prepared_id && $("quick-feedback").textContent.startsWith("Revalidando")) {
+    $("quick-feedback").textContent = "Cache confirmado. Clique em Reproduzir recorte.";
+  }
   for (const key of Object.keys(tools)) {
     $("experiment-rail").querySelector('[data-scenario="' + key + '"]')
       ?.setAttribute("aria-pressed", String(quickKey === key));
   }
+}
+
+function preparedItems() {
+  return (platform?.prepared ?? []).flatMap(row => {
+    const media = [...catalogue.values()].find(item =>
+      item.asset.media_id === row.plan.media_id && item.asset.version === row.plan.version)?.media;
+    return media ? [{row,media}] : [];
+  });
+}
+
+function renderPrepared(show, active) {
+  const items = show && !active ? preparedItems() : [];
+  $("quick-prepared").hidden = !items.length;
+  if (!items.length) return;
+  const select = $("prepared-choice");
+  const signature = items.map(({row})=>row.id).join(",");
+  if (signature !== preparedSignature) {
+    const preferred = select.value;
+    select.replaceChildren(...items.map(({row,media})=>new Option(
+      media.title + " · " + row.plan.play_seconds + " s · " + row.plan.edge, row.id)));
+    if (items.some(({row})=>row.id===preferred)) select.value = preferred;
+    preparedSignature = signature;
+    preparedQuality();
+  }
+  $("prepared-open").disabled = !platform?.online || actionInFlight;
+}
+
+function preparedQuality() {
+  const item = preparedItems().find(({row})=>row.id === $("prepared-choice").value);
+  const quality = $("prepared-quality");
+  const previous = quality.value;
+  quality.replaceChildren(new Option("Automática (ABR)","auto"), ...(item?.media.qualities ?? []).map(row=>
+    new Option(row.profile + " fixa",row.profile)));
+  if (Array.from(quality.options).some(row=>row.value===previous)) quality.value = previous;
+}
+
+function demonstrationAsset() {
+  const rows = [...catalogue.values()].filter(row => row.asset.media_id === $("asset").value);
+  return rows.find(row => row.asset.profile === $("quality").value) ?? rows.at(-1);
+}
+
+function syncQuickDemand(active) {
+  const asset = demonstrationAsset();
+  const locked = !platform?.online || Boolean(active) || actionInFlight;
+  $("quick-cache").hidden = quickKey !== "cache" || Boolean(active);
+  $("quick-cache-edge-label").hidden = $("quick-cache-condition").value === "A";
+  $("quick-cache-media").textContent = asset?.label ?? "Escolha um vídeo no player.";
+  $("quick-cache-start").disabled = locked || !asset;
+  $("quick-clients").hidden = quickKey !== "clients" || Boolean(active);
+  const wan = cfg?.environment === "wan";
+  $("quick-clients-description").textContent = (asset?.label ?? "Escolha um vídeo no player.") + (wan
+    ? " · Cache aquecido e verificado antes da carga local. A quantidade é fixada antes do início."
+    : " · Use + e − nesta tela para ajustar o grupo durante a demanda.");
+  $("quick-clients-count").textContent = quickClients;
+  $("quick-clients-less").disabled = locked || quickClients <= 1;
+  $("quick-clients-more").disabled = locked || quickClients >= 8;
+  $("quick-clients-start").disabled = locked || !asset;
+}
+
+async function submitQuick(key, values, plan) {
+  if (cfg.environment === "wan" && !platform?.wan?.open) {
+    wanReview = true;
+    showWanConsent();
+    throw new Error("Abra a janela de tráfego no painel de autorização e tente novamente.");
+  }
+  if (currentGuide !== key) selectGuide(key, values.treatment);
+  const id = await submit(plan);
+  guideRun = {id, key, values, plan, media:values.asset};
+  $("quick-feedback").textContent = "Rodada enviada. Acompanhe as etapas e as requisições observadas.";
+  liveGuide();
 }
 
 function initQuick() {
@@ -103,7 +191,40 @@ function initQuick() {
   restore.id = "quick-restore";
   restore.hidden = true;
   toolbar.append($("guide-player"), restore);
-  live.append(toolbar, $("live-preparation"), $("live-network-form"), $("live-groups"));
+  live.append(toolbar, $("lab-wan-consent"), $("live-phases"), $("live-preparation"),
+    $("live-network-form"), $("live-groups"), $("live-observation"), $("guide-results"));
+  for (const id of ["asset","quality","quick-cache-condition"]) {
+    $(id).addEventListener("change", () => syncQuick());
+  }
+  $("quick-clients-less").onclick = () => { quickClients--; syncQuick(); };
+  $("quick-clients-more").onclick = () => { quickClients++; syncQuick(); };
+  $("quick-cache").onsubmit = event => {
+    event.preventDefault();
+    void independent(async () => {
+      const asset = demonstrationAsset()?.asset;
+      if (!asset) throw new Error("Escolha um vídeo no player.");
+      const treatment = $("quick-cache-condition").value;
+      const edge = $("quick-cache-edge").value;
+      const plan = {schema_version:2, environment:cfg.environment, condition:treatment, mode:"exploratory",
+        browser:false, repetitions:1, network_plan:[], object_demo:{...asset, edge},
+        load:{schema_version:1, name:"guia-cache-objeto", seed:46, retries:0, groups:[],
+          global_limits:{clients:1, connections:1, rps:1, mib:24, duration_s:30}}};
+      await submitQuick("cache", {asset,edge,treatment}, plan);
+    }, "quick-feedback")();
+  };
+  $("quick-clients").onsubmit = event => {
+    event.preventDefault();
+    void independent(async () => {
+      const asset = demonstrationAsset()?.asset;
+      if (!asset) throw new Error("Escolha um vídeo no player.");
+      const wan = cfg.environment === "wan";
+      const key = wan ? "bandwidth" : "cache";
+      const values = {asset, edge:$("quick-clients-edge").value, treatment:wan ? "free" : "C",
+        guideMode:wan ? "scientific" : "exploratory", clients:quickClients, clientLimit:8,
+        duration:40, objects:5, concurrency:4, rps:10, mib:32};
+      await submitQuick(key, values, guidePlan(key, cfg.environment, values));
+    }, "quick-feedback")();
+  };
   for (const [key,[icon,title]] of Object.entries(tools).slice(0,10)) {
     const control = button("", () => {
       if (quickKey === key && !$("experiment-panel").hidden) closeQuick();
@@ -119,6 +240,23 @@ function initQuick() {
     $("experiment-rail").append(control);
   }
   $("close-quick").onclick = closeQuick;
+  $("prepared-choice").onchange = preparedQuality;
+  $("prepared-open").onclick = independent(async () => {
+    const item = preparedItems().find(({row})=>row.id === $("prepared-choice").value);
+    if (!item) throw new Error("Recorte indisponível. Use Preparar aula.");
+    const {row} = item;
+    currentGuide = "abr";
+    const values = {edge:row.plan.edge, treatment:"auto", duration:row.plan.play_seconds+30,
+      playSeconds:row.plan.play_seconds, networkCase:"stable", asset:row.plan};
+    const spec = guidePlan("abr", cfg.environment, values);
+    spec.browser_plan.quality = $("prepared-quality").value;
+    spec.prepared_id = row.id;
+    $("quick-feedback").textContent = "Revalidando os objetos locais. O play aparece após a confirmação.";
+    const id = await submit(spec);
+    guideRun = {id,key:"abr",values,plan:spec};
+    liveGuide();
+  }, "quick-feedback");
+
   $("quick-prepare").onclick = () => openQuick("prepare");
   for (const [id,key] of [["prepare-class","prepare"],["advanced-nav","advanced"]]) {
     $(id).onclick = () => {
@@ -136,6 +274,8 @@ function closeQuick() {
   $("experiment-panel").hidden = true;
   $("experiment-rail").querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
   quickKey = null;
+  wanReview = false;
+  showWanConsent();
 }
 
 function text(tag, content, style) {
@@ -185,8 +325,12 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function wait(get, accept, seconds = 28) {
   const deadline = performance.now() + seconds * 1000;
   while (performance.now() < deadline) {
-    const row = await get();
-    if (accept(row)) return row;
+    try {
+      const row = await get();
+      if (accept(row)) return row;
+    } catch (error) {
+      if (error.name !== "TimeoutError" && error.name !== "TypeError") throw error;
+    }
     await delay(300);
   }
   throw new Error("Prazo do controle esgotado. Consulte o estado antes de repetir.");
@@ -281,7 +425,9 @@ function selectGuide(id, treatment) {
 }
 
 function guideAssets() {
-  return [...catalogue.entries()].filter(([, row]) => currentGuide !== "abr" || row.asset.profile !== "fixed");
+  const entries = [...catalogue.entries()].filter(([, row]) => currentGuide !== "abr" || row.asset.profile !== "fixed");
+  if (quickKey !== "prepare") return entries;
+  return [...new Map(entries.map(entry => [entry[1].asset.media_id, entry])).values()];
 }
 
 function renderGuide(fieldsChanged = false) {
@@ -290,7 +436,8 @@ function renderGuide(fieldsChanged = false) {
   const lesson = guides[id];
   const values = guideValues;
   const assets = guideAssets();
-  const reason = unavailable(id, platform, assets);
+  const preparing = quickKey === "prepare";
+  const reason = unavailable(id, platform, assets, preparing);
   $("guide-title").textContent = lesson.title;
   $("guide-objective").textContent = lesson.objective;
   $("guide-reading").textContent = lesson.question;
@@ -299,18 +446,21 @@ function renderGuide(fieldsChanged = false) {
   $("guide-health").hidden = !lesson.observeOnly;
   $("guide-form").hidden = lesson.observeOnly || !!reason;
   $("guide-review").disabled = !!platform?.active || actionInFlight;
+  $("guide-run").textContent = quickKey === "prepare" ? "Preparar recorte" : "Executar condição";
   const estimate = reviewedPreparation && warmEstimate(reviewedPreparation.media, reviewedGuide.browser_plan.play_seconds,
     reviewedPreparation.budget, platform?.wan);
   if (estimate) {
     showWarmEstimate(estimate, reviewedPreparation.budget);
-    if (estimate.blockers.length) $("guide-status").textContent = "Execução bloqueada. " + estimate.blockers.join(" ");
+    const status = $("guide-status");
+    if (!platform?.active && estimate.blockers.length) status.textContent = "Execução bloqueada. " + estimate.blockers.join(" ");
+    else if (status.textContent.startsWith("Execução bloqueada.")) status.textContent = "Plano revisado. Confira a estimativa e prepare o recorte.";
   }
   $("guide-run").disabled = !!estimate?.blockers.length || !reviewedGuide || !!platform?.active || actionInFlight ||
     cfg?.environment === "wan" && !platform?.wan?.open || !!reason;
   if (lesson.observeOnly || reason) return;
 
   const cap = limits(lesson.warm || id === "cache" && values.treatment === "D");
-  const signature = JSON.stringify([id, values.treatment, values.guideMode, values.cacheCase, cap, assets.map(([key]) => key)]);
+  const signature = JSON.stringify([id, preparing, values.treatment, values.guideMode, values.cacheCase, cap, assets.map(([key]) => key)]);
   if (fieldsChanged || signature !== guideSignature) {
     guideSignature = signature;
     for (const [name, max] of Object.entries(cap)) values[name === "connections" ? "concurrency" : name] = Math.min(
@@ -318,10 +468,10 @@ function renderGuide(fieldsChanged = false) {
     const fields = $("guide-fields");
     const show = (key, ...args) => fields.append(guideField(key, ...args));
     fields.replaceChildren();
-    show("treatment", id === "routing" ? "Política" : "Condição", "Mantenha os demais parâmetros ao trocar esta condição.", lesson.treatments);
-    show("assetKey", id === "abr" ? "Publicação e qualidade fixa de referência" : "Mídia e representação",
+    if (!preparing) show("treatment", id === "routing" ? "Política" : "Condição", "Mantenha os demais parâmetros ao trocar esta condição.", lesson.treatments);
+    show("assetKey", preparing ? "Publicação adaptativa" : id === "abr" ? "Publicação e qualidade fixa de referência" : "Mídia e representação",
       id === "abr" ? "Na condição automática, a mesma publicação será reproduzida em ABR." : "O gerador mantém esta representação em toda a demanda.",
-      Object.fromEntries(assets.map(([key, item]) => [key,item.label])));
+      Object.fromEntries(assets.map(([key, item]) => [key,preparing ? item.media.title : item.label])));
     if (id !== "routing" && !(id === "cache" && values.treatment === "A")) {
       show("edge","Edge","Este Edge recebe o tráfego e define o enlace local do tratamento.", {"edge-01":"Edge 01","edge-02":"Edge 02"});
     }
@@ -333,7 +483,7 @@ function renderGuide(fieldsChanged = false) {
         show("clientLimit","Teto de consumidores","Reserve capacidade para adicionar consumidores na demanda.",null,[1,cap.clients]);
       }
     }
-    show("duration","Duração da demanda (s)", "Tempo de coleta após a preparação. Em ABR, reserve tempo para abrir o player.", null, [id === "abr" ? 30 : 8,120]);
+    if (!preparing) show("duration","Duração da demanda (s)", "Tempo de coleta após a preparação. Em ABR, reserve tempo para abrir o player.", null, [id === "abr" ? 30 : 8,120]);
     if (id !== "abr") {
       show("clients","Clientes virtuais", "Cada consumidor faz requisições HTTP na mesma rodada.", null, [id === "routing" ? 2 : 1, cap.clients]);
       if (id === "routing") show("directed","Clientes dirigidos ao Edge 01",
@@ -352,7 +502,7 @@ function renderGuide(fieldsChanged = false) {
     if (id === "routing") show("routingDelay","Atraso de acesso",
       "As políticas tomam decisões com as medições reais de cada caminho.",{0:"Sem atraso",1:"Atrasar Edge 01",2:"Atrasar Edge 02"});
     if (id === "abr") {
-      show("networkCase","Condição da rede","Aplique o mesmo limite a ABR e à qualidade fixa para comparar adaptação.",
+      if (!preparing) show("networkCase","Condição da rede","Aplique o mesmo limite a ABR e à qualidade fixa para comparar adaptação.",
         {stable:"Rede estável",limited:"Banda limitada"});
       show("playSeconds","Recorte de reprodução (s)","O Edge prepara o recorte e a margem de buffer para todas as variantes.",null,[8,24]);
     }
@@ -381,6 +531,12 @@ function currentGuidePlan() {
     throw new Error("Reserve pelo menos um cliente para a política automática.");
   }
   const plan = guidePlan(currentGuide, cfg.environment, {...values, asset});
+  if (quickKey === "prepare" && plan.browser_plan) {
+    plan.prepare_only = true;
+    plan.browser_plan.quality = "auto";
+    plan.load.global_limits.duration_s = plan.browser_plan.play_seconds + 8;
+    plan.network_plan = [];
+  }
   if (!plan.browser && plan.mode === "exploratory" && cfg.environment === "local" && values.clientLimit < values.clients) {
     throw new Error("O teto de consumidores precisa cobrir o grupo inicial.");
   }
@@ -395,6 +551,10 @@ function summarizeGuide() {
   const plan = guidePlan(currentGuide, cfg.environment, {...v, asset:null});
   const route = currentGuide === "routing" ? `${v.directed} dirigidos ao Edge 01 · ${v.clients-v.directed} automáticos`
     : plan.condition === "A" ? "Origin direto" : v.edge === "edge-01" ? "Edge 01" : "Edge 02";
+  if (quickKey === "prepare") {
+    $("guide-summary").textContent = route + " · recorte de " + show(v.playSeconds," s") + " · todas as variantes";
+    return;
+  }
   $("guide-summary").textContent = `${g.treatments[v.treatment]} · ${route} · ${show(v.duration," s")} · ` +
     (plan.browser ? `player real por ${show(v.playSeconds," s")} · cache verificado` : `${show(v.clients)} cliente(s) · ${show(v.objects)} objetos/cliente`) +
     (currentGuide === "latency" ? v.cacheCase === "D" ? " · cache aquecido" : " · cache frio" : "") +
@@ -453,6 +613,7 @@ function liveGuide() {
     card.disabled = !!platform?.active && !!currentGuide && card.dataset.guide !== currentGuide;
   }
   $("guide-results").hidden = !run || !finish.has(run.state);
+  $("live-phases").hidden = !run;
   $("guide-player").hidden = platform?.active?.state !== "running" || !platform?.active?.browser_plan;
   syncQuick();
   const treatments = Object.keys(guides[currentGuide]?.treatments ?? {});
@@ -475,7 +636,10 @@ function liveControls(run) {
   for (const field of form.querySelectorAll("input,select")) field.disabled = !editable;
   $("live-groups").hidden = !active || cfg.environment !== "local" || !run.live?.groups;
   const playing = typeof player?.edge === "string";
-  for (const name of ["link","delay","jitter","loss"]) $("live-" + name + "-field").hidden = playing || quickBand && !editable;
+  for (const name of ["link","delay","jitter","loss"]) {
+    const visibleForPlayer = name === quickKey || name === "delay" && ["latency","jitter"].includes(quickKey);
+    $("live-" + name + "-field").hidden = playing ? !visibleForPlayer : quickBand && !editable;
+  }
   if (editable && editedNetworkRun !== run.id) {
     editedNetworkRun = run.id;
     const value = run.network?.applied;
@@ -487,7 +651,7 @@ function liveControls(run) {
     $("live-network-feedback").textContent = "";
   }
   const network = run?.network;
-  const confirmed = network?.state === "verified" ? "Confirmado no kernel · " + profileName(network.applied)
+  const confirmed = !platform?.netem?.available ? "NetEm indisponível neste ambiente" : network?.state === "verified" ? "Confirmado no kernel · " + profileName(network.applied)
     : network?.state === "applying" ? "Aplicando no kernel"
     : network?.state === "restoring" ? "Restaurando baseline" : "Baseline";
   $("live-network-status").textContent = playing ? "Entrega " + player.edge + " → navegador · " + confirmed : confirmed;
@@ -531,9 +695,9 @@ async function liveNetwork(reset) {
     return;
   }
   if (!reset && remaining < 5) throw new Error("Restam menos de cinco segundos de demanda.");
-  const delay = player ? 0 : num("live-delay");
-  const jitter = player ? 0 : num("live-jitter");
-  const loss = player ? 0 : num("live-loss");
+  const delay = !player || ["latency","jitter"].includes(quickKey) ? num("live-delay") : 0;
+  const jitter = !player || quickKey === "jitter" ? num("live-jitter") : 0;
+  const loss = !player || quickKey === "loss" ? num("live-loss") : 0;
   const rate = nullableNumber("live-rate") || null;
   if (!reset && !(delay || jitter || loss || rate)) throw new Error("Use Restaurar baseline para retirar a degradação.");
   const result = await act({op:reset ? "network-reset" : "network-apply", run_id:run.id, ...(!reset && {
@@ -685,6 +849,7 @@ export function setLabCatalogue(items) {
   $("group-assets").replaceChildren(...[...catalogue].map(([key, entry]) =>
     new Option(entry.label, key, false, selected.has(key))));
   renderGuide();
+  syncQuick();
 }
 
 function group() {
@@ -1312,7 +1477,8 @@ $("guide-form").onsubmit = event => {
     reviewedGuide = clean;
     if (clean.browser_plan) reviewedPreparation = {media:catalogue.get(guideValues.assetKey).media, budget};
     wanReview = true;
-    $("guide-status").textContent = clean.browser ? "Plano validado. A preparação inclui todas as variantes e consome cota WAN quando aplicável. Abra o player quando a demanda começar."
+    $("guide-status").textContent = clean.prepare_only ? "Confira a estimativa. O vídeo comum volta a ficar disponível quando a preparação terminar."
+      : clean.browser ? "Confira a estimativa. O botão de play aparece após o aquecimento."
       : `Plano validado · até ${budget.request_attempts} tentativas de demanda · ${show(budget.demand_seconds," s")} · ${show(budget.bytes/1048576," MiB da demanda")}.`;
   }, "guide-status")();
 };
@@ -1346,7 +1512,7 @@ $("wan-limits-form").addEventListener("submit", event => event.preventDefault())
 $("wan-open").addEventListener("click", independent(async () => {
   if (!$("wan-limits-form").reportValidity()) return;
   await act({op:"wan-open", payload:{attempts:num("wan-attempts"), mib:num("wan-mib"), seconds:num("wan-minutes")*60}});
-  $("wan-message").textContent = "Janela aberta. Execute a condição revisada quando estiver pronto.";
+  $("wan-message").textContent = "Janela aberta. Execute a rodada quando estiver pronto.";
   await refreshLab();
 }, "wan-message"));
 window.addEventListener("hashchange", () => { void refreshLab(); });

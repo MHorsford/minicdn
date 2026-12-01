@@ -90,6 +90,8 @@ function renderCatalogStatus() {
   }
 }
 
+let lastCatalogLabState;
+
 async function refreshCatalog() {
   if (!catalogOrigin || view.refreshing) return;
   view.refreshing = true;
@@ -97,7 +99,11 @@ async function refreshCatalog() {
   try {
     let origin = catalogOrigin;
     if (wanProfile) {
-      const lab = await control("/api/lab").catch(() => null);
+      const lab = await control("/api/lab").then(state => {
+        lastCatalogLabState = state;
+        return state;
+      }).catch(() => lastCatalogLabState);
+      if (lab?.active?.prepared_id) return;
       if (lab?.active || lab?.wan_experiment) {
         if (!lab.active?.browser_allowed || lab.active.state !== "running" || !lab.wan_experiment) return;
         origin = experimentCatalog;
@@ -106,12 +112,11 @@ async function refreshCatalog() {
     const items = await getCatalog(origin);
     const previous = $("asset").value;
     view.items = items;
-    setLabCatalogue(items);
     view.byId = new Map(items.map(row => [row.id, row]));
     view.catalogAt = Date.now();
     view.catalogError = null;
-    if (activePlayer) return;
-    displayCatalog(previous);
+    if (!activePlayer) displayCatalog(previous);
+    setLabCatalogue(items);
   } catch (error) {
     view.catalogError = error.message.startsWith("Catálogo") || error.message.startsWith("O catálogo") ?
       error.message : "Não foi possível atualizar o catálogo.";

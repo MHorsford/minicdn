@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-11-30 — Interface da 05.4, segunda etapa
+
+- Separa a preparação do recorte ABR de sua reprodução. O Runner permite reaproveitar o cache experimental após revalidar os objetos.
+- Adiciona atalhos para comparar duas entregas do mesmo segmento e iniciar clientes virtuais na tela de Streaming.
+- Mantém o ajuste de rede no painel do player e a confirmação da fila pelo executor.
+
 ## 2026-11-30 — Interface da 05.4, primeira etapa
 
 - Integra o layout e os ícones do protótipo aos painéis existentes. O player HLS fica em Streaming em uso comum e experimental.

@@ -19,6 +19,7 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "portal"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "generator"))
 from loadgen.hls import master, segments
+from loadgen.report import render as render_report
 
 from lab.contract import (
     ID, MAX_JSON, PLAYER_BUFFER_MARGIN_S, PLAYER_WARM_MIB, PLAYER_WARM_SECONDS, TERMINAL,
@@ -33,6 +34,8 @@ from wan_gateway import INTERVAL, MARGIN, MAX_BODY, MIB, WAN_DEFAULT, WAN_MAX, o
 ACTIVE = {"planned", "preparing", "warming", "running", "stopping"}
 ERRORS = (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError)
 SAMPLE_INTERVAL = 2.0
+PREPARED_TTL_S = 2 * 60 * 60
+PREPARED_PLAN_KEYS = ("media_id", "version", "edge", "play_seconds")
 
 
 class Cancelled(RuntimeError):
@@ -73,6 +76,7 @@ class Job:
         self.lock = threading.RLock()
         self.events = []
         self.timeline = None
+        self.browser_finished = threading.Event()
         self.state = {"id": self.id, "state": "planned", "condition": self.spec["condition"],
                       "mode": self.spec["mode"], "environment": self.spec["environment"], "name": self.spec["load"]["name"],
                       "seed": self.spec["load"]["seed"], "browser_allowed": self.spec["browser"],
@@ -122,16 +126,26 @@ class Runner:
         self.capabilities = {"available": False, "seed_supported": False}
         self.cache_state = {"edge-01": "hls", "edge-02": "hls"}
         self.receipts = self.public / "receipts"
+        self.prepared_file = self.root / "prepared-player.json"
+        self.prepared_scope = sha256(str(self.wan or self.fixture).encode()).hexdigest()
+        self.prepared = read_json(self.prepared_file, [])
 
-    def apply_cache(self, zone):
+    def apply_cache(self, zone, *, reuse=False, prepare=False):
+        if reuse and (not re.fullmatch(r"lab_[a-f0-9]{24}_1", zone) or any(
+            not path.is_dir() or path.is_symlink()
+            for path in (self.root / edge / "cache" / zone for edge in ("edge1", "edge2"))
+        )):
+            raise ValueError("A zona do recorte não está disponível. Prepare novamente na janela autorizada.")
         for edge in ("edge1", "edge2"):
             control = self.root / edge / "config"
             config = control / "zones" / "run.conf"
             if zone not in ("off", "hls"):
                 path = self.root / edge / "cache" / zone
-                path.mkdir(exist_ok=False)
+                if not reuse:
+                    path.mkdir(exist_ok=False)
+                inactive = f"{PREPARED_TTL_S}s" if prepare or reuse else "20m"
                 atomic_text(config, f"proxy_cache_path /var/cache/experiment/{zone} levels=1:2 keys_zone={zone}:4m "
-                            "max_size=64m inactive=20m use_temp_path=off;\n")
+                            f"max_size=64m inactive={inactive} use_temp_path=off;\n")
             else:
                 config.unlink(missing_ok=True)
             selection = control / "selection" / "run.conf"
@@ -150,6 +164,76 @@ class Runner:
                 return found
             time.sleep(.15)
         raise RuntimeError("Cache efetivo diverge da condição planejada.")
+
+    def available_prepared(self):
+        return [row for row in self.prepared if row["scope"] == self.prepared_scope and row["expires"] > time.time()]
+
+    def set_prepared(self, rows):
+        write_json(self.prepared_file, rows)
+        self.prepared = rows
+
+    def remember_preparation(self, job):
+        warm = read_json(job.root/"r1"/"warm.json", [])
+        objects = [row for row in warm if row["phase"] == "warm"]
+        if not objects or len(warm) != 2*len(objects):
+            raise ValueError("A preparação ficou sem confirmação integral.")
+        plan = job.spec["browser_plan"]
+        now = time.time()
+        row = {"id":job.id, "scope":self.prepared_scope, "expires":now+PREPARED_TTL_S,
+               "plan":{k:plan[k] for k in PREPARED_PLAN_KEYS}, "objects":len(objects),
+               "bytes":sum(row["bytes"] for row in objects), "margin":PLAYER_BUFFER_MARGIN_S}
+        available = [old for old in self.available_prepared() if old["plan"] != row["plan"]]
+        self.set_prepared([row, *available[:7]])
+        job.update(prepared_id=job.id, prepared_expires=row["expires"])
+
+    def require_prepared(self, spec):
+        entry = next((row for row in self.available_prepared() if row["id"] == spec["prepared_id"]), None)
+        if not entry or entry["margin"] != PLAYER_BUFFER_MARGIN_S or any(
+            spec["browser_plan"][key] != entry["plan"][key] for key in PREPARED_PLAN_KEYS
+        ):
+            raise ValueError("Recorte incompatível ou vencido. Prepare a publicação e o Edge selecionados.")
+        return entry
+
+    def reuse_player(self, job, part, entry):
+        source = self.public/"runs"/entry["id"]
+        status = read_json(source/"state.json", {})
+        observations = [row for row in read_json(source/"r1"/"warm.json", []) if row["phase"] == "warm"]
+        plan = entry["plan"]
+        root = f'/videos/{plan["media_id"]}/{plan["version"]}/'
+        if (status.get("state") != "completed" or status.get("prepared_id") != entry["id"] or
+            len(observations) != entry["objects"] or not observations or
+            sum(row["bytes"] for row in observations) != entry["bytes"] or entry["bytes"] > PLAYER_WARM_MIB*MIB or
+            any(not MEDIA.fullmatch(row["path"]) or not row["path"].startswith(root) or row["edge"] != plan["edge"]
+                or not 0 < row["bytes"] <= MAX_BODY or not re.fullmatch(r"[a-f0-9]{64}", row["sha256"])
+                for row in observations)):
+            raise ValueError("Registro do cache incompleto. Prepare o recorte novamente.")
+        verified = []
+        bytes_read = 0
+        started = time.monotonic()
+        for row in observations:
+            job.check()
+            job.update(preparation={"stage":"revalidate", "planned":len(observations), "prepared":0,
+                                    "verified":len(verified), "bytes":bytes_read})
+            left = 20 - (time.monotonic()-started)
+            if left <= 0:
+                raise TimeoutError("A verificação local excedeu 20 s. Tente novamente.")
+            digest = sha256()
+            try:
+                code, headers, _, size = http_get(PORTS[plan["edge"]], row["path"], limit=row["bytes"],
+                                                  digest=digest, timeout=min(3,left), cancel=job.check)
+            except ValueError:
+                code, headers, size = None, {}, None
+            if code != 200 or headers.get("x-cache-status") != "HIT" or size != row["bytes"] or digest.hexdigest() != row["sha256"]:
+                self.set_prepared([item for item in self.prepared if item["id"] != entry["id"]])
+                raise RuntimeError("Objeto ausente ou alterado no cache. Prepare o recorte novamente.")
+            verified.append({**row, "phase":"reuse-verify", "cache":"HIT",
+                             "request_id":headers.get("x-request-id")})
+            bytes_read += size
+        write_json(part/"warm.json", verified)
+        job.update(preparation={"stage":"reused", "planned":len(observations), "prepared":0,
+                                "verified":len(verified), "bytes":entry["bytes"]})
+        job.log("prepared_revalidated", prepared_id=entry["id"], hits=len(verified),
+                seconds=time.monotonic()-started)
 
     def reset_connection_pools(self, check):
         """Retira workers antigos após warm-up, preservando as zonas e os arquivos."""
@@ -251,10 +335,12 @@ class Runner:
                    {"online": online, "heartbeat": time.time(), "updated_utc": utc(),
                     "environment": self.environment, "project": self.docker.project, "upstream": self.wan or "http://origin",
                     "wan": self.wan_status(), "wan_experiment": self.docker.metered,
+                    "prepared": [{k:row[k] for k in ("id","expires","plan","objects","bytes")}
+                                 for row in self.available_prepared()],
                     "cache_modes": self.cache_state, "inventory": self.inventory, "netem": self.capabilities,
                     "active": None if not active else {"id": active["id"], "state": active["state"],
                                                         "mode": active["mode"], "browser_allowed": active["browser_allowed"],
-                                                        "browser_plan": self.job.spec.get("browser_plan"),
+                                                        "browser_plan": self.job.spec.get("browser_plan"), "prepared_id": self.job.spec.get("prepared_id"),
                                                         "demand_epoch": epoch, "demand_remaining_s": remaining}})
 
     def preflight(self, job):
@@ -419,7 +505,8 @@ class Runner:
             remaining -= size
             prepared += 1
             observations.append({"path": path, "bytes": size, "sha256": sha256(body).hexdigest() if playlist else digest.hexdigest(),
-                                 "cache": "MISS", "phase": "warm", "edge": plan["edge"]})
+                                 "cache": "MISS", "phase": "warm", "edge": plan["edge"],
+                                 "request_id": headers.get("x-request-id")})
             write_json(directory/"warm.json", observations)
             progress("segments" if transfer_paths is not None else "playlists", path)
             return body
@@ -458,7 +545,8 @@ class Runner:
             if code != 200 or headers.get("x-cache-status") != "HIT":
                 raise RuntimeError("O Edge não confirmou HIT no objeto preparado.")
             verified += 1
-            observations.append({**row, "phase": "warm-verify", "cache": "HIT", "bytes": 0})
+            observations.append({**row, "phase": "warm-verify", "cache": "HIT", "bytes": 0,
+                                 "request_id": headers.get("x-request-id")})
             progress("verify", row["path"])
         write_json(directory/"warm.json", observations)
         progress("verified")
@@ -470,6 +558,80 @@ class Runner:
             raise RuntimeError("O gateway não confirmou o bloqueio da saída WAN.")
         write_json(part/"wan-demand-start.json", self.wan_status())
         job.log("wan_sealed", detail="Demanda limitada aos HITs locais.")
+
+    def demonstrate_object(self, job, part):
+        condition = job.spec["condition"]
+        sample = job.spec["object_demo"]
+        prefix = "" if sample["profile"] == "fixed" else sample["profile"]+"/"
+        uri = f'/videos/{sample["media_id"]}/{sample["version"]}/{prefix}segment00000.ts'
+        destination = "origin" if condition == "A" else sample["edge"]
+        start_utc, started = utc(), time.monotonic()
+        rows = []
+        burned = 0
+
+        def fetch(expected, phase):
+            nonlocal burned
+            job.check()
+            first = None
+            digest = sha256()
+            began = time.monotonic()
+
+            def mark():
+                nonlocal first
+                first = time.monotonic()
+
+            limit = min(MAX_BODY, job.state["budget"]["bytes"] - burned)
+            if limit <= 0:
+                raise ValueError("O teste por objeto atingiu sua cota local de bytes.")
+            code, headers, _, size = http_get(PORTS[destination], uri, limit=limit, digest=digest,
+                                               first_byte=mark, timeout=12 if self.wan else 3, cancel=job.check)
+            burned += size
+            ended = time.monotonic()
+            total = (ended-began)*1000
+            body_ms = (ended-first)*1000 if first is not None else None
+            cache = headers.get("x-cache-status")
+            ok = code == 200 and size > 0 and (expected is None or cache == expected)
+            row = {"path":uri, "object":uri.rsplit("/",1)[-1], "destination":destination,
+                   "observed_edge":headers.get("x-edge-id"), "request_id":headers.get("x-request-id"),
+                   "phase":phase, "requested":True, "demand_id":str(len(rows)), "attempt":1,
+                   "status":code, "cache_status":cache, "bytes":size, "sha256":digest.hexdigest(),
+                   "kind":"segment", "completed_ms":(ended-started)*1000, "total_ms":total,
+                   "first_body_ms":(first-began)*1000 if first is not None else None,
+                   "body_bps":size*8000/body_ms if body_ms is not None and body_ms >= 2 else None,
+                   "total_bps":size*8000/total if total else None, "lateness_ms":None,
+                   "error":None if ok else "unexpected-response", "cancelled":False}
+            rows.append(row)
+            if not ok:
+                raise RuntimeError(f"Objeto indisponível ou cache divergente: HTTP {code}, cache {cache or 'ausente'}.")
+            return row
+
+        try:
+            if condition == "D":
+                job.update("warming")
+                warm = fetch("MISS","warm")
+                write_json(part/"warm.json", [warm])
+                if self.wan:
+                    self.seal_wan(job, part)
+            job.update("running", wan_demand_start=self.wan_status())
+            start_utc, started = utc(), time.monotonic()
+            expected = {"A": (None,None), "B": ("DISABLED","DISABLED"),
+                        "C": ("MISS","HIT"), "D": ("HIT","HIT")}[condition]
+            first = fetch(expected[0], "demand")
+            job.update(live={"recent":[first], "groups":{}, "delivery":{}})
+            second = fetch(expected[1], "demand")
+            if first["sha256"] != second["sha256"] or condition == "D" and warm["sha256"] != first["sha256"]:
+                raise RuntimeError("As leituras do mesmo objeto divergiram em SHA-256.")
+        finally:
+            write_json(part/"manifest.json", {"planned_count":2,"demand_window_ms":(time.monotonic()-started)*1000,
+                                               "method":"two-get-same-object","object":uri})
+            write_json(part/"events.json", [{"action":"demand_start","timestamp_utc":start_utc},
+                                            {"action":"finish","timestamp_utc":utc()}])
+            (part/"requests.jsonl").write_text("".join(json.dumps(row)+"\n" for row in rows))
+            summary = render_report(part)
+            job.update(live={"recent":[row for row in rows if row["phase"] == "demand"], "groups":{},
+                             "delivery":{destination:{"cache":summary["cache_states"],"attempts":summary["attempts"],
+                                                      "errors":summary["failed_attempts"],"bytes":summary["successful_bytes"],
+                                                      "aggregate_bps":summary["aggregate_bps"]}}})
 
     def run_round(self, job, index):
         part = job.root / f"r{index}"
@@ -502,9 +664,15 @@ class Runner:
             self.preflight(job)
             write_json(job.root / "inventory.json", self.inventory)
             zone = "off" if condition == "B" else "lab_" + suffix.replace("-", "_") if condition in ("C", "D", "R") else "hls"
-            cache = self.apply_cache(zone)
+            prepared = self.require_prepared(job.spec) if job.spec.get("prepared_id") else None
+            if prepared:
+                zone = "lab_" + prepared["id"] + "_1"
+            cache = self.apply_cache(zone, reuse=bool(prepared), prepare=bool(job.spec.get("prepare_only")))
             write_json(part / "cache.json", {"effective": cache, "condition": condition, "utc": utc()})
             job.check()
+            if job.spec.get("object_demo"):
+                self.demonstrate_object(job, part)
+                return
             raw = job.spec["load"]
             trace = None
             if job.spec["mode"] == "scientific":
@@ -516,16 +684,23 @@ class Runner:
                 write_json(part / "corpus.json", models)
             if condition in ("D", "R"):
                 job.update("warming")
-                if job.spec.get("browser_plan"):
+                if prepared:
+                    if self.wan:
+                        self.seal_wan(job, part)
+                    self.reuse_player(job, part, prepared)
+                elif job.spec.get("browser_plan"):
                     self.prepare_player(job, part)
                 else:
                     self.warm(job, part, trace, models)
                 if self.wan and not job.spec.get("browser_plan"):
                     self.seal_wan(job, part)
+            if job.spec.get("prepare_only"):
+                return
             pool = self.reset_connection_pools(job.check) if job.spec["mode"] == "scientific" else None
             write_json(part / "baseline.json", {"utc": utc(), "cache": cache, "health": self.inventory,
                                                "connections": pool,
-                                               "objects_prepared": len(read_json(part / "warm.json", [])) // 2})
+                                               "objects_prepared": sum(row["phase"] == "warm"
+                                                                       for row in read_json(part / "warm.json", []))})
             # Preparação, warm-up e retirada dos pools terminam em baseline.
             if self.netem and job.spec["schema_version"] == 2:
                 network = job.timeline = NetworkRound(self.netem, job, part)
@@ -551,6 +726,10 @@ class Runner:
                             else time.monotonic() + raw["global_limits"]["duration_s"])
                 while time.monotonic() < deadline:
                     job.check()
+                    if job.spec.get("prepared_id") and not job.spec["network_plan"] and job.browser_finished.is_set():
+                        if network:
+                            network.browser_ended = True
+                        break
                     job.cancel.wait(min(.15, max(0, deadline-time.monotonic())))
             if job.spec.get("browser_plan"):
                 job.update("stopping")
@@ -610,13 +789,17 @@ class Runner:
                 if any(sum(edge["sessions"].values()) for edge in self.controller_dashboard()["edges"]):
                     raise RuntimeError("Encerre as sessões de streaming antes da execução WAN.")
                 job.check()
+                if job.spec.get("prepared_id"):
+                    # Bloqueia no gateway antes de conectar os Edges de ensaio.
+                    write_json(self.root/"wan/sealed.json", {"run_id":job.id, "utc":utc()})
                 wan_switch_started = True
                 self.inventory = self.docker.switch_wan(metered=True)
                 job.log("wan_path", mode="metered", topology=self.inventory)
                 if self.netem:
                     self.netem = Lab(self.netem.work, project=self.docker.project, wan=True)
                     self.attach_netem()
-                self.warm_wan_catalogue(job)
+                if not any(job.spec.get(key) for key in ("prepared_id","prepare_only","object_demo")):
+                    self.warm_wan_catalogue(job)
             for index in range(1, job.spec["repetitions"] + 1):
                 self.run_round(job, index)
             job.check()
@@ -653,6 +836,11 @@ class Runner:
                 if not net_restored:
                     state, reason = "failed", "Restauração NetEm pendente. Use serve --recover."
                     self.stop_flag.set()
+                if state == "completed" and job.spec.get("prepare_only"):
+                    try:
+                        self.remember_preparation(job)
+                    except ERRORS as exc:
+                        state, reason = "failed", note(exc)
                 if state == "completed" and (prior := job.spec.get("baseline_id")):
                     root = self.public / "runs" / prior
                     base_state = read_json(root / "state.json", {})
@@ -671,7 +859,9 @@ class Runner:
         if op == "submit":
             if data["scenario"]["environment"] != self.environment:
                 raise ValueError("Cenário de outro ambiente.")
-            if self.wan and not self.wan_status()["open"]:
+            if data["scenario"].get("prepared_id"):
+                self.require_prepared(data["scenario"])
+            elif self.wan and not self.wan_status()["open"]:
                 raise ValueError("Abra uma janela WAN antes de executar.")
             if self.worker and self.worker.is_alive():
                 raise ValueError("Já existe execução no laboratório.")
@@ -700,6 +890,8 @@ class Runner:
             values.append({"utc": utc(), **data["payload"]})
             write_json(data_file, values)
             job.log("browser_observed", session_id=data["payload"]["session_id"])
+            if data["payload"].get("terminal_status") in ("ended", "stopped", "error", "autoplay-blocked"):
+                job.browser_finished.set()
             return {"recorded": True}
         if not self.worker.is_alive():
             raise ValueError("Execução não está ativa.")

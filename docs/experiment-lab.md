@@ -6,7 +6,9 @@ A 04.6 integra o portal, o Controller e o gerador em um perfil local. O Runner p
 
 Abra o portal com `./start.sh`. Em **Streaming**, selecione a mídia e clique no play sobre o vídeo. Os ícones à direita abrem o painel contextual na mesma tela. **Preparar aula** abre a preparação do recorte e mostra a cota quando a rodada exige acesso experimental à VPS. Ao confirmar o cache, **Reproduzir recorte** usa o mesmo player. O controle de banda envia a mudança somente ao confirmar o comando. **Avançado** abre a configuração científica e os grupos. **Resultados** mantém os arquivos de cada rodada.
 
-A primeira etapa da interface usa o aquecimento da execução atual. O reaproveitamento de materiais preparados entre rodadas e os atalhos para criar consumidores e solicitar objetos de cache ficam na segunda etapa da 05.4.
+- **ABR.** Em **Preparar aula**, escolha publicação, Edge e duração do recorte. Revise o custo e confirme a preparação antecipadamente. O recorte fica listado por até duas horas. No ícone **Streaming adaptativo**, selecione ABR ou uma qualidade fixa e clique em **Usar recorte**. O Runner verifica todos os objetos por HIT, tamanho e SHA-256. Em WAN a saída experimental fica bloqueada durante essa verificação e a reprodução. Se a verificação falhar ou o recorte vencer, prepare novamente. Com o cache confirmado, clique em **Reproduzir recorte**. Mova o controle de banda e clique em **Aplicar ao enlace**. Aguarde a confirmação do kernel. Para comparar, finalize o recorte e abra o mesmo material com outra qualidade.
+- **Cache.** Escolha o vídeo no player, abra **Eficiência do cache** e clique em **Solicitar e repetir**. O Runner lê duas vezes o primeiro segmento da representação exibida no painel. Na condição fria, o primeiro deve ser MISS e o segundo HIT. A e B exercitam o Origin direto e o Edge sem cache. D prepara o objeto antes das duas leituras. O painel mostra o tempo até o primeiro byte, tempo total e caminho de cada leitura. Use **Avançado** para protocolos com traces e vários segmentos.
+- **Clientes virtuais.** Escolha o vídeo, o Edge e ajuste o número de consumidores com **+** e **−**. No laboratório com Origin local, os mesmos controles podem redimensionar o grupo ativo. Com a VPS, o atalho mantém a quantidade escolhida durante a rodada e verifica o cache antes de iniciar a concorrência local. **Balanceamento** mantém a escolha de políticas e grupos automáticos.
 
 | Roteiro | O que variar | O que ler |
 |---|---|---|
@@ -26,7 +28,7 @@ O painel **Execução** mostra preparação, aquecimento, demanda e restauraçã
 
 Ao revisar **Streaming adaptativo**, confira a estimativa de playlists, segmentos por representação, bytes e tempo. O portal usa o catálogo existente e não consulta os objetos para estimar. O valor de tempo soma o espaçamento WAN e uma margem de 1 s por GET. Os manifestos confirmam os objetos antes de transferir os segmentos. O Runner apresenta contadores de preparação e de verificação, além do saldo da janela. Encurte o recorte ou selecione mídia com menos segmentos se o orçamento estiver apertado.
 
-Clique em **Reproduzir recorte** quando o cache estiver confirmado. O mesmo player HLS abre dentro do Laboratório, ao lado do buffer, da qualidade e da vazão. Em **Intervir na rede**, ajuste a banda e aguarde a confirmação do kernel. A ordem recebida, o perfil confirmado e a restauração aparecem no histórico. As alterações afetam exclusivamente o enlace de entrega do Edge usado pelo vídeo.
+Clique em **Reproduzir recorte** quando o cache estiver confirmado. O mesmo player HLS permanece em Streaming, ao lado do buffer, da qualidade e da vazão. Em **Intervir na rede**, ajuste a banda e aguarde a confirmação do kernel. A ordem recebida, o perfil confirmado e a restauração aparecem no histórico. As alterações afetam exclusivamente o enlace de entrega do Edge usado pelo vídeo.
 
 Latência, jitter e perda permitem edição durante rodadas exploratórias frias. Nos grupos exploratórios locais, reserve um teto acima do grupo inicial para usar os botões de adicionar e remover consumidores. As rodadas científicas mantêm o plano congelado. Os grupos WAN preservam a concorrência autorizada. Em Resultados, expanda **Recursos, diagnósticos e arquivos** para consultar CPU, memória e exportações.
 
@@ -44,9 +46,9 @@ D e R científicos aceitam até 8 clientes locais, 4 conexões do gerador e 10 r
 
 | Tempo | Demonstração |
 |---|---|
-| 0–3 min | Execute `./start.sh`, abra o portal e mostre o catálogo da VPS e uma reprodução curta. |
-| 3–8 min | Reproduza uma condição curta do roteiro de cache com a cota aprovada. Abra resultados comparáveis previamente salvos de A/B/C/D para explicar TTFB, MISS e HIT. |
-| 8–12 min | Configure a mesma publicação em ABR e qualidade fixa. Mostre uma rodada após aquecimento ou abra a exportação de uma rodada anterior validada. Compare o buffer e a representação apresentada. |
+| 0–3 min | Execute `./start.sh` antes da apresentação e prepare o recorte ABR. Abra o portal e mostre o catálogo e uma reprodução curta. |
+| 3–8 min | Use **Solicitar e repetir** em cache frio com a cota aprovada. Abra resultados comparáveis previamente salvos de A/B/C/D para explicar TTFB, MISS e HIT. |
+| 8–12 min | Abra o recorte preparado em ABR e ajuste a banda. Repita em qualidade fixa, usando o mesmo recorte. Compare o buffer e a representação apresentada. |
 | 12–16 min | Em Balanceamento, mostre grupos dirigidos e automáticos e compare as distribuições. Em Infraestrutura CDN, diferencie saúde Nginx de disponibilidade de entrega. |
 | 16–20 min | Mostre as filas restauradas, exporte resultados e execute `./stop.sh`. |
 

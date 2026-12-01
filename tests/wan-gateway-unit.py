@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
 from experiment import Runner
+from lab.contract import scenario, write_json
 from wan_gateway import ATTEMPTS, BUDGET, MARGIN, Ledger, PublicHTTPS, atomic, origin_host, window_limits
 
 
@@ -110,6 +111,83 @@ class Guard(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "confirmaram 9 objetos"):
                 Runner.prepare_player(exhausted, job, Path(tmp))
             self.assertEqual(warmed, {"master.m3u8", "360p/index.m3u8", "480p/index.m3u8"})
+
+    def test_prepared_plan_keeps_identity_and_checks_local_hits(self):
+        asset = {"media_id":"a"*32, "version":"b"*32, "edge":"edge-01", "play_seconds":8}
+        key = "c"*24
+        spec = {"schema_version":2, "environment":"wan", "condition":"D", "mode":"exploratory",
+                "browser":True, "browser_plan":{**asset,"quality":"480p"}, "prepared_id":key,
+                "load":{"schema_version":1, "name":"prepare", "seed":46, "groups":[],
+                        "global_limits":{"clients":1, "connections":1, "rps":1, "mib":16, "duration_s":18}}}
+        clean, _ = scenario(spec)
+        with self.assertRaises(ValueError):
+            scenario({**spec,"prepare_only":True})
+        with self.assertRaises(ValueError):
+            scenario({**spec,"prepared_id":"../" + key})
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            write_json(root/"workspace.json", {"version":1, "project":"minicdn-experiment-1234567890", "wan_origin":"https://origin.example.org"})
+            runner = Runner(root)
+            job = Mock(root=root)
+            job.spec = clean
+            history = runner.public/"runs"/key
+            (history/"r1").mkdir(parents=True)
+            current = root/"replay"
+            current.mkdir()
+            body = b"fixture"
+            obj = {"path":f'/videos/{asset["media_id"]}/{asset["version"]}/480p/segment00000.ts',
+                   "edge":"edge-01","phase":"warm","bytes":len(body),"sha256":sha256(body).hexdigest()}
+            write_json(history/"r1"/"warm.json",[obj,{**obj,"phase":"warm-verify","bytes":0}])
+            write_json(history/"state.json", {"state":"completed","prepared_id":key})
+            preparation = Mock(id=key, root=history)
+            preparation.spec = spec
+            runner.remember_preparation(preparation)
+            entry = runner.require_prepared(clean)
+            with self.assertRaisesRegex(ValueError, "incompatível"):
+                runner.require_prepared({**clean, "browser_plan":{**asset,"edge":"edge-02","quality":"auto"}})
+
+            def cached(*unused, digest, **kwargs):
+                digest.update(body)
+                return 200, {"x-cache-status":"HIT","x-request-id":"local"}, b"", len(body)
+
+            with patch("experiment.http_get", side_effect=cached) as request:
+                runner.reuse_player(job, current, entry)
+                self.assertEqual(request.call_count, 1)
+                self.assertEqual(loads((current/"warm.json").read_text())[0]["phase"], "reuse-verify")
+            with patch("experiment.http_get", return_value=(429, {}, b"", 0)):
+                with self.assertRaisesRegex(RuntimeError, "ausente ou alterado"):
+                    runner.reuse_player(job, current, entry)
+            self.assertFalse(runner.available_prepared())
+
+    def test_two_cache_reads_require_one_object_and_budget(self):
+        sample = {"media_id":"a"*32, "version":"b"*32, "edge":"edge-01","profile":"720p"}
+        spec = {"schema_version":2, "environment":"local", "condition":"C", "mode":"exploratory",
+                "object_demo":sample, "load":{"schema_version":1, "name":"cache", "seed":46, "groups":[],
+                    "global_limits":{"clients":1, "connections":1, "rps":1, "mib":1, "duration_s":30}}}
+        clean, budget = scenario(spec)
+        self.assertEqual(budget["request_attempts"], 2)
+        for value in ({**sample,"profile":"../"}, {**sample,"edge":"origin"}):
+            with self.assertRaises(ValueError):
+                scenario({**spec,"object_demo":value})
+        statuses = iter(["MISS","HIT"])
+        bodies = iter([b"same",b"same"])
+        paths = []
+        def fetch(port, uri, *, digest, first_byte, **unused):
+            self.assertEqual(port, 47181)
+            paths.append(uri)
+            first_byte()
+            body = next(bodies)
+            digest.update(body)
+            return 200, {"x-cache-status":next(statuses)}, b"", len(body)
+
+        with TemporaryDirectory() as temp, patch("experiment.http_get", side_effect=fetch):
+            job = Mock(state={"budget":budget})
+            job.spec = clean
+            Runner.demonstrate_object(Mock(wan=False, wan_status=lambda:None), job, Path(temp))
+            rows = loads((Path(temp)/"requests.json").read_text())
+            self.assertEqual(paths, [paths[0],paths[0]])
+            self.assertEqual([row["cache_status"] for row in rows], ["MISS","HIT"])
+            self.assertEqual(len({row["sha256"] for row in rows}), 1)
 
     def test_exact_https_authority(self):
         self.assertEqual(origin_host("https://origin.example.org"),"origin.example.org")

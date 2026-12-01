@@ -61,7 +61,7 @@ def supports_network(plan, capabilities):
 def scenario(raw):
     raw = deepcopy(raw)
     shape(raw, ("schema_version", "environment", "condition", "mode", "repetitions", "browser",
-                "network_plan", "load", "baseline_id", "browser_plan"),
+                "network_plan", "load", "baseline_id", "browser_plan", "prepare_only", "prepared_id", "object_demo"),
           ("schema_version", "environment", "condition", "mode", "load"))
     need(type(raw["schema_version"]) is int and raw["schema_version"] in (1, 2) and raw["environment"] in {"local", "wan"},
          "Ambiente ou schema desconhecido.")
@@ -72,6 +72,15 @@ def scenario(raw):
     browser = raw.setdefault("browser", False)
     need(type(browser) is bool, "O campo browser deve ser booleano.")
     need(mode != "scientific" or not browser, "Este protocolo científico reserva a demanda ao gerador.")
+    sample = raw.get("object_demo")
+    if sample is not None:
+        shape(sample, ("media_id", "version", "profile", "edge"), ("media_id", "version", "profile", "edge"))
+        need(raw["schema_version"] == 2 and mode == "exploratory" and not browser and condition != "R",
+             "A demonstração por objeto exige uma rodada exploratória A, B, C ou D.")
+        need(all(isinstance(sample[k], str) and re.fullmatch(r"[a-f0-9]{32}", sample[k])
+                 for k in ("media_id", "version")), "Publicação inválida.")
+        need(sample["profile"] in ("fixed","360p","480p","720p") and sample["edge"] in ("edge-01","edge-02"),
+             "Representação ou Edge inválidos.")
     playback = raw.get("browser_plan")
     if playback is not None:
         shape(playback, ("media_id", "version", "edge", "quality", "play_seconds"),
@@ -83,9 +92,17 @@ def scenario(raw):
         need(playback["edge"] in ("edge-01", "edge-02") and playback["quality"] in ("auto", "360p", "480p", "720p"),
              "Edge ou representação do player inválidos.")
         number(playback["play_seconds"], 8, 24, integer=True)
-    need(mode != "exploratory" or (repetitions == 1 and (condition != "D" or playback is not None)),
+    need(mode != "exploratory" or (repetitions == 1 and (condition != "D" or playback is not None or sample is not None)),
          "Exploração usa uma rodada A, B ou C. O aquecimento integral exige destinos congelados.")
     need(isinstance(raw.setdefault("network_plan", []), list), "network_plan deve ser uma lista.")
+    prepare_only, prepared_id = raw.get("prepare_only", False), raw.get("prepared_id")
+    need(type(prepare_only) is bool, "Preparação inválida.")
+    if prepare_only or prepared_id is not None:
+        need(playback is not None and not raw.get("baseline_id"), "O recorte preparado pertence ao experimento de vídeo.")
+        if prepare_only:
+            need(prepared_id is None and not raw["network_plan"], "A preparação do cache ocorre em baseline.")
+        else:
+            need(isinstance(prepared_id, str) and ID.fullmatch(prepared_id), "Identificador do recorte preparado inválido.")
     if condition == "R":
         need(mode == "scientific" and repetitions == 1 and not raw.get("baseline_id"),
              "R usa uma rodada científica, sem baseline A ou navegador.")
@@ -117,7 +134,10 @@ def scenario(raw):
              "R só aceita atraso estático bidirecional em um enlace de acesso.")
     retries = number(load.get("retries", 0), 0, 2, integer=True)
     groups = load["groups"]
-    need(isinstance(groups, list) and len(groups) <= 10 and (groups or browser), "Quantidade de grupos inválida.")
+    if sample is not None:
+        need(not groups and not raw["network_plan"] and retries == 0 and caps["connections"] == 1 and caps["clients"] == 1,
+             "O teste por objeto usa uma conexão, sem carga concorrente nem emulação.")
+    need(isinstance(groups, list) and len(groups) <= 10 and (groups or browser or sample is not None), "Quantidade de grupos inválida.")
     clients, objects = 0, 0
     for group in groups:
         validate_group(group)
@@ -151,6 +171,8 @@ def scenario(raw):
     rounds = repetitions
     byte_cap = caps["mib"] * rounds * 1024**2
     need(byte_cap <= 384 * 1024**2, "Orçamento total da campanha excedido.")
+    if sample is not None:
+        objects = 2
     demand_bound = 60 * 80 if mode == "exploratory" and groups and raw["environment"] == "local" else objects
     warm_mib, warm_seconds = (PLAYER_WARM_MIB, PLAYER_WARM_SECONDS) if playback else (64, 45)
     budget = {"clients": caps["clients"], "initial_clients": clients, "connections": caps["connections"],

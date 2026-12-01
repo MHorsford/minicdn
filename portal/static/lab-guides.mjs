@@ -50,11 +50,11 @@ export const guides = {
   },
 };
 
-export function unavailable(id, platform, assets) {
+export function unavailable(id, platform, assets, prepareOnly = false) {
   const lesson = guides[id];
   if (lesson.observeOnly) return null;
   if (!platform?.online) return "Aguardando o Runner local.";
-  if (lesson.network && !(platform.netem?.available && platform.netem?.baseline_verified)) return "O host ainda não confirmou suporte ao NetEm.";
+  if (lesson.network && !prepareOnly && !(platform.netem?.available && platform.netem?.baseline_verified)) return "O host ainda não confirmou suporte ao NetEm.";
   if (!assets.length) return id === "abr" ? "O catálogo precisa de uma publicação adaptativa." : "Aguardando o catálogo.";
   return null;
 }

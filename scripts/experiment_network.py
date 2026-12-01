@@ -41,6 +41,7 @@ class NetworkRound:
         self.overridden = False
         self.interventions = 0
         self.truncated = False
+        self.browser_ended = False
         self.restored = None
 
     def persist(self):
@@ -228,7 +229,8 @@ class NetworkRound:
 
     def cleanup(self):
         try:
-            self.restore("cancelled" if self.job.cancel.is_set() else "run-end")
+            reason = "cancelled" if self.job.cancel.is_set() else "browser-ended" if self.browser_ended else "run-end"
+            self.restore(reason)
             self.restored = not self.backend.state.exists()
             if not self.restored:
                 raise RuntimeError("Journal NetEm ainda presente.")

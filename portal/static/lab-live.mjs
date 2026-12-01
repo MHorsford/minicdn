@@ -96,9 +96,9 @@ export function showStages(run, window) {
   progress.setAttribute("aria-label", "Objetos preparados ou verificados");
   if (p.planned) {
     progress.max = p.planned;
-    progress.value = p.stage === "verify" ? p.verified : p.prepared;
+    progress.value = ["verify","revalidate","reused"].includes(p.stage) ? p.verified : p.prepared;
   }
-  const stages = {playlists:"Lendo playlists", segments:"Transferindo objetos", verify:"Confirmando HITs no Edge", verified:"Cache confirmado"};
+  const stages = {playlists:"Lendo playlists", segments:"Transferindo objetos", verify:"Confirmando HITs no Edge", verified:"Cache confirmado", revalidate:"Revalidando integridade local", reused:"Recorte revalidado"};
   card.replaceChildren(element("strong", stages[p.stage]), progress,
     element("p", number(p.prepared) + (p.planned == null ? "" : " de " + number(p.planned)) + " objetos preparados · " +
       number(p.verified) + " HITs verificados · " + number(mib(p.bytes), " MiB") + (p.latest ? " · " + p.latest : "")));

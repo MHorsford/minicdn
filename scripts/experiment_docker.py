@@ -18,14 +18,17 @@ PORTS = {"origin": 47080, "edge-01": 47181, "edge-02": 47182}
 BINDINGS = {8090, 47080, 47089, 47181, 47182}
 
 
-def http_get(port, path, *, method="GET", limit=1024*1024, digest=None, cancel=lambda: None, timeout=2):
+def http_get(port, path, *, method="GET", limit=1024*1024, digest=None, cancel=lambda: None, timeout=2, first_byte=None):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     buf = bytearray()
     size = 0
     try:
         connection.request(method, path)
         response = connection.getresponse()
-        while block := response.read(16384):
+        block = response.read(1 if first_byte is not None else 16384)
+        if block and first_byte is not None:
+            first_byte()
+        while block:
             cancel()
             size += len(block)
             if size > limit:
@@ -34,6 +37,7 @@ def http_get(port, path, *, method="GET", limit=1024*1024, digest=None, cancel=l
                 digest.update(block)
             else:
                 buf.extend(block)
+            block = response.read(16384)
         return response.status, dict((key.lower(), val) for key, val in response.getheaders()), bytes(buf), size
     finally:
         connection.close()

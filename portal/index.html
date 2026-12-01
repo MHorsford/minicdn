@@ -65,6 +65,30 @@
             <div class="presentation-cardhead"><h2 id="quick-title"></h2><button id="close-quick" class="icon quiet" type="button" aria-label="Fechar painel"><span data-icon="x"></span></button></div>
             <p id="quick-status" role="status"></p>
             <button class="quiet" id="quick-prepare" type="button" hidden>Preparar aula</button>
+            <div id="quick-prepared" hidden>
+              <label>Recorte preparado<select id="prepared-choice"></select></label>
+              <label>Qualidade HLS<select id="prepared-quality"></select></label>
+              <button id="prepared-open" type="button">Usar recorte</button>
+            </div>
+            <form id="quick-cache" class="live-interventions" hidden>
+              <p>Compare duas leituras do primeiro segmento da mesma representação.</p>
+              <div class="form-grid">
+                <label>Condição<select id="quick-cache-condition"><option value="C">Cache frio · MISS → HIT</option><option value="A">Origin direto</option><option value="B">Edge sem cache</option><option value="D">Cache aquecido</option></select></label>
+                <label id="quick-cache-edge-label">Edge<select id="quick-cache-edge"><option value="edge-01">Edge 01</option><option value="edge-02">Edge 02</option></select></label>
+              </div>
+              <p id="quick-cache-media" class="annotation"></p>
+              <button id="quick-cache-start" type="submit">Solicitar e repetir</button>
+            </form>
+            <form id="quick-clients" class="live-interventions" hidden>
+              <p id="quick-clients-description" class="annotation"></p>
+              <div class="actions">
+                <button id="quick-clients-less" class="quiet" type="button" aria-label="Remover consumidor">−</button>
+                <output id="quick-clients-count" aria-live="polite">2</output>
+                <button id="quick-clients-more" class="quiet" type="button" aria-label="Adicionar consumidor">+</button>
+                <label>Edge<select id="quick-clients-edge"><option value="edge-01">Edge 01</option><option value="edge-02">Edge 02</option></select></label>
+                <button id="quick-clients-start" type="submit">Iniciar consumidores</button>
+              </div>
+            </form>
             <div id="quick-live"></div>
             <div id="quick-plan"></div>
             <p id="quick-feedback" role="status"></p>
@@ -267,7 +291,7 @@
               <label id="live-jitter-field">Jitter (ms)<input id="live-jitter" type="number" min="0" max="300" value="0" required></label>
               <label id="live-loss-field">Perda (%)<input id="live-loss" type="number" min="0" max="10" step="0.1" value="0" required></label>
               <label>Limite de entrega (Mb/s)<input id="live-rate" type="number" min="0" max="100" placeholder="Sem limite"></label>
-              <label class="range-band">Banda (0 = sem limite)<input id="live-rate-slider" type="range" min="0" max="100" value="0"></label>
+              <label class="range-band">Banda (0 = sem limite)<input id="live-rate-slider" type="range" min="0" max="20" step="1" value="0"></label>
             </div>
             <div class="actions"><button id="live-apply" type="submit">Aplicar ao enlace</button><button id="live-reset" class="quiet" type="button">Restaurar baseline</button></div>
             <p id="live-network-feedback" role="status"></p>

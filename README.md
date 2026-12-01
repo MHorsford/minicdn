@@ -4,7 +4,7 @@ Ambiente local de vídeo sob demanda para Redes Multimídia (EN05228), FACOMP/UF
 
 ## Plataforma integrada com a VPS
 
-Execute `./start.sh` no Debian e abra o [portal](http://127.0.0.1:8090). O catálogo e o streaming usam o Origin da VPS por HTTPS. Em **Streaming**, escolha a mídia e clique no play do vídeo. A barra à direita abre os painéis de experimento ao lado do player. Use **Preparar aula** para preparar um recorte com a cota autorizada. Os grupos e o protocolo científico ficam em **Avançado**. Use `./stop.sh` para cancelar tarefas, restaurar as filas e parar a infraestrutura local. [Configuração e comandos](docs/wan-integration.md) [Roteiros guiados e leitura dos resultados](docs/experiment-lab.md#roteiros-guiados-no-portal-integrado)
+Execute `./start.sh` no Debian e abra o [portal](http://127.0.0.1:8090). O catálogo e o streaming usam o Origin da VPS por HTTPS. Em **Streaming**, escolha a mídia e clique no play do vídeo. A barra à direita abre os painéis de experimento ao lado do player. Antes da apresentação, use **Preparar aula** para aquecer o recorte ABR. Durante a demonstração, abra **Streaming adaptativo**, escolha a qualidade e use o recorte preparado no mesmo player. Os ícones **Eficiência do cache** e **Clientes virtuais** iniciam rodadas curtas na própria tela. O protocolo científico fica em **Avançado**. Use `./stop.sh` para cancelar tarefas, restaurar as filas e parar a infraestrutura local. [Configuração e comandos](docs/wan-integration.md) [Roteiros guiados e leitura dos resultados](docs/experiment-lab.md#roteiros-guiados-no-portal-integrado)
 
 ## Instalação da fixture local no Debian WSL2
 
