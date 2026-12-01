@@ -196,3 +196,12 @@ input[type=checkbox] { accent-color: var(--accent); }
   .presentation-layout { grid-template-columns: minmax(0,1fr); }
   .presentation-side { position: static; }
 }
+
+.server-indicator { margin-top: .65rem; padding: .7rem .85rem; border: 1px solid var(--border);
+  border-left: 3px solid var(--accent); border-radius: .5rem; background: #10202a; }
+.server-indicator > span { color: var(--muted); font-size: .77rem; }
+.server-indicator > strong { display: block; color: var(--accent); font-size: 1.27rem; }
+.server-indicator .annotation { margin: .16rem 0 0; overflow-wrap: anywhere; }
+.consumer-paths { display: flex; gap: .7rem; flex-wrap: wrap; margin: .7rem 0; }
+.consumer-paths > div { flex: 1 1 155px; border: 1px solid var(--border); border-radius: .5rem; padding: .65rem; }
+.consumer-paths strong { color: var(--accent); }

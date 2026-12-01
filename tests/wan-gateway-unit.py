@@ -213,24 +213,70 @@ class Guard(unittest.TestCase):
         self.assertIsNone(quick.network)
         runner.netem.reset.assert_called_once()
 
-    def test_quick_clients_do_not_start_unmetered_wan_demand(self):
+    def test_quick_clients_require_accounted_wan_and_share_existing_window(self):
         asset = {"media_id":"a"*32,"version":"b"*32,"profile":"fixed"}
         payload = {"destination":"edge-01","policy":"adaptive","asset":asset}
-        runner = Mock(wan="https://origin.example.org")
-        quick = Quick(runner)
+        runner = Mock(wan="https://origin.example.org", inventory={"edge_path":"https-direct"})
+        runner.wan_status.return_value = {"sealed":False}
         self.assertEqual(command({"op":"quick-clients","payload":{**payload,"count":8}})["payload"]["count"], 8)
         with self.assertRaises(ValueError):
             command({"op":"quick-clients","payload":{**payload,"count":9}})
-        with self.assertRaisesRegex(ValueError, "WAN"):
-            quick.set_clients({**payload,"count":1})
-        runner.pipe.call.assert_not_called()
-        runner.wan = None
-        runner.pipe.call.return_value = {"finalized":False}
-        quick.set_clients({**payload,"count":2})
-        engine = quick.engine
-        quick.set_clients({**payload,"count":1})
-        self.assertEqual(quick.engine,engine)
-        self.assertEqual([row.args[0] for row in runner.pipe.call.call_args_list], ["start","resize"])
+        with TemporaryDirectory() as tmp, patch("experiment_quick.quick_wan_limits",
+            return_value={"attempts":12,"mib":32,"window_s":60,"clients":2,"duration_s":20}):
+            runner.root = Path(tmp)
+            wan = runner.root/"wan"
+            wan.mkdir()
+            quick = Quick(runner)
+            runner.docker.metered = True
+            with self.assertRaisesRegex(ValueError, "HTTPS"):
+                quick.set_clients({**payload,"count":1})
+            runner.pipe.call.assert_not_called()
+            runner.docker.metered = False
+            runner.pipe.call.return_value = {"status":"preparing","finalized":False}
+            quick.set_clients({**payload,"count":2})
+            engine = quick.engine
+            self.assertEqual(loads(quick.admission.read_text())["run_id"], engine)
+            self.assertEqual(loads(quick.journal.read_text())["run_id"], engine)
+            self.assertTrue(runner.pipe.call.call_args.kwargs["payload"]["wan_quick"])
+            opened = (wan/"lease.json").read_text()
+            with self.assertRaisesRegex(ValueError, "até 2"):
+                quick.set_clients({**payload,"count":3})
+            result = quick.set_clients({**payload,"count":1})
+            self.assertEqual(result["target"],1)
+            self.assertEqual([row.args[0] for row in runner.pipe.call.call_args_list], ["start"])
+            runner.pipe.call.side_effect = [{"status":"running","groups":{"quick":{"configured":2}}},
+                                           {"status":"running","groups":{"quick":{"configured":1}}}]
+            quick.tick()
+            runner.pipe.call.side_effect = None
+            self.assertEqual(quick.clients["groups"]["quick"]["configured"],1)
+            self.assertEqual(quick.engine,engine)
+            self.assertEqual((wan/"lease.json").read_text(), opened)
+            runner.pipe.call.return_value = {"finalized":True}
+            quick.stop_clients()
+            self.assertFalse(quick.admission.exists())
+            self.assertFalse(quick.journal.exists())
+            self.assertEqual([row.args[0] for row in runner.pipe.call.call_args_list], ["start","status","resize","cancel"])
+
+    def test_quick_ceiling_rechecks_active_run_after_wait(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            now = time.time()
+            atomic(root/"lease.json", {"id":"test","opened":now,"deadline":now+720})
+            ledger = Ledger(root)
+            self.assertIsNone(ledger.admit(quick=True))
+            admission = {"run_id":"one","expires":now+30,"attempts":1,"mib":1}
+            atomic(root/"quick-active.json", admission)
+            ledger.status()["next"] = time.monotonic()+1
+            with patch("wan_gateway.time.sleep", side_effect=lambda _: atomic(root/"quick-active.json",
+                                                                              {**admission,"run_id":"two"})):
+                self.assertIsNone(ledger.admit(quick=True))
+            self.assertEqual(ledger.status()["attempts"], 0)
+            ledger.state["next"] = 0
+            reserved = ledger.admit(quick=True)
+            self.assertEqual(reserved, 1024**2-MARGIN)
+            ledger.finish(reserved, 512, 200)
+            self.assertIsNone(ledger.admit(quick=True))
+            self.assertEqual(ledger.status()["attempts"], 1)
 
     def test_exact_https_authority(self):
         self.assertEqual(origin_host("https://origin.example.org"),"origin.example.org")

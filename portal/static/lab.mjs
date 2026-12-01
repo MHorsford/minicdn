@@ -60,7 +60,7 @@ let lastQuickNetwork;
 const quickLinks = {"client-edge1":"client-edge-01", "client-edge2":"client-edge-02",
   "edge1-origin":"edge-01-origin", "edge2-origin":"edge-02-origin", "client-origin":"client-origin"};
 const quickEdges = {edge1:"edge-01", edge2:"edge-02", auto:"automatic"};
-const quickPolicies = {adaptive:"adaptive", latency:"least-latency", load:"least-load", "round-robin":"round-robin"};
+const quickPolicies = {adaptive:"adaptive", latency:"least-latency", load:"least-load", "round-robin":"round-robin", random:"random"};
 const networkTools = ["abr","band","lat","jit","loss","routing"];
 
 export function openQuick(key) {
@@ -94,7 +94,7 @@ export function setQuickPlayback(next) {
 
 function quickHelp() {
   if (networkTools.includes(quickTool) && quickTool !== "routing" && !platform?.netem?.available) return "Aguardando NetEm do laboratório.";
-  if (quickTool === "clients" && cfg.environment === "wan") return "Clientes rápidos disponíveis no Origin de laboratório. A WAN usa rodada contabilizada.";
+  if (quickTool === "clients") return "Os contadores mostram consumidores efetivamente ativos.";
   if (quickTool === "abr") {
     if (quickPlayback?.source === "origin" && cfg.environment === "wan") return "O Origin direto está fora do enlace local. Troque para um Edge para aplicar banda.";
     if (!quickPlayback) return "Dê play para aplicar banda ao caminho de entrega.";
@@ -112,13 +112,27 @@ function syncQuick() {
   const group = report?.groups?.quick;
   const video = $("video");
   const virtual = group?.active ?? (platform?.online && !report ? 0 : null);
-  const browserActive = !!quickPlayback && !video.paused && video.readyState >= 2;
+  const browserActive = !!quickPlayback && !video.paused && !video.ended;
+  const budget = platform?.quick?.wan_budget;
+  const routes = group?.routes ?? {};
+  drawConsumerPaths(browserActive ? quickPlayback.source : null, routes, current?.profile);
+  const lastReport = report ?? platform?.quick?.last_clients;
+  const http = Object.values(lastReport?.delivery ?? {}).reduce((counts, edge) => {
+    counts.hit += edge.cache?.HIT ?? 0;
+    counts.miss += edge.cache?.MISS ?? 0;
+    return counts;
+  }, {hit:0,miss:0});
   const cacheRun = quickRun === state?.id ? state : null;
   const samples = cacheRun?.live?.recent ?? [];
   const row = samples.at(-1);
   quick.update({
     cache:row?.cache_status ?? (row ? "Inconclusivo" : null), totalMs:row ? show(row.total_ms," ms") : null,
-    virtual, total:virtual === null ? null : virtual + Number(browserActive),
+    virtual, real:Number(browserActive), total:virtual === null ? null : virtual + Number(browserActive),
+    distribution:"Virtuais · Edge 01 " + (routes["edge-01"] ?? 0) + " · Edge 02 " + (routes["edge-02"] ?? 0) +
+      (lastReport ? " · HTTP " + http.hit + " HIT / " + http.miss + " MISS" : "") +
+      (platform?.quick?.error ? " · " + platform.quick.error : ""),
+    budget:budget ? (budget.window_left_s > 0 ? "WAN · " + budget.attempts_left + " tentativas · " +
+      show(budget.bytes_left/1048576," MiB") + " restantes" : "Teto WAN · " + budget.attempts + " tentativas · " + budget.mib + " MiB") : null,
     ...quickHealth,
   });
   syncQuickDemand();
@@ -144,12 +158,35 @@ function syncQuick() {
   }
 }
 
+function drawConsumerPaths(source, routes, profile) {
+  const panel = $("consumer-paths");
+  panel.replaceChildren(...[["origin","Origin"],["edge-01","Edge 01"],["edge-02","Edge 02"]].map(([id,label]) => {
+    const card = document.createElement("div");
+    const title = document.createElement("strong");
+    const count = document.createElement("p");
+    title.textContent = label;
+    count.textContent = "Player real " + Number(source === id) + " → " + label +
+      " · Virtuais " + (routes[id] ?? 0);
+    card.append(title,count);
+    return card;
+  }));
+  const shared = $("consumer-link");
+  const edge = source && source !== "origin" && profile?.link === "client-" + source;
+  const delivery = profile?.direction === "reverse" || profile?.direction === "both";
+  shared.hidden = !edge || !delivery || !profile?.rate_mbps || !(routes[source] > 0);
+  if (!shared.hidden) shared.textContent = "Player e gerador passam pela mesma fila · " + profileName(profile) + ". A vazão real aparece nas medições.";
+}
+
 function syncQuickDemand() {
   if (quickTool !== "clients") return;
   const group = platform?.quick?.clients?.groups?.quick;
-  if (!postingClients && !wantedClients) quick.update({count:group?.configured ?? 0});
-  const locked = !platform?.online || cfg.environment === "wan" || Boolean(platform?.active) || quickBusy;
-  for (const input of $("quick-controls").querySelectorAll("[data-count]")) input.disabled = locked;
+  if (!postingClients && !wantedClients) quick.update({count:platform?.quick?.target ?? group?.configured ?? 0});
+  const locked = !platform?.online || Boolean(platform?.active) || quickBusy;
+  const cap = platform?.quick?.wan_budget?.clients ?? 8;
+  const desired = Number($("quick-controls").querySelector("[data-count-view]")?.textContent);
+  for (const input of $("quick-controls").querySelectorAll("[data-count]")) {
+    input.disabled = locked || (input.dataset.count === "1" ? desired >= cap : desired <= 0);
+  }
 }
 
 function demonstrationAsset() {
@@ -237,11 +274,12 @@ async function changeQuickClients(parameters) {
       quick.setFeedback("Aguardando confirmação de " + desired.count + " cliente(s).");
       const result = await act(!desired.count ? {op:"quick-reset",payload:{tool:"clients",session:null}} :
         {op:"quick-clients",payload:{count:desired.count, destination:quickEdges[desired.edge],
-          policy:$("policy").value in policies && Object.values(quickPolicies).includes($("policy").value)
-            ? $("policy").value : "adaptive", asset}});
+          policy:quickPolicies[desired.policy] ?? "adaptive", asset}});
       const group = result.clients?.groups?.quick;
-      if (!wantedClients) quick.update({count:group?.configured ?? 0});
-      quick.setFeedback(desired.count ? (group?.configured ?? 0) + " cliente(s) confirmado(s) pelo gerador." : "Clientes rápidos encerrados.");
+      const target = result.target ?? group?.configured ?? 0;
+      if (!wantedClients) quick.update({count:target});
+      quick.setFeedback(desired.count ? target + " cliente(s) solicitado(s). Acompanhe o contador de ativos." :
+        "Clientes rápidos encerrados.");
     }
   } catch (error) {
     wantedClients = null;

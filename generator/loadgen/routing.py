@@ -61,7 +61,7 @@ class Routing:
                 await transport.rate(edge)
                 wire_started = time.monotonic()
                 async with transport.client.get(
-                    "http://" + ("edge1" if edge == "edge-01" else "edge2") + ":80/_diag/media",
+                    "http://" + ("edge1" if edge == "edge-01" else "edge2") + (":80/_diag/quick" if self.run.wan_quick else ":80/_diag/media"),
                     timeout=aiohttp.ClientTimeout(total=.8), allow_redirects=False, trace_request_ctx={},
                 ) as response:
                     ok = response.status == 200 and await response.content.read(64) == b"mini-cdn-diagnostic-v1\n"

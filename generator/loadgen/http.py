@@ -81,10 +81,11 @@ def require_lab():
 
 
 class Transport:
-    def __init__(self, scenario, write, started):
+    def __init__(self, scenario, write, started, *, wan_quick=False):
         self.scenario = scenario
         self.write = write
         self.started = started
+        self.wan_quick = wan_quick
         self.clock = asyncio.get_running_loop().time
         self.sems = {d: asyncio.Semaphore(scenario.cap(d).connections) for d in DESTS}
         self.used = Counter()
@@ -98,10 +99,13 @@ class Transport:
 
     async def __aenter__(self):
         require_lab()
+        headers = {"Accept-Encoding": "identity"}
+        if self.wan_quick:
+            headers["Origin"] = "http://127.0.0.1:8090"
         self.client = aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(limit=self.scenario.global_limits.connections, resolver=PinnedResolver()),
             trace_configs=[trace_config()], trust_env=False, auto_decompress=False,
-            cookie_jar=aiohttp.DummyCookieJar(), headers={"Accept-Encoding": "identity"},
+            cookie_jar=aiohttp.DummyCookieJar(), headers=headers,
             read_bufsize=16384,
         )
         # aiohttp 3.14.5 repete GET quando uma conexão persistente cai. O contrato

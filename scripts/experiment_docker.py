@@ -96,6 +96,10 @@ class Docker:
             outside_ips["wan"] = "10.229.45.3"
         if normal_wan:
             outside_ips.update(edge1="10.229.45.4", edge2="10.229.45.5")
+        media_ips = {"edge1":"10.229.44.3", "edge2":"10.229.44.4", "generator":"10.229.44.6",
+                     "portal":"10.229.44.7", "ingress":"10.229.44.8"}
+        if self.wan:
+            media_ips["wan"] = "10.229.44.2"
         found = {}
         for item in inspected:
             labels = item["Config"]["Labels"]
@@ -108,6 +112,8 @@ class Docker:
                 item["NetworkSettings"]["Networks"][INGRESS]["IPAddress"] != outside_ips[name]
             ):
                 raise ValueError("Contêiner conectado a uma rede inesperada.")
+            if name in media_ips and item["NetworkSettings"]["Networks"][NETWORK]["IPAddress"] != media_ips[name]:
+                raise ValueError("IP interno fora da topologia autorizada.")
             bindings = [bind for values in item["NetworkSettings"]["Ports"].values() if values for bind in values]
             if name == "ingress":
                 if len(bindings) != 5 or {int(bind["HostPort"]) for bind in bindings} != bindings_expected or any(
@@ -123,10 +129,15 @@ class Docker:
                     f"EDGE_ISOLATED_RUN={int(self.metered)}" not in env
                 ):
                     raise ValueError("Upstream fora do laboratório.")
+                if normal_wan and "EDGE_QUICK_WAN=1" not in env:
+                    raise ValueError("Saída contabilizada do gerador ausente no Edge.")
                 conf = self.dc("exec", "-T", name, "nginx", "-T", timeout=15).stdout
                 expected_probe = ("proxy_pass https://edge_origin_backend/healthz;" if normal_wan
                                   else 'set $probe_origin "http://origin";')
-                if f'set $edge_origin "{expected_upstream}";' not in conf or expected_probe not in conf:
+                if (f'set $edge_origin "{expected_upstream}";' not in conf or expected_probe not in conf or
+                        normal_wan and ('map "1:$remote_addr" $quick_wan_request' not in conf or
+                            any(line not in conf for line in ('"1:10.229.44.6" 1;', "server 10.229.44.2:80;",
+                                                              "1 http://quick_wan_gateway;", "proxy_pass $media_upstream;")))):
                     raise ValueError("Upstream efetivo fora do perfil selecionado.")
             if name == "wan" and "WAN_ORIGIN="+self.wan not in item["Config"]["Env"]:
                 raise ValueError("Saída WAN divergente.")

@@ -279,7 +279,7 @@ class Runner:
         return state
 
     def wan_open(self, requested=None):
-        if not self.wan or self.worker and self.worker.is_alive():
+        if not self.wan or self.quick.engine or self.worker and self.worker.is_alive():
             raise ValueError("Abra a janela WAN com o executor ocioso no perfil WAN.")
         self.inventory = self.docker.verify()
         file = self.root/"wan"/"lease.json"
@@ -1054,6 +1054,8 @@ class Runner:
             old_netem = (self.root / "netem" / "profile.json").exists()
             if (pending or old_netem) and not recovery:
                 raise ValueError("Há execução interrompida. Use serve --recover no mesmo workspace.")
+            previous_quick = read_json(self.quick.journal, {}) or read_json(self.quick.admission, {})
+            self.quick.close_admission()
             self.status(False)
             active = bool(self.docker.dc("ps", "-q").stdout.split())
             if active and not recovery:
@@ -1083,6 +1085,9 @@ class Runner:
                         if time.monotonic() > ready:
                             raise
                         time.sleep(.25)
+                if previous_quick and ID.fullmatch(previous_quick.get("run_id", "")):
+                    self.quick.engine = previous_quick["run_id"]
+                    self.quick.stop_clients()
                 if pending:
                     self.recover(pending)
                 if netem and self.wan:

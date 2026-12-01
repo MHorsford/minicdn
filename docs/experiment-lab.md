@@ -4,6 +4,8 @@ A 04.6 integra o portal, o Controller e o gerador em um perfil local. O Runner p
 
 ## Roteiros guiados no portal integrado
 
+Os painéis rápidos em Streaming permitem tocar a mídia publicada na VPS, adicionar clientes com **+**, retirá-los com **−** e compartilhar o limite de banda com o vídeo no mesmo Edge. Use **Restaurar** no painel para encerrar os virtuais. Nos ensaios rápidos o gerador recebe uma cota WAN automaticamente. Os roteiros com protocolo congelado e os recortes reaproveitáveis continuam em Avançado. [Operação e limites](wan-integration.md#clientes-rápidos-durante-a-reprodução)
+
 Abra o portal com `./start.sh`, selecione uma mídia em **Streaming** e dê play por um dos Edges. Os ícones da coluna direita abrem os componentes do pacote de painéis rápidos. Os ícones têm ajuda contextual ao passar o mouse. **Avançado** concentra os formulários de preparação, planejamento e grupos. **Resultados** mantém os arquivos de cada rodada.
 
 - **ABR, banda, latência, jitter e perda.** Escolha o preset ou ajuste o valor e clique em **Aplicar**. O Runner verifica o perfil no kernel. A intervenção do ABR fica no sentido Edge → navegador. Durante o uso HTTPS direto, só os enlaces locais Cliente–Edge estão disponíveis. Se estiver no Origin da VPS, use **Trocar para Edge 01** para abrir uma nova sessão explicitamente. O tratamento mantém a reprodução já iniciada pelo Edge. **Restaurar** retira o perfil desse painel. Há uma fila experimental ativa por vez. Uma nova aplicação substitui o perfil anterior. O perfil rápido tem validade de três minutos e, quando vinculado ao player, o fim da sessão solicita a restauração.

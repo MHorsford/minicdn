@@ -88,7 +88,7 @@ def make_plan(group, number, seed, library, selected_at=0):
 
 
 class Run:
-    def __init__(self, run_id, scenario, directory, trace=None, *, plan_only=False):
+    def __init__(self, run_id, scenario, directory, trace=None, *, plan_only=False, wan_quick=False):
         self.id = run_id
         self.scenario = scenario
         require_lab()
@@ -107,6 +107,7 @@ class Run:
             raise
         self.trace_in = trace
         self.plan_only = plan_only
+        self.wan_quick = wan_quick
         self.delivery = {}
         self.recent = deque(maxlen=48)
         self.finalized = False
@@ -166,7 +167,17 @@ class Run:
         for asset in spec.assets:
             key = asset_key(asset)
             if key not in self.library:
-                self.library[key] = await hls.inspect(asset,self.catalog,self.control)
+                if self.wan_quick:
+                    # As tuplas mídia/versão/perfil foram validadas na admissão.
+                    # Inspeciona o VOD real pelo próprio Edge sem uma cópia do catálogo.
+                    mode = "fixed" if asset.profile == "fixed" else "adaptive"
+                    manifest = "index.m3u8" if mode == "fixed" else "master.m3u8"
+                    library = {(asset.media_id, asset.version):
+                               (f"/videos/{asset.media_id}/{asset.version}/{manifest}", mode)}
+                    edge = "edge-01" if spec.destination == "automatic" else spec.destination
+                    self.library[key] = await hls.inspect(asset, library, lambda path: self.control(path, edge))
+                else:
+                    self.library[key] = await hls.inspect(asset,self.catalog,self.control)
 
     def add_initial(self, spec):
         self.groups[spec.id] = {"spec":spec,"target":spec.clients,"clients":{},"cohort":[],
@@ -226,7 +237,7 @@ class Run:
                     try:
                         await self.transport.get(destination, item["path"], context, expected_sha=item["expected_sha"])
                     except NetworkError as error:
-                        if (not route or moved or group.destination != "automatic" or
+                        if (self.wan_quick or not route or moved or group.destination != "automatic" or
                                 not (error.retry or str(error) == "http-404")):
                             raise
                         await self.routing.report(route, samples)
@@ -377,14 +388,14 @@ class Run:
         with (self.directory/"requests.jsonl").open("w",encoding="utf-8") as output:
             self.output=output
             async with AsyncExitStack() as stack:
-                self.transport = await stack.enter_async_context(Transport(self.scenario, self.record, self.started))
+                self.transport = await stack.enter_async_context(Transport(self.scenario, self.record, self.started, wan_quick=self.wan_quick))
                 try:
                     async with asyncio.timeout_at(self.started+self.scenario.global_limits.duration_s):
                         if any(group.destination == "automatic" for group in self.scenario.groups) and os.getenv("LOAD_CONTROLLER") != "1":
                             raise ValueError("O destino automatic requer o overlay local do Controller.")
                         if os.getenv("LOAD_CONTROLLER") == "1" and not self.plan_only:
                             self.routing = await stack.enter_async_context(Routing(self))
-                        self.catalog=await hls.catalogue(lambda path:self.control(path,"catalog"))
+                        self.catalog={} if self.wan_quick else await hls.catalogue(lambda path:self.control(path,"catalog"))
                         for spec in self.scenario.groups:
                             await self.prepare(spec)
                             self.add_initial(spec)

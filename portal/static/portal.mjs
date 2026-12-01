@@ -274,6 +274,7 @@ function finish(status, detail) {
   player.session.end(status, performance.now(), detail);
   activePlayer = null;
   setQuickPlayback(null);
+  renderServer(null);
   teardown(player);
   if (player.route) void release(player);
   if (player.session.fields.experiment_id) {
@@ -322,6 +323,23 @@ async function sendSamples(player) {
 async function release(player) {
   try { await sendSamples(player); } catch { /* A exportação retém as observações locais. */ }
   try { await control(leasePath(player.route), "DELETE", undefined, true); } catch { /* TTL encerra a reserva. */ }
+}
+
+function renderServer(player) {
+  const active = player?.ready;
+  const route = player?.route;
+  const source = player?.source;
+  $("server-current").textContent = active ? source.label : player ? "Conectando…" : "—";
+  const policy = route?.policy ?? "manual";
+  $("server-selection").textContent = active
+    ? (policy === "manual" ? "Seleção manual" : "Seleção automática · " + policies[policy])
+    : player ? "Preparando a sessão." : "Aguardando reprodução.";
+  $("server-reason").hidden = !active;
+  if (active) $("server-reason").textContent = route?.reason ?? "Fonte escolhida no player.";
+  $("server-reassignment").hidden = !active || !player.reassignment;
+  if (active && player.reassignment) {
+    $("server-reassignment").textContent = "Failover concluído · " + player.reassignment + " → " + source.label;
+  }
 }
 
 function routeMessage(route) {
@@ -433,8 +451,10 @@ function startPlayer(selected, source, session, route, reconnect, cachePolicy) {
     maxMaxBufferLength: 10, backBufferLength: 20, startFragPrefetch: false, startLevel: 0,
     startPosition: reconnect?.position ?? -1,
   });
-  const player = {item: selected, hls, session, fragment: null, route, reconnect, samples: [], ready: false};
+  const player = {item:selected, source, hls, session, fragment:null, route, reconnect, samples:[], ready:false,
+    reassignment:reconnect?.previous ?? null};
   activePlayer = player;
+  renderServer(player);
   setQuickPlayback({session:session.fields.session_id,source:source.id});
   $("idle").hidden = true;
   $("player-status").textContent = "Carregando de " + source.label + "…";
@@ -545,7 +565,7 @@ async function failover(player) {
     activePlayer = null;
     teardown(player);
     player.session.event("route_reassigned", {source_id: source.id, decision_id: route.decision_id, position_s: position});
-    startPlayer(player.item, source, player.session, route, {position, started}, cachePolicy);
+    startPlayer(player.item, source, player.session, route, {position, started, previous:player.source.label}, cachePolicy);
   } catch (error) {
     if (activePlayer === player) finish("error", error.message);
   }
@@ -561,6 +581,7 @@ video.addEventListener("playing", () => {
       actual_position_s: video.currentTime, recovery_ms: recovery, interruption_ms: recovery});
   }
   activePlayer.ready = true;
+  renderServer(activePlayer);
   activePlayer.session.playing(performance.now());
   $("player-status").textContent = "Reproduzindo.";
 });

@@ -201,3 +201,10 @@ Os manifestos ficam em memória somente na preparação e têm teto de 256 KiB c
 ## Perfil operacional WAN
 
 `scripts/platform.sh` supervisiona `scripts/experiment.py serve --recover`. `Docker.verify` verifica a topologia antes do tráfego. No uso normal, `compose.wan-normal.yml` restaura o HTTPS Nginx direto ao Origin. Uma rodada usa `Docker.switch_wan` para remover a rede externa dos Edges e encaminhar a demanda a `scripts/wan_gateway.py`. O gateway conserva o orçamento experimental. O catálogo, o corpus, o aquecimento e os HITs são diferenciados nos registros. [Percurso de uma requisição e funções](wan-integration.md)
+
+
+### Operação rápida de clientes pela VPS
+
+`Quick.set_clients` registra mídia, destino, política e quantidade desejada e usa a API existente do gerador. Enquanto `Run.prepare` lê as playlists HLS, os ajustes de quantidade ficam pendentes. `Quick.tick` aplica a alteração assim que o gerador fica pronto. O journal separa a propriedade do run da admissão WAN para permitir cancelamento e recuperação.
+
+O Nginx identifica o gerador pelo IP interno verificado. HIT usa o cache compartilhado do Edge. O upstream de MISS do gerador usa o gateway local com orçamento e autenticação por topologia. O player continua no caminho HTTPS direto. O NetEm classifica as duas entregas pela interface de saída do Edge, usando os destinos dos consumidores. [Operação e cotas](wan-integration.md#clientes-rápidos-durante-a-reprodução)

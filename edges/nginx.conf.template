@@ -8,6 +8,19 @@ upstream edge_origin_backend {
     keepalive_timeout 15s;
 }
 
+# O IP do gerador pertence à bridge interna. A rota não depende de cabeçalho do cliente.
+upstream quick_wan_gateway {
+    server 10.229.44.2:80;
+}
+map "${EDGE_QUICK_WAN}:$remote_addr" $quick_wan_request {
+    default "";
+    "1:10.229.44.6" 1;
+}
+map $quick_wan_request $media_upstream {
+    "" ${EDGE_UPSTREAM_SCHEME}://edge_origin_backend;
+    1 http://quick_wan_gateway;
+}
+
 proxy_cache_path /var/cache/nginx/hls levels=1:2 keys_zone=hls:10m
                  max_size=${EDGE_CACHE_SIZE} inactive=${EDGE_CACHE_INACTIVE} use_temp_path=off;
 
@@ -124,7 +137,7 @@ log_format edge_json escape=json
     '"upstream_status":"$upstream_status","upstream_connect_time_s":"$upstream_connect_time",'
     '"upstream_header_time_s":"$upstream_header_time","upstream_response_time_s":"$upstream_response_time",'
     '"upstream_bytes_received":"$upstream_bytes_received","upstream_response_length":"$upstream_response_length",'
-    '"browser_cache_policy":"$browser_cache_policy","upstream_addr":"$upstream_addr","client_protocol":"$server_protocol"}';
+    '"browser_cache_policy":"$browser_cache_policy","upstream_addr":"$upstream_addr","client_protocol":"$server_protocol","quick_wan":"$quick_wan_request"}';
 
 include /etc/nginx/lab-status/*.conf;
 
@@ -142,6 +155,14 @@ server {
         add_header Cache-Control no-store always;
         add_header X-Edge-ID ${EDGE_ID} always;
         return 200 "ok\n";
+    }
+
+    # Sonda local do gerador: verifica o enlace de acesso e não gera tráfego WAN.
+    location = /_diag/quick {
+        if ($quick_wan_request = "") { return 403; }
+        if ($invalid_method) { return 405; }
+        default_type text/plain;
+        return 200 "mini-cdn-diagnostic-v1\n";
     }
 
     location = /_diag/browser-cache {
@@ -182,7 +203,7 @@ server {
         include /etc/nginx/lab-log/*.conf;
         set $edge_origin "${EDGE_UPSTREAM}";
         # A URI original já passou pela igualdade request_uri/uri acima.
-        proxy_pass ${EDGE_UPSTREAM_SCHEME}://edge_origin_backend;
+        proxy_pass $media_upstream;
         proxy_http_version 1.1;
         proxy_connect_timeout 3s;
         proxy_send_timeout 15s;
@@ -209,6 +230,7 @@ server {
         proxy_set_header If-Match $http_if_match;
         proxy_set_header If-Unmodified-Since $http_if_unmodified_since;
         proxy_set_header X-Request-ID $request_id;
+        proxy_set_header X-MiniCDN-Quick $quick_wan_request;
         proxy_hide_header X-Request-ID;
         proxy_hide_header X-Cache-Status;
         proxy_hide_header X-Edge-ID;

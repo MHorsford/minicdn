@@ -26,6 +26,7 @@ class Start(Model):
     scenario: Scenario
     trace: list[dict] | None = Field(default=None, max_length=20)
     plan_only: bool = False
+    wan_quick: bool = False
 
 
 class Resize(Model):
@@ -60,14 +61,17 @@ def serve():
         conf = Start.model_validate(await request.json())
         if conf.run_id in runs:
             run = runs[conf.run_id]
-            if run.scenario != conf.scenario or run.trace_in != conf.trace or run.plan_only != conf.plan_only:
+            if run.scenario != conf.scenario or run.trace_in != conf.trace or run.plan_only != conf.plan_only or run.wan_quick != conf.wan_quick:
                 raise ValueError("ID já usado com outro cenário.")
             return web.json_response(run.snapshot())
         if any(opened(run) for run in runs.values()):
             raise ValueError("Uma execução por vez no gerador.")
         if (conf.trace is not None or conf.plan_only) and conf.scenario.mode != "frozen":
             raise ValueError("Trace e planejamento exigem modo congelado.")
-        run = Run(conf.run_id, conf.scenario, ROOT, conf.trace, plan_only=conf.plan_only)
+        if conf.wan_quick and (conf.scenario.mode != "exploratory" or conf.plan_only or
+                               any(group.destination == "origin" for group in conf.scenario.groups)):
+            raise ValueError("Clientes WAN rápidos usam somente Edges.")
+        run = Run(conf.run_id, conf.scenario, ROOT, conf.trace, plan_only=conf.plan_only, wan_quick=conf.wan_quick)
         runs[run.id]=run
         run.active_run=asyncio.create_task(run.execute())
         # Deixa o motor registrar a abertura antes de aceitar cancelamento por HTTP.

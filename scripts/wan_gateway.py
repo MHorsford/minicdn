@@ -171,11 +171,20 @@ class Ledger:
     def sealed(self):
         return (self.root/"sealed.json").is_file()
 
-    def admit(self):
+    def quick_ceiling(self, state, run):
+        active = read(self.root/"quick-active.json")
+        if not active or active["run_id"] != run or time.time() >= active["expires"]:
+            return None
+        return min(state["limits"]["attempts"], active["attempts"]), min(state["limits"]["mib"], active["mib"]) * MIB
+
+    def admit(self, *, quick=False):
         if self.sealed():
             return None
         state = self.status()
         if not state:
+            return None
+        active = read(self.root/"quick-active.json") if quick else None
+        if quick and not active:
             return None
         pause = state["next"]-time.monotonic()
         if pause > 0:
@@ -184,7 +193,10 @@ class Ledger:
         if (self.sealed() or self.status() is not state or state["attempts"] >= limits["attempts"]
                 or state["deadline"]-time.monotonic() < 4):
             return None
-        available = min(MAX_BODY, limits["mib"]*MIB-state["bytes"]-MARGIN)
+        ceilings = self.quick_ceiling(state, active["run_id"]) if quick else (limits["attempts"], limits["mib"]*MIB)
+        if not ceilings or state["attempts"] >= ceilings[0]:
+            return None
+        available = min(MAX_BODY, ceilings[1]-state["bytes"]-MARGIN)
         if available <= 0:
             return None
         state["pending"] = True
@@ -244,6 +256,9 @@ class Handler(BaseHTTPRequestHandler):
         peer = self.client_address[0]
         if peer not in PEERS or any(self.headers.get(k) for k in ("Authorization", "Cookie", "Transfer-Encoding", "Content-Length")):
             return self.reply(403)
+        quick = self.headers.get("X-MiniCDN-Quick") == "1"
+        if quick and not peer_is_edge(peer):
+            return self.reply(403)
         ledger = self.server.ledger
         path = self.path
         arrived = time.monotonic()
@@ -284,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if cached_catalog(60):
                 return
-            reserved = ledger.admit()
+            reserved = ledger.admit(quick=quick)
             if reserved is None:
                 return self.reply(412 if ledger.sealed() else 429)
             self.forward(reserved, catalog, time.monotonic()-arrived)
@@ -336,7 +351,7 @@ class Handler(BaseHTTPRequestHandler):
                 count = int(length or 0)
             if count < 0 or (not no_body and (count > reserved or catalog and count > 65536)):
                 raise ValueError("Corpo fora do limite.")
-            allow = ("Content-Type", "ETag", "Last-Modified", "Content-Range", "Accept-Ranges")
+            allow = ("Content-Type", "ETag", "Last-Modified", "Content-Range", "Accept-Ranges", "Vary")
             downstream = [(k, v) for k in allow if (v := response.getheader(k)) is not None]
             if self.client_address[0] in {"10.229.44.3", "10.229.44.4"} and (cache := response.getheader("Cache-Control")):
                 downstream.append(("Cache-Control", cache))

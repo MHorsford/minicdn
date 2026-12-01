@@ -3,6 +3,7 @@ x-normal-edge: &normal-edge
   environment:
     EDGE_UPSTREAM: ${WAN_ORIGIN}
     EDGE_ISOLATED_RUN: "0"
+    EDGE_QUICK_WAN: "1"
     EDGE_BROWSER_CACHE: inherit
 services:
   edge1:

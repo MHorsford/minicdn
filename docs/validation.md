@@ -589,3 +589,29 @@ Pelos botões de clientes, o gerador confirmou a sequência 1 → 2 → 1 → 0 
 Passaram 14 testes dirigidos em Python e a verificação de sintaxe dos módulos JavaScript alterados. A validação usa uma fixture local, com zero requisições à VPS. O ensaio pela integração do navegador expirou na abertura. A execução dirigida pelo Chrome local produziu as evidências acima. O uso dos painéis pela VPS e o aceite manual permanecem pendentes.
 
 Reprodução local. Inicie o workspace sintético com `python3 scripts/experiment.py serve "$LAB" --netem --recover`, abra o portal no Chrome, selecione a publicação adaptativa e inicie pelo Edge 01. No painel ABR, selecione 1,5 Mb/s, aplique, aguarde a confirmação e restaure sem encerrar o vídeo. Use os outros ícones após a confirmação do executor e restaure a fila antes do ensaio de cache.
+
+
+### Diagnóstico dirigido de jitter da 05.4
+
+Transferência TCP de 256 KiB, com o mesmo SHA-256 em todas as condições, em loopback de um contêiner isolado sem acesso à VPS. Aplicou-se NetEm com distribuição normal, fila de 1.000 pacotes e perda configurada em zero. A fila atuou sobre dados e ACKs no loopback. Uma única transferência por condição serve para identificar o mecanismo.
+
+| Atraso base / jitter | Tempo total | `TCPOFOQueue` | `RetransSegs` | Drops NetEm |
+|---|---:|---:|---:|---:|
+| 0 / 0 ms | 8,41 ms | 0 | 0 | 0 |
+| 50 / 0 ms | 605,21 ms | 0 | 0 | 0 |
+| 50 / 30 ms | 977,14 ms | 89 | 38 | 0 |
+| 100 / 0 ms | 1.203,32 ms | 0 | 1 | 0 |
+| 100 / 80 ms | 3.706,59 ms | 48 | 31 | 0 |
+
+O NetEm agenda cada liberação separadamente, o que pode inverter a ordem de pacotes quando há jitter. Os deltas TCP indicam que houve enfileiramento fora de ordem e retransmissões mesmo sem descartes observados na fila. O primeiro ensaio, com 2 MiB, expirou com 50/30 ms e foi preservado. A fila foi restaurada. Os números deste contraste isolado não atribuem causa única às interrupções do operador, que incluíam WAN, reprodução e buffer. O ABR e a configuração do player foram preservados. [Manual do NetEm](https://manpages.debian.org/unstable/iproute2/tc-netem.8.en.html)
+
+
+### Clientes virtuais rápidos na VPS
+
+Em 01/12/2026, o Chrome e o gerador usaram uma publicação real do catálogo HTTPS. O primeiro piloto confirmou mídia e um consumidor com HIT e MISS. A tentativa de adicionar o segundo antes da confirmação do grupo revelou um erro de sincronização. O executor agora guarda a quantidade solicitada e redimensiona o grupo quando o gerador fica pronto. Os testes do contrato cobrem essa transição, a recuperação e a recusa de saída não contabilizada.
+
+No segundo piloto autorizado, o Chrome mostrou **Edge 01 · Seleção manual**, startup de 1.929,4 ms e 28,56 s de posição de reprodução, em 360p fixo e sem interrupções observadas. Os botões rápidos confirmaram **1 → 2 → 1 → 0**. O Round Robin atribuiu um virtual a cada Edge. Até o encerramento, o gerador registrou 13 HITs no Edge 01 e seis MISS no Edge 02. Houve dois cancelamentos associados ao encerramento. O gateway registrou seis admissões e 1.383.982 bytes contabilizados. A cota de teste foi verificada no workspace, com limite superior conservador de 32 tentativas incluindo navegador, loopback e sondas.
+
+O NetEm confirmou 1,5 Mb/s no sentido Edge 01 → consumidores, em uma única classe para o ingresso do player e o gerador. A fila entregou 2.725.826 bytes, com zero drops. O buffer do player foi observado em 10,6 s antes do limite, 4,5 s sob o limite e 7,6 s após a retirada dos virtuais e restauração. Trata-se de uma trajetória funcional. A reprodução em 360p fixa permite verificar QoE e concorrência sem depender de trocas de representação. O efeito causal sobre o ABR sob concorrência continua sem comparação controlada. As trocas para 360p, 480p e retorno a 720p foram relatadas pelo operador em teste separado.
+
+Para reproduzir, suba com `./start.sh` e escolha um vídeo da VPS no Edge 01. Use **Clientes virtuais**, selecione **Automático** e **Round Robin**, use **+** duas vezes e confira os ativos. Em **Largura de banda**, aplique 1,5 Mb/s à entrega do player. Observe a fila e as rotas em **Infraestrutura CDN**. Reduza em **−**, encerre o restante em **Restaurar**, retire o limite de banda e finalize com `./stop.sh`. Respeite as cotas exibidas no painel. As evidências do segundo piloto ficam no repositório acadêmico.

@@ -97,6 +97,8 @@ Selecione vídeo, fonte e qualidade, inicie a sessão e exporte o JSON pelo hist
 
 ## Clientes virtuais
 
+Durante a reprodução, abra **Clientes virtuais** na barra do player. Escolha o Edge em que o vídeo está tocando para compartilhar o limite de banda ou escolha **Automático** e uma política para observar o roteamento. Use **+**, **−** e **Restaurar** para controlar os consumidores da mídia atual. O painel distingue o player real, os virtuais ativos e a distribuição observada. [Limites e funcionamento pela VPS](docs/wan-integration.md#clientes-rápidos-durante-a-reprodução)
+
 A 04.4 entrega um gerador HTTP assíncrono com CLI, API local e exportação de trace, CSV e JSON. Para repetir o ensaio isolado com mídia sintética:
 
 ~~~bash

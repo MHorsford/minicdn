@@ -39,6 +39,10 @@ case "${EDGE_BROWSER_CACHE:=inherit}" in inherit|no-store) ;; *) edge_config_err
 export EDGE_BROWSER_CACHE
 case "${EDGE_ISOLATED_RUN:=0}" in 0|1) ;; *) edge_config_error EDGE_ISOLATED_RUN ;; esac
 export EDGE_ISOLATED_RUN
+case "${EDGE_QUICK_WAN:=0}:$EDGE_UPSTREAM_SCHEME:$EDGE_ISOLATED_RUN" in
+    0:*|1:https:0) export EDGE_QUICK_WAN ;;
+    *) edge_config_error EDGE_QUICK_WAN ;;
+esac
 case "$EDGE_CACHE_LOCK" in on|off) ;; *) edge_config_error EDGE_CACHE_LOCK ;; esac
 case "$EDGE_CACHE_STALE" in
     strict) export EDGE_NGINX_STALE=off ;;

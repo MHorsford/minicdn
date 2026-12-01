@@ -233,7 +233,7 @@ def command(raw):
             shape(data, fields, fields)
             number(data["count"], 0, 8, integer=True)
             need(data["destination"] in ("automatic", "edge-01", "edge-02"), "Destino rápido inválido.")
-            need(data["policy"] in ("adaptive", "least-latency", "least-load", "round-robin"), "Política rápida inválida.")
+            need(data["policy"] in ("adaptive", "least-latency", "least-load", "round-robin", "random"), "Política rápida inválida.")
             validate_group({"id":"quick", "clients":1, "destination":data["destination"],
                             "workload":"paced", "assets":[data["asset"]]})
         else:

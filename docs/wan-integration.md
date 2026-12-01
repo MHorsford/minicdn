@@ -52,6 +52,27 @@ Em D, R e no roteiro ABR, o Runner espera a conclusão da última admissão apó
 
 Na WAN emulada, o sentido reverso Edge–Origin atua na fila local de saída do gateway para o Edge. Os caminhos cliente–Edge e cliente–gateway usam os IPs da bridge interna. O HTTPS gateway–VPS mantém as condições naturais da Internet. Perda e retransmissão em uma conexão TCP local não medem a perda do trecho WAN. O Runner verifica propriedade, endereços e namespaces antes de aplicar e restaurar. As configurações e contadores ficam nos resultados de cada execução.
 
+## Clientes rápidos durante a reprodução
+
+1. Dê play em Streaming e confira **Servidor conectado** no painel de métricas.
+2. Abra **Clientes virtuais** e pressione **+**. Os consumidores usam a publicação selecionada, com qualidade fixa no gerador. Escolha o mesmo Edge do player para demonstrar banda compartilhada ou **Automático** para comparar decisões do Controller.
+3. Em **Largura de banda**, escolha **Entrega do player atual**, aplique um limite e acompanhe separadamente a QoE do vídeo e as respostas HTTP dos virtuais. Abra **Infraestrutura CDN** para ver a distribuição efetiva e o enlace compartilhado.
+4. Use **−** para cancelar um consumidor ou **Restaurar** no painel de clientes para encerrar todos. Use **Restaurar tudo** para também retirar o tratamento de rede.
+
+O gerador e o ingresso do navegador estão na mesma classe da fila de saída do Edge para os consumidores. A cota é agregada nesse enlace. Consumidores direcionados ao outro Edge e o player em Origin direto ficam fora dessa fila. O cache do Nginx continua compartilhado entre o player e os virtuais no mesmo Edge. MISS, HIT e revalidação surgem do tráfego real. O grupo rápido abre sua admissão automaticamente e guarda a telemetria no workspace, em `quick-runs/`.
+
+Requisições do gerador são identificadas pelo IP verificado da bridge. Em caso de MISS, somente elas seguem para o gateway com cota. O player mantém o upstream HTTPS direto e o catálogo permanece acessível. O cache lock ainda pode fazer consumidores do mesmo objeto aguardar um preenchimento já em curso. Os logs do gateway separam a espera de admissão do tempo HTTPS. A saída tem uma conexão, um intervalo mínimo de dois segundos entre tentativas e zero retries. Um limite encerra novas consultas admitidas e não limpa o cache. Redimensionar o grupo não renova a janela.
+
+| Variável ao executar `./start.sh` | Padrão | Faixa |
+|---|---:|---:|
+| `MINICDN_QUICK_WAN_CLIENTS` | 4 virtuais | 1–8 |
+| `MINICDN_QUICK_WAN_ATTEMPTS` | 32 tentativas na janela | 1–48 |
+| `MINICDN_QUICK_WAN_MIB` | 48 MiB na janela | 1–120 |
+| `MINICDN_QUICK_WAN_WINDOW_S` | 720 s | 60–720 |
+| `MINICDN_QUICK_WAN_DURATION_S` | 120 s de demanda do grupo | 10–120 |
+
+O limite da sessão rápida cabe no orçamento já vigente. A saída WAN contabilizada fecha quando a sessão encerra, expira ou se recupera de uma interrupção. No caso de conflito de rotas ou cotas, encerre a sessão ativa primeiro. Os controles científicos continuam em Avançado.
+
 ## Reatribuição e telemetria
 
 Em sessões automáticas, o Controller aceita como evidência de falha um HTTP 502/503/504 recente no log do Edge atual, desde que o `X-Request-ID` e a publicação coincidam. Sondas e políticas existentes continuam válidas. O player preserva a posição na tentativa de retomada e registra a decisão ou a causa da recusa. Rotas manuais continuam explícitas.

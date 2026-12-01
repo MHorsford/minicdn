@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-12-01 — Clientes rápidos na VPS e servidor conectado
+
+- Habilita os botões de clientes rápidos para mídia da VPS, com cotas nos MISS do gerador e cache compartilhado por Edge.
+- Mostra o servidor, a política, o motivo da seleção, o failover confirmado e os consumidores efetivamente ativos.
+- Reusa a fila de entrega para demonstrar concorrência com o player e registra o diagnóstico de jitter e TCP.
+
 ## 2026-12-01 — Painéis rápidos da 05.4
 
 - Adota os componentes fornecidos para os painéis rápidos e mantém o planejamento científico em Avançado.

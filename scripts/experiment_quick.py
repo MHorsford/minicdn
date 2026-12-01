@@ -1,11 +1,28 @@
 """Intervenções locais e reversíveis fora do ciclo das campanhas."""
+import os
 import subprocess
 import time
 from uuid import uuid4
 
+from experiment_docker import Rejected
+from lab.contract import read_json, write_json
 from lab.netem_profile import Profile
+from wan_gateway import MIB
 
 ERRORS = (RuntimeError, OSError, ValueError, subprocess.SubprocessError)
+
+
+def quick_wan_limits():
+    limits = {}
+    for key, default, low, high in (
+        ("attempts", 32, 1, 48), ("mib", 48, 1, 120), ("window_s", 720, 60, 720),
+        ("clients", 4, 1, 8), ("duration_s", 120, 10, 120),
+    ):
+        value = int(os.getenv("MINICDN_QUICK_WAN_" + key.upper(), default))
+        if not low <= value <= high:
+            raise ValueError(f"Limite WAN rápido fora da faixa: {key}.")
+        limits[key] = value
+    return limits
 
 
 class Quick:
@@ -16,12 +33,21 @@ class Quick:
         self.network = None
         self.engine = None
         self.clients = None
+        self.target = 0
+        self.last_clients = None
+        self.wan_limits = quick_wan_limits() if runner.wan else None
         self.selection = None
         self.next_poll = 0.0
         self.error = None
 
     def snapshot(self):
-        return {"network": self.network, "clients": self.clients, "error": self.error}
+        wan = self.runner.wan_status() if self.wan_limits else None
+        budget = None if wan is None else {**self.wan_limits,
+            "attempts_left": max(0, min(wan["attempt_limit"], self.wan_limits["attempts"]) - wan["attempts"]),
+            "bytes_left": max(0, min(wan["byte_limit"], self.wan_limits["mib"] * MIB) - wan["bytes"]),
+            "window_left_s": wan["seconds_left"]}
+        return {"network":self.network, "clients":self.clients, "last_clients":self.last_clients,
+                "target":self.target, "error":self.error, "wan_budget":budget}
 
     def restore(self, tool="all", session=None, *, release=False):
         if not self.network or tool not in ("all", self.network["tool"]):
@@ -65,42 +91,99 @@ class Quick:
                         "expires_epoch": time.time() + profile.values["duration_s"]}
         return self.network
 
+    @property
+    def admission(self):
+        return self.runner.root/"wan"/"quick-active.json"
+
+    @property
+    def journal(self):
+        return self.runner.root/"quick-engine.json"
+
+    def arm_wan(self, engine):
+        runner = self.runner
+        if (runner.docker.metered or (runner.inventory or {}).get("edge_path") != "https-direct" or
+                runner.wan_status()["sealed"]):
+            raise ValueError("Clientes rápidos exigem o perfil HTTPS direto com o gateway disponível.")
+        now = time.time()
+        quota = self.wan_limits
+        lease_path = self.admission.with_name("lease.json")
+        lease = read_json(lease_path, {})
+        if now >= lease.get("deadline", 0):
+            window = {"attempts":quota["attempts"],"mib":quota["mib"],"seconds":quota["window_s"]}
+            write_json(lease_path, {"id":uuid4().hex,"opened":now,"deadline":now+window["seconds"],"limits":window})
+        write_json(self.admission, {"run_id":engine,"expires":now+quota["duration_s"],
+                                    "attempts":quota["attempts"],"mib":quota["mib"]})
+
+    def close_admission(self):
+        if self.wan_limits:
+            self.admission.unlink(missing_ok=True)
+
+    def resize_clients(self):
+        if self.clients and self.clients.get("status") == "running":
+            group = self.clients.get("groups", {}).get("quick", {})
+            if group.get("configured") != self.target:
+                self.clients = self.runner.pipe.call("resize", id=self.engine, group="quick",
+                                                     payload={"clients":self.target})
+
     def set_clients(self, data):
         runner = self.runner
         if not data["count"]:
             return self.stop_clients()
-        if runner.wan:
-            raise ValueError("Clientes rápidos exigem o Origin de laboratório. Na WAN use uma rodada com saída contabilizada.")
+        limit = self.wan_limits["clients"] if self.wan_limits else 8
+        duration = self.wan_limits["duration_s"] if self.wan_limits else 120
+        if data["count"] > limit:
+            raise ValueError(f"A operação permite até {limit} clientes rápidos.")
         if self.engine and self.clients and self.clients.get("finalized"):
             self.stop_clients()
         selection = {key: data[key] for key in ("destination", "policy", "asset")}
         if self.engine:
             if selection != self.selection:
                 raise ValueError("Restaure os clientes antes de mudar mídia, destino ou política.")
-            self.clients = runner.pipe.call("resize", id=self.engine, group="quick", payload={"clients":data["count"]})
+            self.target = data["count"]
+            self.resize_clients()
         else:
             engine = uuid4().hex[:24]
             scenario = {"schema_version":1, "name":"clientes-rapidos", "mode":"exploratory", "seed":46, "retries":0,
-                        "global_limits":{"clients":8,"connections":4,"rps":10,"mib":32,"duration_s":120},
+                        "timeout_s":12 if self.wan_limits else 4,
+                        "global_limits":{"clients":limit,"connections":4,"rps":10,"mib":64,"duration_s":duration},
                         "groups":[{"id":"quick","clients":data["count"],"destination":data["destination"],
                                    "policy":data["policy"],"assets":[data["asset"]],"workload":"paced",
-                                   "arrival":"simultaneous","duration_s":120,"max_requests":64}]}
-            self.clients = runner.pipe.call("start", payload={"run_id":engine,"scenario":scenario})
+                                   "arrival":"simultaneous","duration_s":duration,"max_requests":64}]}
+            if self.wan_limits:
+                self.arm_wan(engine)
             self.engine = engine
             self.selection = selection
-        return {"clients":self.clients}
+            self.target = data["count"]
+            try:
+                write_json(self.journal, {"run_id":engine})
+                self.clients = runner.pipe.call("start", payload={"run_id":engine,"scenario":scenario,
+                                                                 "wan_quick":bool(self.wan_limits)})
+            except ERRORS:
+                self.close_admission()
+                raise
+        return {"clients":self.clients, "target":self.target}
 
     def stop_clients(self):
+        self.close_admission()
+        self.target = 0
         if self.engine:
-            result = self.runner.pipe.call("cancel", id=self.engine)
-            directory = self.runner.root / "quick-runs" / self.engine
-            directory.mkdir(parents=True, exist_ok=True)
-            self.runner.collect_engine(self.engine, directory)
+            try:
+                result = self.runner.pipe.call("cancel", id=self.engine)
+            except Rejected as error:
+                if error.status != 404:
+                    raise
+                result = None
+            if result is not None:
+                directory = self.runner.root / "quick-runs" / self.engine
+                directory.mkdir(parents=True, exist_ok=True)
+                self.runner.collect_engine(self.engine, directory)
+                self.last_clients = result
+            self.journal.unlink(missing_ok=True)
             self.engine = self.selection = None
             self.clients = result
         if self.clients and self.clients.get("finalized"):
             self.clients = None
-        return {"clients":self.clients}
+        return {"clients":self.clients, "target":self.target}
 
     def tick(self):
         if self.expires is not None and time.monotonic() >= self.expires:
@@ -111,6 +194,12 @@ class Quick:
                 self.clients = self.runner.pipe.call("status", id=self.engine)
                 if self.clients.get("finalized"):
                     self.stop_clients()
+                else:
+                    self.resize_clients()
                 self.error = None
+            except Rejected as error:
+                if error.status == 404:
+                    self.stop_clients()
+                self.error = str(error)[:220]
             except ERRORS as error:
                 self.error = str(error)[:220]

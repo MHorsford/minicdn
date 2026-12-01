@@ -68,6 +68,13 @@
           <div id="quick-consent"></div>
           <section class="panel monitoring" aria-labelledby="metrics-title">
           <h2 id="metrics-title">Métricas da sessão</h2>
+          <section class="server-indicator" aria-labelledby="server-label">
+            <span id="server-label">Servidor atual</span>
+            <strong id="server-current">—</strong>
+            <p id="server-selection" class="annotation">Aguardando reprodução.</p>
+            <p id="server-reason" class="annotation" hidden></p>
+            <p id="server-reassignment" class="annotation" hidden></p>
+          </section>
           <dl class="metrics">
             <div><dt>Qualidade reproduzida</dt><dd id="presented">—</dd></div>
             <div><dt>Buffer contínuo</dt><dd id="buffer">—</dd></div>
@@ -120,6 +127,11 @@
       <header class="intro"><div><h1>Infraestrutura CDN</h1><p id="infra-status" role="status">Aguardando o Controller local.</p></div></header>
       <p id="infra-network" class="annotation" hidden></p>
       <div id="edge-cards" class="edge-cards"></div>
+      <section class="panel timeline" aria-labelledby="consumer-path-title">
+        <h2 id="consumer-path-title">Consumidores por servidor</h2>
+        <div id="consumer-paths" class="consumer-paths"></div>
+        <p id="consumer-link" class="annotation" hidden></p>
+      </section>
       <section class="panel timeline" aria-labelledby="decision-title">
         <h2 id="decision-title">Decisões de roteamento</h2>
         <ol id="decision-history" class="history-items"></ol>
