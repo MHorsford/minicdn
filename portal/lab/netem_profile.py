@@ -46,7 +46,9 @@ class Profile:
         if p["loss_pct"]:
             args += ["loss", "random", f'{p["loss_pct"]}%']
         if p["rate_mbps"]:
-            args += ["rate", f'{p["rate_mbps"]}mbit']
+            value = p["rate_mbps"]
+            rate = f"{int(value)}mbit" if value == int(value) else f"{round(value*1000)}kbit"
+            args += ["rate", rate]
         if p["seed"] is not None:
             args += ["seed", str(p["seed"])]
         return args
@@ -77,16 +79,20 @@ def validate_profile(p):
             or p["distribution"] not in ("uniform", "normal")):
         raise ValueError("Enlace, direção ou distribuição desconhecidos.")
     for field, low, high in (("delay_ms", 0, 1000), ("jitter_ms", 0, 300), ("loss_pct", 0, 10),
-                             ("duration_s", 1, 180), ("offset_s", 0, 120)):
+                             ("duration_s", 1, 180), ("rate_mbps", .5, 100), ("offset_s", 0, 120)):
         value = p[field]
+        if field == "rate_mbps" and value is None:
+            continue
         if type(value) not in (int, float) or not low <= value <= high:
             raise ValueError(f"{field} fora da faixa {low}–{high}.")
-    for field, low, high in (("queue_packets", 20, 10000), ("rate_mbps", 1, 100), ("seed", 0, 2**32-1)):
+    for field, low, high in (("queue_packets", 20, 10000), ("seed", 0, 2**32-1)):
         value = p[field]
-        if value is None and field in ("rate_mbps", "seed"):
+        if value is None and field == "seed":
             continue
         if type(value) is not int or not low <= value <= high:
             raise ValueError(f"{field} fora da faixa {low}–{high}.")
+    if p["rate_mbps"] is not None and not math.isclose(p["rate_mbps"]*1000, round(p["rate_mbps"]*1000)):
+        raise ValueError("A taxa precisa ser representável em kbit/s.")
     if p["jitter_ms"] > p["delay_ms"] or (not p["jitter_ms"] and p["distribution"] != "uniform"):
         raise ValueError("A distribuição de jitter requer atraso base coerente.")
     if p["seed"] is not None and not (p["jitter_ms"] or p["loss_pct"]):

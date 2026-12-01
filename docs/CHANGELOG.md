@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-12-01 — Painéis rápidos da 05.4
+
+- Adota os componentes fornecidos para os painéis rápidos e mantém o planejamento científico em Avançado.
+- Aplica perfis reversíveis nos enlaces locais dos Edges durante reprodução regular, com confirmação no kernel e preparação opcional.
+- Serializa o ajuste de clientes do laboratório e mantém o orçamento WAN nos experimentos com acesso à VPS.
+
 ## 2026-11-30 — Interface da 05.4, segunda etapa
 
 - Separa a preparação do recorte ABR de sua reprodução. O Runner permite reaproveitar o cache experimental após revalidar os objetos.

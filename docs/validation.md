@@ -575,3 +575,17 @@ O reteste do cache frio pelo ícone lateral exibiu MISS e o gráfico TTFB na pr�
 - **Origin da VPS — NÃO EXECUTADO.** A janela registrada havia encerrado. O orçamento consumido na VPS nesta etapa foi de zero tentativas e zero bytes. A validação integrada WAN e o aceite manual continuam pendentes.
 
 Comandos de regressão. `python3 tests/wan-gateway-unit.py`, `python3 tests/network-campaign-unit.py` e `node --test tests/lab-guides-unit.mjs tests/portal-unit.mjs`.
+
+### Painéis rápidos da 05.4
+
+Ensaio dirigido em 01/12/2026, no Debian WSL2 com Docker Engine 29.9.3, Origin sintético isolado e Chrome em viewport de 1.450 px. O CSS confere byte a byte com o pacote. A interface apresentou um vídeo, os dez ícones fornecidos, controles e métricas simultaneamente visíveis e ausência de rolagem horizontal no painel.
+
+Com o vídeo adaptativo no Edge 01 e sem preparar recorte, o botão de banda confirmou 1,5 Mb/s no kernel. A reprodução avançou de 0,40 s para 6,83 s até a confirmação. A fila NetEm entregou 2.641.645 bytes e 1.763 pacotes antes da restauração. O portal observou 1,4 Mb/s úteis e 3,9 s de buffer a 14,14 s de reprodução. O vídeo apresentou 720p durante a intervenção e 480p na observação após a restauração, aos 20,93 s. Esse ensaio demonstra intervenção e continuidade na mesma sessão. A comparação causal entre qualidades exige condições controladas.
+
+O Chrome confirmou atraso de 50 ms por sentido. Em uma sessão seguinte, o botão também confirmou jitter de 10 ms sobre base de 50 ms, perda de 1% e restauração. Os valores representam perfis verificados no kernel. Os contadores observados ficam nas evidências.
+
+Pelos botões de clientes, o gerador confirmou a sequência 1 → 2 → 1 → 0 durante reprodução. A execução encerrada registrou dez tentativas bem-sucedidas. A tentativa anterior, encerrada após o prazo da automação, registrou 42 respostas bem-sucedidas e um erro em 43 tentativas. Em Cache, os dois GETs do mesmo segmento retornaram HTTP 200, 996.964 bytes e SHA-256 idêntico. A interface mostrou MISS e HIT, com tempos totais de 22,18 ms e 37,48 ms neste par. O par serve como teste funcional. A rota automática seguinte usou Menor Latência e escolheu o Edge 01. Disponibilidade exibiu os dois processos Nginx como disponíveis.
+
+Passaram 14 testes dirigidos em Python e a verificação de sintaxe dos módulos JavaScript alterados. A validação usa uma fixture local, com zero requisições à VPS. O ensaio pela integração do navegador expirou na abertura. A execução dirigida pelo Chrome local produziu as evidências acima. O uso dos painéis pela VPS e o aceite manual permanecem pendentes.
+
+Reprodução local. Inicie o workspace sintético com `python3 scripts/experiment.py serve "$LAB" --netem --recover`, abra o portal no Chrome, selecione a publicação adaptativa e inicie pelo Edge 01. No painel ABR, selecione 1,5 Mb/s, aplique, aguarde a confirmação e restaure sem encerrar o vídeo. Use os outros ícones após a confirmação do executor e restaure a fila antes do ensaio de cache.

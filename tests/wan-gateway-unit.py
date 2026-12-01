@@ -10,7 +10,9 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
 from experiment import Runner
-from lab.contract import scenario, write_json
+from lab.contract import command, scenario, write_json
+from lab.netem_profile import validate_profile
+from experiment_quick import Quick
 from wan_gateway import ATTEMPTS, BUDGET, MARGIN, Ledger, PublicHTTPS, atomic, origin_host, window_limits
 
 
@@ -188,6 +190,47 @@ class Guard(unittest.TestCase):
             self.assertEqual(paths, [paths[0],paths[0]])
             self.assertEqual([row["cache_status"] for row in rows], ["MISS","HIT"])
             self.assertEqual(len({row["sha256"] for row in rows}), 1)
+
+    def test_quick_rate_supports_fractional_bandwidth_and_session_release(self):
+        profile = {"schema_version":1,"link":"client-edge-01","direction":"reverse",
+                   "delay_ms":0,"jitter_ms":0,"distribution":"uniform","loss_pct":0,"rate_mbps":1.5,
+                   "queue_packets":1000,"duration_s":180,"offset_s":0,"seed":None}
+        operation = {"op":"quick-network", "payload":{"tool":"abr","session":"a"*32,"profile":profile}}
+        self.assertEqual(command(operation), operation)
+        parsed = validate_profile(profile)
+        self.assertEqual(parsed.netem()[-2:], ["rate","1500kbit"])
+        self.assertTrue(parsed.verify_options({"limit":1000,"rate":{"rate":187500}}))
+        runner = Mock(wan="https://origin.example.org", capabilities={"baseline_verified":True})
+        runner.netem.reset.return_value = {"restored":True}
+        quick = Quick(runner)
+        quick.apply(operation["payload"])
+        with self.assertRaisesRegex(ValueError, "interface|bridge"):
+            quick.apply({**operation["payload"], "profile":{**profile,"link":"client-origin"}})
+        quick.restore("lat")
+        quick.restore("all","b"*32,release=True)
+        runner.netem.reset.assert_not_called()
+        quick.restore("all","a"*32,release=True)
+        self.assertIsNone(quick.network)
+        runner.netem.reset.assert_called_once()
+
+    def test_quick_clients_do_not_start_unmetered_wan_demand(self):
+        asset = {"media_id":"a"*32,"version":"b"*32,"profile":"fixed"}
+        payload = {"destination":"edge-01","policy":"adaptive","asset":asset}
+        runner = Mock(wan="https://origin.example.org")
+        quick = Quick(runner)
+        self.assertEqual(command({"op":"quick-clients","payload":{**payload,"count":8}})["payload"]["count"], 8)
+        with self.assertRaises(ValueError):
+            command({"op":"quick-clients","payload":{**payload,"count":9}})
+        with self.assertRaisesRegex(ValueError, "WAN"):
+            quick.set_clients({**payload,"count":1})
+        runner.pipe.call.assert_not_called()
+        runner.wan = None
+        runner.pipe.call.return_value = {"finalized":False}
+        quick.set_clients({**payload,"count":2})
+        engine = quick.engine
+        quick.set_clients({**payload,"count":1})
+        self.assertEqual(quick.engine,engine)
+        self.assertEqual([row.args[0] for row in runner.pipe.call.call_args_list], ["start","resize"])
 
     def test_exact_https_authority(self):
         self.assertEqual(origin_host("https://origin.example.org"),"origin.example.org")

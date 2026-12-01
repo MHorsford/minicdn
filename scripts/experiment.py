@@ -28,6 +28,7 @@ from lab.contract import (
 from experiment_docker import Docker, PORTS, Pipe, Rejected, http_get
 from experiment_records import MEDIA, attribution, corpus, offload, server_logs, utc
 from experiment_network import NetworkRound
+from experiment_quick import Quick
 from netem.lab import Lab
 from wan_gateway import INTERVAL, MARGIN, MAX_BODY, MIB, WAN_DEFAULT, WAN_MAX, origin_host, window_limits
 
@@ -129,6 +130,7 @@ class Runner:
         self.prepared_file = self.root / "prepared-player.json"
         self.prepared_scope = sha256(str(self.wan or self.fixture).encode()).hexdigest()
         self.prepared = read_json(self.prepared_file, [])
+        self.quick = Quick(self)
 
     def apply_cache(self, zone, *, reuse=False, prepare=False):
         if reuse and (not re.fullmatch(r"lab_[a-f0-9]{24}_1", zone) or any(
@@ -338,6 +340,7 @@ class Runner:
                     "prepared": [{k:row[k] for k in ("id","expires","plan","objects","bytes")}
                                  for row in self.available_prepared()],
                     "cache_modes": self.cache_state, "inventory": self.inventory, "netem": self.capabilities,
+                    "quick": self.quick.snapshot(),
                     "active": None if not active else {"id": active["id"], "state": active["state"],
                                                         "mode": active["mode"], "browser_allowed": active["browser_allowed"],
                                                         "browser_plan": self.job.spec.get("browser_plan"), "prepared_id": self.job.spec.get("prepared_id"),
@@ -792,6 +795,10 @@ class Runner:
                 if job.spec.get("prepared_id"):
                     # Bloqueia no gateway antes de conectar os Edges de ensaio.
                     write_json(self.root/"wan/sealed.json", {"run_id":job.id, "utc":utc()})
+                if self.netem:
+                    errors = self.netem.stop_helpers()
+                    if errors:
+                        raise RuntimeError(f"Auxiliares do uso normal ainda ativos: {errors}")
                 wan_switch_started = True
                 self.inventory = self.docker.switch_wan(metered=True)
                 job.log("wan_path", mode="metered", topology=self.inventory)
@@ -823,6 +830,8 @@ class Runner:
                     (self.root/"wan/sealed.json").unlink(missing_ok=True)
                     self.cache_state = {"edge-01": "hls", "edge-02": "hls"}
                     job.log("wan_path", mode="https-direct", topology=self.inventory)
+                    if self.netem:
+                        self.attach_direct_netem()
                 elif not self.wan:
                     self.apply_cache("hls")
                 restored = True
@@ -856,6 +865,21 @@ class Runner:
         op = data["op"]
         if op == "wan-open":
             return self.wan_open(data.get("payload"))
+        if op.startswith("quick-"):
+            payload = data["payload"]
+            if op == "quick-release":
+                self.quick.restore("all", payload["session"], release=True)
+                return self.quick.snapshot()
+            if self.worker and self.worker.is_alive():
+                raise ValueError("O Runner está executando uma rodada. Use os controles da rodada exploratória.")
+            if op == "quick-network":
+                return {"network": self.quick.apply(payload)}
+            if op == "quick-clients":
+                return self.quick.set_clients(payload)
+            self.quick.restore(payload["tool"])
+            if payload["tool"] in ("all", "clients"):
+                self.quick.stop_clients()
+            return self.quick.snapshot()
         if op == "submit":
             if data["scenario"]["environment"] != self.environment:
                 raise ValueError("Cenário de outro ambiente.")
@@ -865,6 +889,8 @@ class Runner:
                 raise ValueError("Abra uma janela WAN antes de executar.")
             if self.worker and self.worker.is_alive():
                 raise ValueError("Já existe execução no laboratório.")
+            if self.quick.network or self.quick.engine:
+                raise ValueError("Restaure a rede e encerre os clientes rápidos antes da rodada.")
             supports_network(data["scenario"]["network_plan"], self.capabilities)
             self.job = Job(self.root, data["scenario"])
             self.worker = threading.Thread(target=self.run_job, args=(self.job,))
@@ -993,10 +1019,21 @@ class Runner:
             ids["origin"] = ids.pop("wan")
         self.netem.attach(ids, str(self.fixture))
 
+    def attach_direct_netem(self):
+        self.netem = Lab(self.netem.work, project=self.docker.project, wan=True, wan_direct=True)
+        try:
+            self.attach_netem()
+        except ERRORS as error:
+            self.capabilities = {"available":False, "baseline_verified":False, "reason":note(error)}
+            self.netem.stop_helpers()
+            print("NetEm indisponível no acesso local aos Edges.", file=sys.stderr, flush=True)
+
     def setup_netem(self, active):
         work = self.root / "netem"
         work.mkdir(mode=0o700, exist_ok=True)
-        self.netem = Lab(work, project=self.docker.project, wan=bool(self.wan))
+        journal = read_json(work / "profile.json", {})
+        direct = bool(self.wan and journal.get("owner", "").startswith("quick-"))
+        self.netem = Lab(work, project=self.docker.project, wan=bool(self.wan), wan_direct=direct)
         if active and self.netem.state.exists():
             # Reutiliza o journal e os namespaces que sobreviveram ao SIGKILL.
             self.netem.reset()
@@ -1051,6 +1088,7 @@ class Runner:
                 if netem and self.wan:
                     try:
                         self.capabilities = self.netem.capabilities(attached=False)
+                        self.attach_direct_netem()
                     except ERRORS as error:
                         self.capabilities["reason"] = note(error)
                         self.netem = None
@@ -1062,12 +1100,15 @@ class Runner:
                 while not self.stop_flag.is_set():
                     self.status()
                     self.drain()
+                    self.quick.tick()
                     self.stop_flag.wait(.2)
             finally:
                 try:
                     if self.worker and self.worker.is_alive():
                         self.job.cancel.set()
                         self.worker.join()
+                    self.quick.restore()
+                    self.quick.stop_clients()
                     self.status(False)
                     if self.pipe:
                         self.pipe.close()

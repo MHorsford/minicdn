@@ -47,68 +47,262 @@ let editedNetworkRun;
 let pendingNetwork;
 let quickKey;
 let preparedSignature;
-let quickClients = 2;
-
-const tools = {
-  abr:["video","Streaming adaptativo","abr"], bandwidth:["gauge","Largura de banda","bandwidth"],
-  latency:["timer","Latência","latency"], jitter:["activity","Jitter","impairments","jitter"],
-  loss:["loss","Perda de pacotes","impairments","loss"], clients:["users","Clientes virtuais"],
-  routing:["network","Balanceamento","routing"], cache:["database","Eficiência do cache","cache"],
-  availability:["shield","Disponibilidade","availability"], restore:["reset","Restaurar tudo"],
-  prepare:["package","Preparar aula","abr"], advanced:["settings","Configuração avançada"],
-};
+let quick;
+let quickTool;
+let quickPlayback;
+let quickBusy = false;
+let quickRun;
+let wantedClients;
+let postingClients = false;
+let quickHealth = {};
+let previousRouting;
+let lastQuickNetwork;
+const quickLinks = {"client-edge1":"client-edge-01", "client-edge2":"client-edge-02",
+  "edge1-origin":"edge-01-origin", "edge2-origin":"edge-02-origin", "client-origin":"client-origin"};
+const quickEdges = {edge1:"edge-01", edge2:"edge-02", auto:"automatic"};
+const quickPolicies = {adaptive:"adaptive", latency:"least-latency", load:"least-load", "round-robin":"round-robin"};
+const networkTools = ["abr","band","lat","jit","loss","routing"];
 
 export function openQuick(key) {
-  const tool = tools[key];
-  if (!tool || !$("quick-restore")) return;
-  if (quickKey !== key) wanReview = false;
-  quickKey = key;
-  $("experiment-panel").dataset.tool = key;
-  $("experiment-panel").hidden = false;
-  $("quick-title").textContent = tool[1];
-  $("quick-feedback").textContent = "";
-  const configure = !platform?.active;
-  const laboratory = $("laboratorio");
-  const clients = $("clientes");
-  if (configure && tool[2]) selectGuide(tool[2], tool[3]);
-  if (key === "advanced" && $("guide-cards").lastElementChild) $("guide-cards").lastElementChild.click();
-  clients.hidden = key !== "advanced";
-  laboratory.hidden = key === "clients" || key === "restore";
-  showWanConsent();
-  liveGuide();
+  if (!$("advanced-drawer")) return;
+  if (key === "prepare") {
+    quickKey = "prepare";
+    selectGuide("abr");
+  } else {
+    quickKey = "advanced";
+  }
+  $("advanced-drawer").hidden = false;
+  $("laboratorio").hidden = false;
+  $("clientes").hidden = key === "prepare";
+  $("advanced-drawer").scrollIntoView({block:"start"});
+  syncQuick();
+}
+
+export function setQuickPlayback(next) {
+  const previous = quickPlayback;
+  quickPlayback = next;
+  if (previous && (!next || previous.session !== next.session || previous.source !== next.source)) {
+    if (platform?.quick?.network?.session === previous.session) {
+      void act({op:"quick-release", payload:{tool:"all",session:previous.session}}).catch(error => {
+        quick?.setFeedback(error.message);
+      });
+    }
+  }
+  if (quickTool === "abr") quick?.setFeedback(quickHelp());
+  syncQuick();
+}
+
+function quickHelp() {
+  if (networkTools.includes(quickTool) && quickTool !== "routing" && !platform?.netem?.available) return "Aguardando NetEm do laboratório.";
+  if (quickTool === "clients" && cfg.environment === "wan") return "Clientes rápidos disponíveis no Origin de laboratório. A WAN usa rodada contabilizada.";
+  if (quickTool === "abr") {
+    if (quickPlayback?.source === "origin" && cfg.environment === "wan") return "O Origin direto está fora do enlace local. Troque para um Edge para aplicar banda.";
+    if (!quickPlayback) return "Dê play para aplicar banda ao caminho de entrega.";
+  }
+  const network = platform?.quick?.network;
+  if (network) return "Confirmado no kernel · " + profileName(network.profile);
+  return quickTool === "cache" ? "Solicite duas vezes o primeiro segmento da mídia selecionada." : "Aguardando comando.";
 }
 
 function syncQuick() {
-  if (!quickKey) return;
+  if (!quick) return;
   const active = platform?.active;
-  const ready = active?.state === "running";
-  const preparation = quickKey === "abr" || quickKey === "prepare";
-  const status = $("quick-status");
-  status.textContent = active ? names[active.state] + (active.mode === "scientific" ? " · plano científico" :
-    preparation && !active.browser_plan ? " · rodada sem recorte de vídeo" : "")
-    : preparation ? "Requer preparação para aplicar banda ao vídeo. Play comum disponível."
-    : quickKey === "restore" ? "Nenhuma rodada ativa no laboratório." : "";
-  $("quick-prepare").hidden = quickKey !== "abr" || !!active;
-  $("quick-prepare").textContent = platform?.prepared?.length ? "Preparar outro recorte" : "Preparar aula";
-  renderPrepared(preparation, active);
-  if (!active && state?.state === "failed" && state.id === guideRun?.id &&
-      (quickKey === guideRun.key || preparation && guideRun.key === "abr" ||
-       quickKey === "clients" && ["cache","bandwidth"].includes(guideRun.key))) {
-    status.textContent = state.reason ?? "A rodada falhou. Consulte os resultados parciais.";
-  } else if (preparation && !active && !$("quick-prepared").hidden) {
-    status.textContent = "Há recorte preparado. O cache será revalidado localmente ao abrir.";
+  const current = platform?.quick?.network;
+  const report = platform?.quick?.clients;
+  const group = report?.groups?.quick;
+  const video = $("video");
+  const virtual = group?.active ?? (platform?.online && !report ? 0 : null);
+  const browserActive = !!quickPlayback && !video.paused && video.readyState >= 2;
+  const cacheRun = quickRun === state?.id ? state : null;
+  const samples = cacheRun?.live?.recent ?? [];
+  const row = samples.at(-1);
+  quick.update({
+    cache:row?.cache_status ?? (row ? "Inconclusivo" : null), totalMs:row ? show(row.total_ms," ms") : null,
+    virtual, total:virtual === null ? null : virtual + Number(browserActive),
+    ...quickHealth,
+  });
+  syncQuickDemand();
+  const linkControl = $("quick-controls").querySelector('[data-value="link"]');
+  const usesCurrentPath = quickTool === "abr" || linkControl?.value === "player";
+  $("quick-context").hidden = !(usesCurrentPath && quickPlayback?.source === "origin" && cfg.environment === "wan");
+  renderPrepared(!$("advanced-drawer").hidden, active);
+  const blocked = !platform?.online || quickBusy ||
+    (quickTool === "clients" && cfg.environment === "wan") ||
+    (networkTools.includes(quickTool) && quickTool !== "routing" && !platform?.netem?.available);
+  const apply = $("quick-controls").querySelector("[data-apply]");
+  if (apply) apply.disabled = quickTool !== "health" && blocked;
+  if (quickTool === "cache" && row && !quickBusy) {
+    quick.setFeedback(samples.map(r => r.cache_status ?? "Inconclusivo").join(" → ") +
+      " · " + show(row.total_ms," ms") + (cacheRun?.reason ? " · " + cacheRun.reason : ""));
+  } else if (quickTool === "cache" && cacheRun?.reason && !quickBusy) quick.setFeedback(cacheRun.reason);
+  if (!quickBusy && (current?.confirmed_epoch ?? null) !== lastQuickNetwork) {
+    if (networkTools.includes(quickTool) && (current || lastQuickNetwork)) {
+      quick.setFeedback(current ? "Confirmado no kernel · " + profileName(current.profile) :
+        "Baseline restaurado pelo executor.");
+    }
+    lastQuickNetwork = current?.confirmed_epoch ?? null;
   }
-  $("quick-plan").hidden = ["restore","abr","cache","clients"].includes(quickKey) ||
-    !!(ready && active?.browser_plan && ["bandwidth","latency","jitter","loss"].includes(quickKey));
-  syncQuickDemand(active);
-  $("quick-restore").hidden = quickKey !== "restore" || !active;
-  $("guide-player").hidden = !ready || !active.browser_plan;
-  if (active?.state === "running" && active.prepared_id && $("quick-feedback").textContent.startsWith("Revalidando")) {
-    $("quick-feedback").textContent = "Cache confirmado. Clique em Reproduzir recorte.";
+}
+
+function syncQuickDemand() {
+  if (quickTool !== "clients") return;
+  const group = platform?.quick?.clients?.groups?.quick;
+  if (!postingClients && !wantedClients) quick.update({count:group?.configured ?? 0});
+  const locked = !platform?.online || cfg.environment === "wan" || Boolean(platform?.active) || quickBusy;
+  for (const input of $("quick-controls").querySelectorAll("[data-count]")) input.disabled = locked;
+}
+
+function demonstrationAsset() {
+  const rows = [...catalogue.values()].filter(row => row.asset.media_id === $("asset").value);
+  return (rows.find(row => row.asset.profile === $("quality").value) ?? rows.at(-1))?.asset;
+}
+
+async function submitQuick(edge) {
+  const asset = demonstrationAsset();
+  if (!asset) throw new Error("Escolha um vídeo no player.");
+  if (cfg.environment === "wan" && quickPlayback) {
+    throw new Error("Encerre a reprodução para usar a zona de cache isolada da WAN.");
   }
-  for (const key of Object.keys(tools)) {
-    $("experiment-rail").querySelector('[data-scenario="' + key + '"]')
-      ?.setAttribute("aria-pressed", String(quickKey === key));
+  if (cfg.environment === "wan" && !platform?.wan?.open) {
+    $("quick-consent").append($("lab-wan-consent"));
+    wanReview = true;
+    showWanConsent();
+    throw new Error("Autorize a janela de tráfego para preparar a zona de teste.");
+  }
+  const spec = {schema_version:2, environment:cfg.environment, condition:"C", mode:"exploratory",
+    browser:false, repetitions:1, network_plan:[], object_demo:{...asset, edge},
+    load:{schema_version:1, name:"guia-cache-objeto", seed:46, retries:0, groups:[],
+      global_limits:{clients:1, connections:1, rps:1, mib:24, duration_s:30}}};
+  quickRun = await submit(spec);
+  quick.setFeedback("Aguardando as duas leituras na mesma zona de cache.");
+}
+
+function profileForQuick(tool, parameters) {
+  const viaPlayer = tool === "abr" || parameters.link === "player";
+  if (viaPlayer && !quickPlayback) throw new Error("Inicie a reprodução para usar o enlace do player.");
+  const source = quickPlayback?.source;
+  const link = tool === "routing" ? "client-" + quickEdges[parameters.target] :
+    viaPlayer ? source === "origin" ? "client-origin" : "client-" + source : quickLinks[parameters.link];
+  if (!link) throw new Error("Selecione um enlace.");
+  const direction = tool === "routing" ? "both" :
+    tool === "lat" ? {both:"both",delivery:"reverse",request:"forward"}[parameters.direction] : "reverse";
+  const rate = ["abr","band"].includes(tool) ? parameters.mbps || null : null;
+  const delay = ["lat","jit","routing"].includes(tool) ? parameters.delay : 0;
+  const jitter = tool === "jit" ? parameters.jitter : 0;
+  const loss = tool === "loss" ? parameters.loss : 0;
+  const profile = {schema_version:1,link,direction,delay_ms:delay,jitter_ms:jitter,
+    distribution:jitter ? "normal" : "uniform",loss_pct:loss,rate_mbps:rate,
+    queue_packets:1000,duration_s:180,offset_s:0,seed:null};
+  return {profile, session:viaPlayer ? quickPlayback.session : null, shaped:!!(delay || jitter || loss || rate)};
+}
+
+async function applyQuickNetwork(tool, parameters) {
+  const {profile,session,shaped} = profileForQuick(tool, parameters);
+  if (cfg.environment === "wan" && !platform.wan_experiment && !profile.link.startsWith("client-edge-")) {
+    throw new Error("Este enlace não passa pela bridge controlada no acesso HTTPS direto. Use um Edge para controlar a entrega.");
+  }
+  const active = platform.active;
+  if (active?.state === "running" && active.mode === "exploratory") {
+    const duration = Math.floor(active.demand_remaining_s ?? 0)-2;
+    if (shaped && duration < 1) throw new Error("A rodada já está terminando.");
+    await act({op:shaped ? "network-apply" : "network-reset",run_id:active.id,
+      ...(shaped && {payload:{...profile,duration_s:duration}})});
+    const snapshot = await wait(() => control("/api/lab/runs/" + active.id), r =>
+      finish.has(r.state) || (shaped ? r.network?.state === "verified" &&
+        Object.keys(profile).every(key => key === "duration_s" || r.network.applied?.[key] === profile[key]) :
+        r.network?.state === "baseline"),45);
+    if (finish.has(snapshot.state)) throw new Error(snapshot.reason ?? "A rodada terminou.");
+    return shaped ? "Confirmado no kernel · " + profileName(profile) : "Baseline confirmado.";
+  }
+  const result = await act({op:shaped ? "quick-network" : "quick-reset",
+    payload:shaped ? {tool,session,profile} : {tool,session}});
+  if (shaped && session && (quickPlayback?.session !== session || "client-" + quickPlayback.source !== profile.link &&
+      !(quickPlayback.source === "origin" && profile.link === "client-origin"))) {
+    await act({op:"quick-release",payload:{tool:"all",session}});
+    return "Sessão encerrada ou rota alterada. Baseline restaurado.";
+  }
+  return result.network ? "Confirmado no kernel · " + profileName(result.network.profile) : "Baseline confirmado.";
+}
+
+async function changeQuickClients(parameters) {
+  wantedClients = parameters;
+  if (postingClients) return;
+  postingClients = true;
+  try {
+    while (wantedClients) {
+      const desired = wantedClients;
+      wantedClients = null;
+      const asset = demonstrationAsset();
+      if (!asset && desired.count) throw new Error("Escolha um vídeo no player.");
+      quick.setFeedback("Aguardando confirmação de " + desired.count + " cliente(s).");
+      const result = await act(!desired.count ? {op:"quick-reset",payload:{tool:"clients",session:null}} :
+        {op:"quick-clients",payload:{count:desired.count, destination:quickEdges[desired.edge],
+          policy:$("policy").value in policies && Object.values(quickPolicies).includes($("policy").value)
+            ? $("policy").value : "adaptive", asset}});
+      const group = result.clients?.groups?.quick;
+      if (!wantedClients) quick.update({count:group?.configured ?? 0});
+      quick.setFeedback(desired.count ? (group?.configured ?? 0) + " cliente(s) confirmado(s) pelo gerador." : "Clientes rápidos encerrados.");
+    }
+  } catch (error) {
+    wantedClients = null;
+    quick.setFeedback(error.message);
+  } finally {
+    postingClients = false;
+  }
+}
+
+async function quickCommand({tool,action,parameters}) {
+  if (tool === "clients" && action !== "restore-all") {
+    if (!quickBusy) await changeQuickClients(action === "restore" ? {count:0} : parameters);
+    return;
+  }
+  if (quickBusy) return;
+  quickBusy = true;
+  quick.setFeedback("Aguardando o executor…");
+  syncQuick();
+  try {
+    if (action === "restore-all" || action === "restore") {
+      if (action === "restore-all" && postingClients) {
+        wantedClients = null;
+        await wait(async () => postingClients, pending => !pending, 60);
+      }
+      const active = platform?.active;
+      if (active?.state === "running" && active.mode === "exploratory") {
+        await act({op:"network-reset",run_id:active.id});
+        await wait(() => control("/api/lab/runs/" + active.id), row =>
+          row.network?.state === "baseline" || finish.has(row.state) && row.network_restored,45);
+        quick.setFeedback("Baseline confirmado pelo executor.");
+      } else {
+        const result = await act({op:"quick-reset",payload:{tool:action === "restore-all" ? "all" : tool,session:null}});
+        quick.setFeedback(result.network ? "Outro tratamento continua aplicado · " + profileName(result.network.profile) : "Restaurado pelo executor.");
+      }
+      if ((tool === "routing" || action === "restore-all") && previousRouting !== undefined) {
+        $("policy").value = previousRouting;
+        previousRouting = undefined;
+      }
+    } else if (tool === "cache") await submitQuick(quickEdges[parameters.edge]);
+    else if (tool === "health") {
+      const dashboard = await control("/api/edges");
+      const note = edge => edge ? ({up:"Disponível",down:"Indisponível",unknown:"Sem amostra"}[edge.process?.state] ?? "Sem amostra") : null;
+      quickHealth = {edge1:note(dashboard.edges.find(e=>e.edge_id==="edge-01")),
+        edge2:note(dashboard.edges.find(e=>e.edge_id==="edge-02"))};
+      quick.update(quickHealth);
+      quick.setFeedback("Saúde do processo observada pelo Controller. Abra CDN para ver o diagnóstico de entrega.");
+    } else {
+      const message = tool === "routing" && !parameters.delay && !platform?.netem?.available ?
+        "Política definida para novas sessões automáticas." : await applyQuickNetwork(tool, parameters);
+      if (tool === "routing") {
+        previousRouting ??= $("policy").value;
+        $("policy").value = quickPolicies[parameters.policy];
+        quick.setFeedback(!parameters.delay && !platform?.netem?.available ? message :
+          message + " · Política definida para novas sessões automáticas.");
+      } else quick.setFeedback(message);
+    }
+  } catch (error) {
+    quick.setFeedback(error.message);
+  } finally {
+    quickBusy = false;
+    syncQuick();
   }
 }
 
@@ -146,100 +340,26 @@ function preparedQuality() {
   if (Array.from(quality.options).some(row=>row.value===previous)) quality.value = previous;
 }
 
-function demonstrationAsset() {
-  const rows = [...catalogue.values()].filter(row => row.asset.media_id === $("asset").value);
-  return rows.find(row => row.asset.profile === $("quality").value) ?? rows.at(-1);
-}
-
-function syncQuickDemand(active) {
-  const asset = demonstrationAsset();
-  const locked = !platform?.online || Boolean(active) || actionInFlight;
-  $("quick-cache").hidden = quickKey !== "cache" || Boolean(active);
-  $("quick-cache-edge-label").hidden = $("quick-cache-condition").value === "A";
-  $("quick-cache-media").textContent = asset?.label ?? "Escolha um vídeo no player.";
-  $("quick-cache-start").disabled = locked || !asset;
-  $("quick-clients").hidden = quickKey !== "clients" || Boolean(active);
-  const wan = cfg?.environment === "wan";
-  $("quick-clients-description").textContent = (asset?.label ?? "Escolha um vídeo no player.") + (wan
-    ? " · Cache aquecido e verificado antes da carga local. A quantidade é fixada antes do início."
-    : " · Use + e − nesta tela para ajustar o grupo durante a demanda.");
-  $("quick-clients-count").textContent = quickClients;
-  $("quick-clients-less").disabled = locked || quickClients <= 1;
-  $("quick-clients-more").disabled = locked || quickClients >= 8;
-  $("quick-clients-start").disabled = locked || !asset;
-}
-
-async function submitQuick(key, values, plan) {
-  if (cfg.environment === "wan" && !platform?.wan?.open) {
-    wanReview = true;
-    showWanConsent();
-    throw new Error("Abra a janela de tráfego no painel de autorização e tente novamente.");
-  }
-  if (currentGuide !== key) selectGuide(key, values.treatment);
-  const id = await submit(plan);
-  guideRun = {id, key, values, plan, media:values.asset};
-  $("quick-feedback").textContent = "Rodada enviada. Acompanhe as etapas e as requisições observadas.";
-  liveGuide();
-}
-
 function initQuick() {
-  const panel = $("quick-plan");
-  panel.append($("laboratorio"), $("clientes"));
-  const live = $("quick-live");
-  const toolbar = text("div", null, "live-network-toolbar");
-  const restore = button("Encerrar rodada e restaurar", () => $("lab-cancel").click());
-  restore.id = "quick-restore";
-  restore.hidden = true;
-  toolbar.append($("guide-player"), restore);
-  live.append(toolbar, $("lab-wan-consent"), $("live-phases"), $("live-preparation"),
-    $("live-network-form"), $("live-groups"), $("live-observation"), $("guide-results"));
-  for (const id of ["asset","quality","quick-cache-condition"]) {
-    $(id).addEventListener("change", () => syncQuick());
-  }
-  $("quick-clients-less").onclick = () => { quickClients--; syncQuick(); };
-  $("quick-clients-more").onclick = () => { quickClients++; syncQuick(); };
-  $("quick-cache").onsubmit = event => {
-    event.preventDefault();
-    void independent(async () => {
-      const asset = demonstrationAsset()?.asset;
-      if (!asset) throw new Error("Escolha um vídeo no player.");
-      const treatment = $("quick-cache-condition").value;
-      const edge = $("quick-cache-edge").value;
-      const plan = {schema_version:2, environment:cfg.environment, condition:treatment, mode:"exploratory",
-        browser:false, repetitions:1, network_plan:[], object_demo:{...asset, edge},
-        load:{schema_version:1, name:"guia-cache-objeto", seed:46, retries:0, groups:[],
-          global_limits:{clients:1, connections:1, rps:1, mib:24, duration_s:30}}};
-      await submitQuick("cache", {asset,edge,treatment}, plan);
-    }, "quick-feedback")();
-  };
-  $("quick-clients").onsubmit = event => {
-    event.preventDefault();
-    void independent(async () => {
-      const asset = demonstrationAsset()?.asset;
-      if (!asset) throw new Error("Escolha um vídeo no player.");
-      const wan = cfg.environment === "wan";
-      const key = wan ? "bandwidth" : "cache";
-      const values = {asset, edge:$("quick-clients-edge").value, treatment:wan ? "free" : "C",
-        guideMode:wan ? "scientific" : "exploratory", clients:quickClients, clientLimit:8,
-        duration:40, objects:5, concurrency:4, rps:10, mib:32};
-      await submitQuick(key, values, guidePlan(key, cfg.environment, values));
-    }, "quick-feedback")();
-  };
-  for (const [key,[icon,title]] of Object.entries(tools).slice(0,10)) {
-    const control = button("", () => {
-      if (quickKey === key && !$("experiment-panel").hidden) closeQuick();
-      else openQuick(key);
-    });
-    control.dataset.scenario = key;
-    control.title = title;
-    control.setAttribute("aria-label", title);
-    control.setAttribute("aria-pressed", "false");
-    const slot = text("span");
-    slot.dataset.icon = icon;
-    control.append(slot);
-    $("experiment-rail").append(control);
-  }
-  $("close-quick").onclick = closeQuick;
+  $("advanced-drawer").append($("laboratorio"), $("clientes"));
+  const root = $("quick-controls");
+  quick = globalThis.MiniCDNQuickControls.mount(root, {connected:true,onOpen(tool) {
+    quickTool = tool;
+    if (tool !== "cache" && $("quick-consent").contains($("lab-wan-consent"))) {
+      $("laboratorio").prepend($("lab-wan-consent"));
+      wanReview = false;
+      showWanConsent();
+    }
+    quick?.setFeedback(quickHelp());
+    syncQuick();
+  }});
+  quick.setFeedback(quickHelp());
+  root.addEventListener("change", () => syncQuick());
+  root.addEventListener("minicdn:quick-command", e => void quickCommand(e.detail));
+  $("quick-use-edge").onclick = () => window.dispatchEvent(new Event("quick-use-edge"));
+  $("advanced-back").onclick = () => { $("advanced-drawer").hidden = true; };
+  $("prepare-class").onclick = () => { location.hash = "streaming"; openQuick("prepare"); };
+  $("advanced-nav").onclick = () => { location.hash = "streaming"; openQuick("advanced"); };
   $("prepared-choice").onchange = preparedQuality;
   $("prepared-open").onclick = independent(async () => {
     const item = preparedItems().find(({row})=>row.id === $("prepared-choice").value);
@@ -251,31 +371,16 @@ function initQuick() {
     const spec = guidePlan("abr", cfg.environment, values);
     spec.browser_plan.quality = $("prepared-quality").value;
     spec.prepared_id = row.id;
-    $("quick-feedback").textContent = "Revalidando os objetos locais. O play aparece após a confirmação.";
+    $("advanced-feedback").textContent = "Revalidando os objetos locais. O play aparece após a confirmação.";
     const id = await submit(spec);
     guideRun = {id,key:"abr",values,plan:spec};
     liveGuide();
-  }, "quick-feedback");
+  }, "advanced-feedback");
 
-  $("quick-prepare").onclick = () => openQuick("prepare");
-  for (const [id,key] of [["prepare-class","prepare"],["advanced-nav","advanced"]]) {
-    $(id).onclick = () => {
-      location.hash = "streaming";
-      openQuick(key);
-    };
-  }
   const slider = $("live-rate-slider"), rate = $("live-rate");
   slider.oninput = () => { rate.value = slider.value; };
   rate.oninput = () => { slider.value = rate.value || "0"; };
   paintIcons(document);
-}
-
-function closeQuick() {
-  $("experiment-panel").hidden = true;
-  $("experiment-rail").querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
-  quickKey = null;
-  wanReview = false;
-  showWanConsent();
 }
 
 function text(tag, content, style) {
@@ -338,7 +443,7 @@ async function wait(get, accept, seconds = 28) {
 
 async function act(raw) {
   const {receipt} = await control("/api/lab/commands", "POST", raw);
-  const answer = await wait(() => control("/api/lab/receipts/" + receipt), entry => entry.status !== "pending");
+  const answer = await wait(() => control("/api/lab/receipts/" + receipt), entry => entry.status !== "pending", raw.op.startsWith("quick-") ? 55 : 28);
   if (answer.status !== "accepted") throw new Error(answer.error);
   return answer.result;
 }
@@ -629,16 +734,14 @@ function liveControls(run) {
   }
   const active = run && platform?.active?.id === run.id && run.state === "running" && run.mode === "exploratory";
   const player = platform?.active?.browser_plan;
-  const editable = active && platform?.netem?.available && run.demand_epoch && (quickKey !== "abr" || player);
+  const editable = active && platform?.netem?.available && run.demand_epoch;
   const form = $("live-network-form");
-  const quickBand = ["abr","bandwidth"].includes(quickKey);
-  form.hidden = !editable && !quickBand;
+  form.hidden = !editable;
   for (const field of form.querySelectorAll("input,select")) field.disabled = !editable;
   $("live-groups").hidden = !active || cfg.environment !== "local" || !run.live?.groups;
   const playing = typeof player?.edge === "string";
   for (const name of ["link","delay","jitter","loss"]) {
-    const visibleForPlayer = name === quickKey || name === "delay" && ["latency","jitter"].includes(quickKey);
-    $("live-" + name + "-field").hidden = playing ? !visibleForPlayer : quickBand && !editable;
+    $("live-" + name + "-field").hidden = playing;
   }
   if (editable && editedNetworkRun !== run.id) {
     editedNetworkRun = run.id;
@@ -695,9 +798,9 @@ async function liveNetwork(reset) {
     return;
   }
   if (!reset && remaining < 5) throw new Error("Restam menos de cinco segundos de demanda.");
-  const delay = !player || ["latency","jitter"].includes(quickKey) ? num("live-delay") : 0;
-  const jitter = !player || quickKey === "jitter" ? num("live-jitter") : 0;
-  const loss = !player || quickKey === "loss" ? num("live-loss") : 0;
+  const delay = player ? 0 : num("live-delay");
+  const jitter = player ? 0 : num("live-jitter");
+  const loss = player ? 0 : num("live-loss");
   const rate = nullableNumber("live-rate") || null;
   if (!reset && !(delay || jitter || loss || rate)) throw new Error("Use Restaurar baseline para retirar a degradação.");
   const result = await act({op:reset ? "network-reset" : "network-apply", run_id:run.id, ...(!reset && {
@@ -1500,6 +1603,8 @@ $("guide-results").onclick = () => {
 $("guide-player").onclick = () => {
   const plan = platform?.active?.browser_plan;
   if (!plan || platform.active.state !== "running") return;
+  $("advanced-drawer").hidden = true;
+  $("player-screen").scrollIntoView({block:"center"});
   window.dispatchEvent(new CustomEvent("lab-prepare-player", {detail:{
     media:plan.media_id, edge:plan.edge, quality:plan.quality,
   }}));

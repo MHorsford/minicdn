@@ -1,7 +1,7 @@
 
 import {browserCachePolicy, getCatalog, mediaPath, observedLoader} from "./network.mjs";
 import {continuousBuffer, Session} from "./session.mjs";
-import {initLab, openQuick, playbackPermission, reportPlayback, setLabCatalogue} from "./lab.mjs";
+import {initLab, openQuick, playbackPermission, reportPlayback, setLabCatalogue, setQuickPlayback} from "./lab.mjs";
 import {lineChart} from "./charts.mjs";
 import {control, leasePath, policies, probeBrowser, renderDashboard, transfer, verifyRoute} from "./controller.mjs";
 
@@ -273,6 +273,7 @@ function finish(status, detail) {
   collect(player);
   player.session.end(status, performance.now(), detail);
   activePlayer = null;
+  setQuickPlayback(null);
   teardown(player);
   if (player.route) void release(player);
   if (player.session.fields.experiment_id) {
@@ -434,6 +435,7 @@ function startPlayer(selected, source, session, route, reconnect, cachePolicy) {
   });
   const player = {item: selected, hls, session, fragment: null, route, reconnect, samples: [], ready: false};
   activePlayer = player;
+  setQuickPlayback({session:session.fields.session_id,source:source.id});
   $("idle").hidden = true;
   $("player-status").textContent = "Carregando de " + source.label + "…";
   updateForm();
@@ -610,6 +612,12 @@ window.addEventListener("lab-prepare-player", ({detail}) => {
   updateForm();
   void start();
 });
+window.addEventListener("quick-use-edge", () => {
+  if (activePlayer?.session.fields.selection.source_id !== "origin") return;
+  finish("stopped","Transição explícita para o Edge 01.");
+  $("source").value = "edge-01";
+  void start();
+});
 window.addEventListener("wan-before-submit", event => {
   if (activePlayer || choosing) event.preventDefault();
 });
@@ -634,8 +642,9 @@ function navigate() {
   const target = location.hash.slice(1);
   const selected = ["infraestrutura", "resultados"].includes(target) ? target : "streaming";
   for (const area of ["streaming","infraestrutura","resultados"]) $(area).hidden = area !== selected;
+  if (selected !== "streaming") $("advanced-drawer").hidden = true;
   if (target === "laboratorio") openQuick("advanced");
-  else if (target === "clientes") openQuick("clients");
+  else if (target === "clientes") openQuick("advanced");
   for (const link of document.querySelectorAll("nav a")) {
     if (link.hash === "#" + selected) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");

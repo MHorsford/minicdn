@@ -89,7 +89,7 @@ def namespace(container):
 
 
 class Lab:
-    def __init__(self, work, *, project=None, wan=False):
+    def __init__(self, work, *, project=None, wan=False, wan_direct=False):
         self.work = work.absolute()
         if (self.work.is_symlink() or not self.work.is_dir() or self.work.stat().st_uid != os.getuid()
                 or self.work.stat().st_mode & 0o077):
@@ -100,7 +100,7 @@ class Lab:
             project = self.work.name.replace(".", "-").lower()
         elif not re.fullmatch(r"minicdn-experiment-[a-f0-9]{10}", project) or self.work.name != "netem":
             raise ValueError("Projeto experimental fora do perímetro da emulação.")
-        self.project, self.wan = project, wan
+        self.project, self.wan, self.wan_direct = project, wan, wan_direct
         self.integrated = self.work.name == "netem"
         self.suffix = "-" + uuid4().hex[:8] if self.integrated else ""
         self.caps = {"CAP_NET_ADMIN"} if self.integrated else {"CAP_NET_ADMIN", "CAP_NET_RAW"}
@@ -178,7 +178,7 @@ class Lab:
                                    "--memory", "48m", "--cpus", ".25", "--pids-limit", "20",
                                    "-e", "TC_LIB_DIR=/tools", "-v", f"{self.work}/tools:/tools:ro",
                                    "-v", f"{ROOT}/scripts/netem/measure.py:/measure.py:ro",
-                                   IMAGE, "sleep", str(RUNNER_HELPER_LIFETIME_S if self.integrated else 1800))
+                                   IMAGE, "sleep", str(RUNNER_HELPER_LIFETIME_S if self.integrated else 1800), seconds=45)
             write(self.inventory, {"fixture": fixture, "project": self.project,
                                    "ids": ids, "helpers": helpers})
         self.log("started", interfaces={role: self.identity(role) for role in IPS})
@@ -218,12 +218,19 @@ tc qdisc del dev lo root handle 510:
 
     def topology(self, ids):
         networks = json.loads(docker("network", "inspect", LAB, INGRESS))
-        outside = {ids[role] for role in ("ingress", "origin") if role=="ingress" or self.wan}
-        want = ((LAB, True, set(ids.values())), (INGRESS, False, outside))
+        outside = {"ingress": "10.229.45.2"}
+        if self.wan:
+            outside["origin"] = "10.229.45.3"
+        if self.wan_direct:
+            outside.update(edge1="10.229.45.4", edge2="10.229.45.5")
+        want = ((LAB, True, set(ids.values())), (INGRESS, False, {ids[role] for role in outside}))
         for obj, (name, inside, endpoints) in zip(networks, want):
             if (obj["Name"] != name or obj["Driver"] != "bridge" or obj["Internal"] != inside
                     or set(obj["Containers"]) != endpoints):
                 raise RuntimeError("Topologia, rede interna ou conjunto de endpoints divergente.")
+        if any(networks[1]["Containers"][ids[role]]["IPv4Address"] != address + "/29"
+               for role, address in outside.items()):
+            raise RuntimeError("Endereço de saída da topologia divergente.")
         addresses = {**IPS, "portal": "10.229.44.7"}
         if not self.wan:
             addresses["catalog"] = "10.229.44.5"
@@ -245,10 +252,11 @@ tc qdisc del dev lo root handle 510:
         host = tool["HostConfig"]
         node_labels = endpoint["Config"]["Labels"]
         relay = self.wan and role == "origin"
+        dual = role == "ingress" or relay or self.wan_direct and role in ("edge1", "edge2")
         if (node_labels.get("com.docker.compose.project") != self.project
                 or node_labels.get("com.docker.compose.service") != ("wan" if relay else role)
                 or network.get("IPAddress") != IPS[role] or network.get("IPPrefixLen") != 28
-                or set(endpoint["NetworkSettings"]["Networks"]) != ({LAB, INGRESS} if role == "ingress" or relay else {LAB})
+                or set(endpoint["NetworkSettings"]["Networks"]) != ({LAB, INGRESS} if dual else {LAB})
                 or labels.get(LABEL) != self.project or labels.get(LABEL + ".role") != role
                 or host["NetworkMode"] != "container:" + target or host["Privileged"]
                 or set(host["CapAdd"]) != self.caps
@@ -290,6 +298,8 @@ tc qdisc del dev lo root handle 510:
         return snapshot
 
     def apply(self, profile, owner):
+        if self.wan_direct and profile.values["link"] not in ("client-edge-01", "client-edge-02"):
+            raise ValueError("A conexão HTTPS direta usa outra interface para chegar ao Origin.")
         if self.state.exists():
             raise RuntimeError("Já existe geração de perfil ativa. Faça reset ou aguarde seu término.")
         start = time.monotonic()

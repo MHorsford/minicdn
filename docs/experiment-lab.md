@@ -4,11 +4,13 @@ A 04.6 integra o portal, o Controller e o gerador em um perfil local. O Runner p
 
 ## Roteiros guiados no portal integrado
 
-Abra o portal com `./start.sh`. Em **Streaming**, selecione a mídia e clique no play sobre o vídeo. Os ícones à direita abrem o painel contextual na mesma tela. **Preparar aula** abre a preparação do recorte e mostra a cota quando a rodada exige acesso experimental à VPS. Ao confirmar o cache, **Reproduzir recorte** usa o mesmo player. O controle de banda envia a mudança somente ao confirmar o comando. **Avançado** abre a configuração científica e os grupos. **Resultados** mantém os arquivos de cada rodada.
+Abra o portal com `./start.sh`, selecione uma mídia em **Streaming** e dê play por um dos Edges. Os ícones da coluna direita abrem os componentes do pacote de painéis rápidos. Os ícones têm ajuda contextual ao passar o mouse. **Avançado** concentra os formulários de preparação, planejamento e grupos. **Resultados** mantém os arquivos de cada rodada.
 
-- **ABR.** Em **Preparar aula**, escolha publicação, Edge e duração do recorte. Revise o custo e confirme a preparação antecipadamente. O recorte fica listado por até duas horas. No ícone **Streaming adaptativo**, selecione ABR ou uma qualidade fixa e clique em **Usar recorte**. O Runner verifica todos os objetos por HIT, tamanho e SHA-256. Em WAN a saída experimental fica bloqueada durante essa verificação e a reprodução. Se a verificação falhar ou o recorte vencer, prepare novamente. Com o cache confirmado, clique em **Reproduzir recorte**. Mova o controle de banda e clique em **Aplicar ao enlace**. Aguarde a confirmação do kernel. Para comparar, finalize o recorte e abra o mesmo material com outra qualidade.
-- **Cache.** Escolha o vídeo no player, abra **Eficiência do cache** e clique em **Solicitar e repetir**. O Runner lê duas vezes o primeiro segmento da representação exibida no painel. Na condição fria, o primeiro deve ser MISS e o segundo HIT. A e B exercitam o Origin direto e o Edge sem cache. D prepara o objeto antes das duas leituras. O painel mostra o tempo até o primeiro byte, tempo total e caminho de cada leitura. Use **Avançado** para protocolos com traces e vários segmentos.
-- **Clientes virtuais.** Escolha o vídeo, o Edge e ajuste o número de consumidores com **+** e **−**. No laboratório com Origin local, os mesmos controles podem redimensionar o grupo ativo. Com a VPS, o atalho mantém a quantidade escolhida durante a rodada e verifica o cache antes de iniciar a concorrência local. **Balanceamento** mantém a escolha de políticas e grupos automáticos.
+- **ABR, banda, latência, jitter e perda.** Escolha o preset ou ajuste o valor e clique em **Aplicar**. O Runner verifica o perfil no kernel. A intervenção do ABR fica no sentido Edge → navegador. Durante o uso HTTPS direto, só os enlaces locais Cliente–Edge estão disponíveis. Se estiver no Origin da VPS, use **Trocar para Edge 01** para abrir uma nova sessão explicitamente. O tratamento mantém a reprodução já iniciada pelo Edge. **Restaurar** retira o perfil desse painel. Há uma fila experimental ativa por vez. Uma nova aplicação substitui o perfil anterior. O perfil rápido tem validade de três minutos e, quando vinculado ao player, o fim da sessão solicita a restauração.
+- **Clientes virtuais.** No laboratório com Origin local, escolha o destino e use **+** e **−** com a mídia já selecionada no player. O gerador confirma a quantidade e seus relatórios fornecem o total ativo. O atalho usa até oito clientes, quatro conexões, dez requisições/s, 32 MiB e 120 s. Os dados ficam em `quick-runs/` no workspace. No perfil WAN esse atalho está bloqueado porque o gerador acessaria os Edges conectados diretamente à VPS. Uma rodada WAN continua sujeita ao gateway e à autorização explícita.
+- **Cache.** **Solicitar / repetir** faz dois GETs do primeiro segmento da mesma representação em uma zona experimental isolada. O painel mostra os estados e o tempo efetivamente observados. No perfil WAN, encerre o vídeo e autorize a janela indicada antes do ensaio, pois a troca para o gateway depende de recriação dos Edges.
+- **Balanceamento e disponibilidade.** A política vale para novas sessões automáticas. O atraso opcional aplica-se ao enlace do Edge escolhido. **Atualizar estado** consulta as observações do Controller. A área CDN conserva os diagnósticos e o histórico de decisões.
+- **Preparação opcional.** **Preparar aula** é útil para repetir um recorte aquecido em qualidades diferentes ou isolar demanda WAN. O painel ABR também atua em uma reprodução normal iniciada pelo Edge, com a mídia e o player já abertos.
 
 | Roteiro | O que variar | O que ler |
 |---|---|---|
@@ -46,9 +48,9 @@ D e R científicos aceitam até 8 clientes locais, 4 conexões do gerador e 10 r
 
 | Tempo | Demonstração |
 |---|---|
-| 0–3 min | Execute `./start.sh` antes da apresentação e prepare o recorte ABR. Abra o portal e mostre o catálogo e uma reprodução curta. |
-| 3–8 min | Use **Solicitar e repetir** em cache frio com a cota aprovada. Abra resultados comparáveis previamente salvos de A/B/C/D para explicar TTFB, MISS e HIT. |
-| 8–12 min | Abra o recorte preparado em ABR e ajuste a banda. Repita em qualidade fixa, usando o mesmo recorte. Compare o buffer e a representação apresentada. |
+| 0–3 min | Execute `./start.sh` antes da apresentação. Abra o portal e mostre o catálogo e uma reprodução curta pelo Edge. |
+| 3–8 min | Use **Solicitar / repetir** em cache frio com a cota aprovada. Abra resultados comparáveis previamente salvos de A/B/C/D para explicar TTFB, MISS e HIT. |
+| 8–12 min | Com ABR em reprodução, aplique um preset de banda no painel rápido e restaure. Mostre a qualidade e o buffer observados. Compare o buffer e a representação apresentada. |
 | 12–16 min | Em Balanceamento, mostre grupos dirigidos e automáticos e compare as distribuições. Em Infraestrutura CDN, diferencie saúde Nginx de disponibilidade de entrega. |
 | 16–20 min | Mostre as filas restauradas, exporte resultados e execute `./stop.sh`. |
 

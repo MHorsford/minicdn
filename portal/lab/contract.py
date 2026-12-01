@@ -225,6 +225,30 @@ def command(raw):
     if op == "submit":
         shape(raw, ("op", "scenario"), ("op", "scenario"))
         raw = {"op": op, "scenario": scenario(raw["scenario"])[0]}
+    elif op in ("quick-network", "quick-reset", "quick-release", "quick-clients"):
+        shape(raw, ("op", "payload"), ("op", "payload"))
+        data = raw["payload"]
+        if op == "quick-clients":
+            fields = ("count", "destination", "policy", "asset")
+            shape(data, fields, fields)
+            number(data["count"], 0, 8, integer=True)
+            need(data["destination"] in ("automatic", "edge-01", "edge-02"), "Destino rápido inválido.")
+            need(data["policy"] in ("adaptive", "least-latency", "least-load", "round-robin"), "Política rápida inválida.")
+            validate_group({"id":"quick", "clients":1, "destination":data["destination"],
+                            "workload":"paced", "assets":[data["asset"]]})
+        else:
+            fields = ("tool", "session", "profile")
+            shape(data, fields, ("tool", "session"))
+            need(data["tool"] in ("abr", "band", "lat", "jit", "loss", "routing", "clients", "all"), "Ferramenta rápida inválida.")
+            need(data["session"] is None or isinstance(data["session"], str) and
+                 re.fullmatch(r"[a-f0-9-]{32,36}", data["session"]), "Sessão rápida inválida.")
+            if op == "quick-network":
+                need(data["tool"] not in ("clients", "all"), "Ferramenta sem perfil de rede.")
+                profile = validate_profile(data.get("profile"))
+                need(profile.shaped and profile.values["duration_s"] == 180 and profile.values["offset_s"] == 0,
+                     "Perfil rápido fora da janela local.")
+            else:
+                need("profile" not in data, "Restauração rápida não recebe perfil.")
     elif op == "wan-open":
         shape(raw, ("op", "payload"))
         if "payload" in raw:

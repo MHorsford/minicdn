@@ -6,7 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mini-CDN | Streaming</title>
   <link rel="stylesheet" href="/static/portal.css">
+  <link rel="stylesheet" href="/static/quick-controls.css">
   <script defer src="/static/hls.min.js"></script>
+  <script defer src="/static/quick-controls.js"></script>
   <script type="module" src="/static/portal.mjs"></script>
 </head>
 <body>
@@ -61,38 +63,9 @@
           </div>
         </section>
         <aside class="presentation-side">
-          <section class="panel" id="experiment-panel" aria-labelledby="quick-title" hidden>
-            <div class="presentation-cardhead"><h2 id="quick-title"></h2><button id="close-quick" class="icon quiet" type="button" aria-label="Fechar painel"><span data-icon="x"></span></button></div>
-            <p id="quick-status" role="status"></p>
-            <button class="quiet" id="quick-prepare" type="button" hidden>Preparar aula</button>
-            <div id="quick-prepared" hidden>
-              <label>Recorte preparado<select id="prepared-choice"></select></label>
-              <label>Qualidade HLS<select id="prepared-quality"></select></label>
-              <button id="prepared-open" type="button">Usar recorte</button>
-            </div>
-            <form id="quick-cache" class="live-interventions" hidden>
-              <p>Compare duas leituras do primeiro segmento da mesma representação.</p>
-              <div class="form-grid">
-                <label>Condição<select id="quick-cache-condition"><option value="C">Cache frio · MISS → HIT</option><option value="A">Origin direto</option><option value="B">Edge sem cache</option><option value="D">Cache aquecido</option></select></label>
-                <label id="quick-cache-edge-label">Edge<select id="quick-cache-edge"><option value="edge-01">Edge 01</option><option value="edge-02">Edge 02</option></select></label>
-              </div>
-              <p id="quick-cache-media" class="annotation"></p>
-              <button id="quick-cache-start" type="submit">Solicitar e repetir</button>
-            </form>
-            <form id="quick-clients" class="live-interventions" hidden>
-              <p id="quick-clients-description" class="annotation"></p>
-              <div class="actions">
-                <button id="quick-clients-less" class="quiet" type="button" aria-label="Remover consumidor">−</button>
-                <output id="quick-clients-count" aria-live="polite">2</output>
-                <button id="quick-clients-more" class="quiet" type="button" aria-label="Adicionar consumidor">+</button>
-                <label>Edge<select id="quick-clients-edge"><option value="edge-01">Edge 01</option><option value="edge-02">Edge 02</option></select></label>
-                <button id="quick-clients-start" type="submit">Iniciar consumidores</button>
-              </div>
-            </form>
-            <div id="quick-live"></div>
-            <div id="quick-plan"></div>
-            <p id="quick-feedback" role="status"></p>
-          </section>
+          <div id="quick-controls"></div>
+          <div id="quick-context" hidden><button id="quick-use-edge" class="quiet" type="button">Trocar para Edge 01</button></div>
+          <div id="quick-consent"></div>
           <section class="panel monitoring" aria-labelledby="metrics-title">
           <h2 id="metrics-title">Métricas da sessão</h2>
           <dl class="metrics">
@@ -125,7 +98,6 @@
           </details>
           </section>
         </aside>
-        <aside class="experiment-rail" aria-label="Ferramentas experimentais" id="experiment-rail"></aside>
       </div>
       <section class="panel timeline" aria-labelledby="stream-series-title">
         <h2 id="stream-series-title">Séries da sessão</h2>
@@ -152,6 +124,15 @@
         <h2 id="decision-title">Decisões de roteamento</h2>
         <ol id="decision-history" class="history-items"></ol>
       </section>
+    </section>
+    <section id="advanced-drawer" class="area" hidden>
+      <p><a class="lab-link" href="#streaming" id="advanced-back">Voltar ao Streaming</a></p>
+            <div id="quick-prepared" hidden>
+              <label>Recorte preparado<select id="prepared-choice"></select></label>
+              <label>Qualidade HLS<select id="prepared-quality"></select></label>
+              <button id="prepared-open" type="button">Usar recorte</button>
+            </div>
+      <p id="advanced-feedback" role="status"></p>
     </section>
     <section id="clientes" class="area" hidden>
       <header class="intro"><div><h1>Clientes virtuais</h1><p>Acompanhe o tráfego gerado pelo seu experimento.</p></div></header>
