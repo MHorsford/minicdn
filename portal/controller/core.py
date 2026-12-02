@@ -211,6 +211,7 @@ class Controller:
             "session_id": session.id, "decision_id": decision["decision_id"], "edge_id": edge,
             "base_url": NODES[edge]["internal" if session.kind == "generator" else "browser"],
             "manifest_path": session.manifest, "policy": session.spec.policy, "reason": decision["reason"],
+            "decision_utc": decision["timestamp_utc"], "previous_edge": decision["previous_edge"],
             "state": session.state, "opened_utc": session.opened_utc, "heartbeat_s": self.settings.heartbeat_s,
         }
 

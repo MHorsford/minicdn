@@ -1,5 +1,5 @@
 import {control, policies} from "./controller.mjs";
-import {lineChart} from "./charts.mjs";
+import {interventionMarkers, lineChart} from "./charts.mjs";
 import {mediaPath} from "./network.mjs";
 
 import {paintIcons} from "./interface-icons.mjs";
@@ -1162,17 +1162,29 @@ function timeline(found) {
   }).catch(() => {}) : Promise.resolve();
 }
 
+function publishActivity() {
+  const quick = platform.quick;
+  const virtual = (report) => (report?.activity ?? []).map(row => ({
+    ...row, type:row.action, utc:row.decision_utc ?? row.timestamp_utc,
+  }));
+  const notify = (id, events) => {
+    if (events.length) window.dispatchEvent(new CustomEvent("lab-activity", {detail:{id, events}}));
+  };
+  notify(null, [...(quick?.network_events ?? []), ...virtual(quick?.last_clients), ...virtual(quick?.clients)]);
+  if (state) notify(state.id, [...(state.network_events ?? []), ...virtual(state.live)]);
+}
+
 async function refreshLab() {
   if (!cfg?.experiment || refreshInFlight || (document.hidden && !state?.browser_allowed)) return;
   refreshInFlight = true;
   try {
     platform = await control("/api/lab");
-    if (state?.browser_allowed && state.state === "running" &&
-        (!platform.active || platform.active.id !== state.id || platform.active.state !== "running")) {
-      window.dispatchEvent(new CustomEvent("lab-playback-ended", {detail: state.id}));
-    }
+    const ended = state?.browser_allowed && state.state === "running" &&
+        (!platform.active || platform.active.id !== state.id || platform.active.state !== "running") ? state.id : null;
     if (platform.active) state = await control("/api/lab/runs/" + platform.active.id);
     else if (state && !finish.has(state.state)) state = await control("/api/lab/runs/" + state.id);
+    publishActivity();
+    if (ended) window.dispatchEvent(new CustomEvent("lab-playback-ended", {detail: ended}));
     labelEnvironment();
     if (platform.active) $("group-status").textContent = names[platform.active.state] + " · " + platform.active.id;
     else $("group-status").textContent = platform.online ? "Runner local disponível." : "Runner local indisponível.";
@@ -1316,9 +1328,10 @@ async function results() {
       catch (error) { $("results-status").textContent = error.message; }
     }));
   }
-  const [resources, browser, attempts, sessions, network, observations, wanStart, wanEnd, tcp] = await Promise.all(
+  const [resources, browser, attempts, sessions, network, observations, wanStart, wanEnd, tcp, manifest, activity] = await Promise.all(
     [["run","resources.json"], ["run","browser.json"], ["r1","requests.json"], ["r1","clients.json"],
-      ["r1","network.json"], ["r1","controller.json"], ["r1","wan-demand-start.json"], ["r1","wan.json"], ["r1","tcp.json"]]
+      ["r1","network.json"], ["r1","controller.json"], ["r1","wan-demand-start.json"], ["r1","wan.json"], ["r1","tcp.json"],
+      ["r1","manifest.json"], ["r1","events.json"]]
       .map(([part,name]) => file(selected,part,name).then(blob => blob.text()).then(JSON.parse).catch(() => null)));
   if (token !== resultSequence) return;
   explainGuide(current, browser, attempts, network);
@@ -1371,12 +1384,18 @@ async function results() {
   if (attempts) {
     const data = attempts.filter(row => row.phase === "demand" && row.requested);
     const lesson = /^guia-([^-]+)-/.exec(current.name)?.[1];
+    const generatorStart = Date.parse(manifest?.started_utc);
+    const markers = [
+      ...interventionMarkers(networkEvents(network), row => (Date.parse(row.utc) - generatorStart)/1000),
+      ...interventionMarkers(activity ?? [], row => row.decision_utc && Number.isFinite(generatorStart) ?
+        (Date.parse(row.decision_utc) - generatorStart)/1000 : row.offset_ms/1000),
+    ];
     if (!lesson || ["cache","latency","impairments"].includes(lesson)) {
-      $("results-charts").append(lineChart("Tempo HTTP por objeto", data.map(row => [row.completed_ms/1e3,row.total_ms]), "ms"),
-        lineChart("TTFB por objeto", data.map(row => [row.completed_ms/1e3,row.first_body_ms]), "ms"));
+      $("results-charts").append(lineChart("Tempo HTTP por objeto", data.map(row => [row.completed_ms/1e3,row.total_ms]), "ms", "s", {markers}),
+        lineChart("TTFB por objeto", data.map(row => [row.completed_ms/1e3,row.first_body_ms]), "ms", "s", {markers}));
     }
     if (!lesson || lesson === "bandwidth") $("results-charts").append(lineChart("Vazão dos objetos",
-      data.map(row => [row.completed_ms/1e3,row.body_bps == null ? null : row.body_bps/1e6]), "Mb/s"));
+      data.map(row => [row.completed_ms/1e3,row.body_bps == null ? null : row.body_bps/1e6]), "Mb/s", "s", {markers}));
     const routes = new Map();
     for (const row of data) if (row.client_id) {
       if (!routes.has(row.destination)) routes.set(row.destination, new Set());
@@ -1471,9 +1490,16 @@ function explainGuide(run, browser, attempts, network) {
   $("results-summary").append(card);
 }
 
+function networkEvents(network) {
+  return (network?.events ?? []).filter(row => ["applied", "restored"].includes(row.event))
+    .map(row => ({...row, type:"network_"+row.event, utc:row.confirmed?.utc ?? row.utc}));
+}
+
 function renderNetworkResults(network, observations, browser) {
   if (!network?.demand_epoch) return;
   const epoch = network.demand_epoch.monotonic_s;
+  const markers = interventionMarkers(networkEvents(network),
+    row => (row.confirmed?.monotonic_s ?? row.monotonic_s)-epoch);
   const chart = $("results-charts");
   const results = $("results-summary");
   const card = text("div", "Rede · rodada 1", "lab-row");
@@ -1519,7 +1545,7 @@ function renderNetworkResults(network, observations, browser) {
     for (const [index,title,unit,scale] of [[1,"Buffer real","s",1], [2,"Bitrate real","Mb/s",1e6],
       [3,"Estimativa ABR","Mb/s",1e6], [4,"Goodput de segmento","Mb/s",1e6]]) {
       const data = session.series.map(row => [start + row[0]/1000, row[index] == null ? null : row[index]/scale]);
-      if (data.some(([,value]) => Number.isFinite(value))) chart.append(lineChart(title + " · sessão " + session.session_id.slice(0,8), data, unit));
+      if (data.some(([,value]) => Number.isFinite(value))) chart.append(lineChart(title + " · sessão " + session.session_id.slice(0,8), data, unit, "s", {markers}));
     }
     const markers = session.stalls?.map(([offset,duration]) => [start+offset/1000, duration/1000]) ?? [];
     if (markers.length) chart.append(lineChart("Interrupções confirmadas · sessão " + session.session_id.slice(0,8), markers, "s"));
@@ -1545,7 +1571,10 @@ export async function playbackPermission() {
     throw new Error("A saída WAN ainda não foi bloqueada para o recorte.");
   }
   return {run: value?.active?.id ?? null, playback:value?.active?.browser_plan ?? null, direct_origin: value?.active ? cfg.experiment_origin : null,
-    network_epoch: value?.active?.demand_epoch ?? null};
+    network_epoch: value?.active?.demand_epoch ?? null,
+    condition: {environment:cfg.environment, case:value?.active?.condition ?? null, mode:value?.active?.mode ?? null,
+      quick_network_at_start:value?.quick?.network?.profile ?? null,
+      quick_virtual_routes_at_start:value?.quick?.clients?.groups?.quick?.routes ?? null}};
 }
 
 export async function reportPlayback(run, payload) {

@@ -342,7 +342,8 @@ class Runner:
                     "cache_modes": self.cache_state, "inventory": self.inventory, "netem": self.capabilities,
                     "quick": self.quick.snapshot(),
                     "active": None if not active else {"id": active["id"], "state": active["state"],
-                                                        "mode": active["mode"], "browser_allowed": active["browser_allowed"],
+                                                        "mode": active["mode"], "condition": active["condition"],
+                                                        "browser_allowed": active["browser_allowed"],
                                                         "browser_plan": self.job.spec.get("browser_plan"), "prepared_id": self.job.spec.get("prepared_id"),
                                                         "demand_epoch": epoch, "demand_remaining_s": remaining}})
 
@@ -645,7 +646,7 @@ class Runner:
         network = None
         tcp_start = None
         try:
-            job.update("preparing", round=index, live=None)
+            job.update("preparing", round=index, live=None, network_events=[])
             job.check()
             condition = job.spec["condition"]
             if condition == "R" and not self.wan:

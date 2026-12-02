@@ -1,6 +1,31 @@
 const NS = "http://www.w3.org/2000/svg";
 
-export function lineChart(title, points, unit, xUnit = "s") {
+const interventions = {
+  network_applied:"Rede aplicada", network_restored:"Rede restaurada",
+  client_enter:"Entrada de virtual", client_leave:"Saída de virtual",
+  route_assigned:"Rota atribuída", route_reassigned:"Rota reatribuída",
+};
+
+export function interventionLabel(row) {
+  const label = interventions[row.type ?? row.action];
+  if (!label) return null;
+  if (row.type === "network_applied" && row.profile) {
+    const {link, direction, delay_ms, jitter_ms, loss_pct, rate_mbps} = row.profile;
+    return [label, link, direction, delay_ms+" ms de atraso", jitter_ms+" ms de jitter",
+      loss_pct+"% de perda", rate_mbps == null ? "banda livre" : rate_mbps+" Mb/s"].join(" · ");
+  }
+  return [label, row.client_id, row.edge_id ?? row.profile?.link, row.policy].filter(Boolean).join(" · ");
+}
+
+export function interventionMarkers(rows, offsetSeconds) {
+  return rows.flatMap(row => {
+    const label = interventionLabel(row);
+    const seconds = offsetSeconds(row);
+    return label && Number.isFinite(seconds) ? [[seconds, label]] : [];
+  });
+}
+
+export function lineChart(title, points, unit, xUnit = "s", {markers = [], domain} = {}) {
   const figure = document.createElement("figure");
   const caption = document.createElement("figcaption");
   caption.textContent = title + " (" + unit + ")";
@@ -15,7 +40,8 @@ export function lineChart(title, points, unit, xUnit = "s") {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 240 90");
   svg.setAttribute("role", "img");
-  const minX = samples[0][0], maxX = samples.at(-1)[0];
+  const times = samples.map(([x]) => x);
+  const [minX, maxX] = domain ?? [Math.min(...times), Math.max(...times)];
   const maxY = Math.max(...samples.map(point => point[1]));
   const scaleY = Math.max(.001, maxY);
   svg.setAttribute("aria-label", title + " de " + minX.toFixed(1) + " a " + maxX.toFixed(1) + " " + xUnit);
@@ -39,7 +65,22 @@ export function lineChart(title, points, unit, xUnit = "s") {
     connected = true;
   }
   line.setAttribute("d", path.join(" "));
-  svg.append(grid, line);
+  svg.append(grid);
+  for (const [seconds, label] of markers) {
+    if (seconds < minX || seconds > maxX) continue;
+    const mark = document.createElementNS(NS, "line");
+    const x = 8+224*(seconds-minX)/span;
+    mark.setAttribute("class", "chart-marker");
+    mark.setAttribute("x1", x);
+    mark.setAttribute("x2", x);
+    mark.setAttribute("y1", 8);
+    mark.setAttribute("y2", 80);
+    const tip = document.createElementNS(NS, "title");
+    tip.textContent = seconds.toFixed(2) + " " + xUnit + " · " + label;
+    mark.append(tip);
+    svg.append(mark);
+  }
+  svg.append(line);
   const axes = document.createElement("p");
   axes.textContent = minX.toFixed(1) + "–" + maxX.toFixed(1) + " " + xUnit +
     " · máximo " + maxY.toLocaleString("pt-BR", {maximumFractionDigits: 2}) + " " + unit;

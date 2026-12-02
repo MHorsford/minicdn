@@ -114,6 +114,7 @@ class Run:
         self.library = {}
         self.plans = []
         self.events = []
+        self.activity = deque(maxlen=64)
         self.groups = {}
         self.loop = asyncio.get_running_loop()
         self.clock = self.loop.time
@@ -132,7 +133,12 @@ class Run:
         self.rows = 0
 
     def event(self, action, **fields):
-        self.events.append(dict(action=action, timestamp_utc=utc(), offset_ms=round((self.clock()-self.started)*1000,4), **fields))
+        row = dict(id=f"{self.id}:{len(self.events)+1}", run_id=self.id, action=action,
+                   timestamp_utc=utc(), offset_ms=round((self.clock()-self.started)*1000,4), **fields)
+        self.events.append(row)
+        if action in ("client_enter", "client_leave", "route_assigned", "route_reassigned"):
+            # A URL interna e o manifesto já constam no registro bruto do gerador.
+            self.activity.append({k: v for k, v in row.items() if k not in ("base_url", "manifest_path")})
 
     def record(self, row):
         self.rows += 1
@@ -205,6 +211,8 @@ class Run:
         base_deadline = min(arrival + group.duration_s, self.started + self.scenario.global_limits.duration_s)
         route = None
         reporter = None
+        entered = False
+        identity = {**plan['asset'], 'group_id': group.id, 'client_id': plan['client_id']}
         samples = []
         client["route"] = None
         client["samples"] = samples
@@ -220,6 +228,9 @@ class Run:
                 destination = route["edge_id"] if route else group.destination
                 timer.reschedule(min(base_deadline, self.epoch + self.scenario.cap(destination).duration_s))
                 client["state"] = "active"
+                entered = True
+                self.event("client_enter", **identity, edge_id=destination, session_id=route["session_id"] if route else None,
+                           decision_id=route["decision_id"] if route else None, policy=route["policy"] if route else "manual")
                 moved = False
                 for order, item in enumerate(plan["objects"], 1):
                     target = None if item["at_s"] is None else self.epoch + item["at_s"]
@@ -258,6 +269,10 @@ class Run:
             client["state"] = "cancelled"
             raise
         finally:
+            if entered:
+                self.event("client_leave", **identity, edge_id=route["edge_id"] if route else destination,
+                           session_id=route["session_id"] if route else None, state=client["state"],
+                           decision_id=route["decision_id"] if route else None, policy=route["policy"] if route else "manual")
             if reporter:
                 reporter.cancel()
                 await asyncio.gather(reporter, return_exceptions=True)
@@ -300,7 +315,8 @@ class Run:
         delivery = {point: {**row, "aggregate_bps": None if elapsed is None else row["bytes"]*8/elapsed}
                     for point, row in self.delivery.items()}
         return {"run_id": self.id, "status": self.status, "reason": self.reason,
-                "groups": groups, "records": self.rows, "recent": list(self.recent), "delivery": delivery, "finalized": self.finalized}
+                "groups": groups, "records": self.rows, "recent": list(self.recent), "delivery": delivery,
+                "started_utc": self.start_wall, "activity": list(self.activity), "finalized": self.finalized}
 
     def guard(self):
         if self.scenario.mode != "exploratory" or self.status != "running":

@@ -2,9 +2,11 @@
 
 Ambiente local de vídeo sob demanda para Redes Multimídia (EN05228), FACOMP/UFPA. Um painel FastAPI recebe MP4, processa em fila e publica HLS VOD. O Nginx entrega o manifesto e os segmentos diretamente ao navegador. A validação da fase está em [docs/validation.md](docs/validation.md).
 
+> **Vai instalar ou demonstrar a Mini-CDN?** Comece pelo [manual operacional para o integrante](docs/manual-operacional.md).
+
 ## Plataforma integrada com a VPS
 
-Execute `./start.sh` no Debian e abra o [portal](http://127.0.0.1:8090). O catálogo e o streaming usam o Origin da VPS por HTTPS. Em **Streaming**, escolha a mídia e clique no play do vídeo. A barra à direita abre os painéis fornecidos para ABR, rede, cache, clientes e roteamento. Durante a reprodução por um Edge, use **Streaming adaptativo** para aplicar e restaurar a banda do enlace. **Preparar aula** oferece recortes reutilizáveis como opção. Os formulários científicos ficam em **Avançado**. Use `./stop.sh` para cancelar tarefas, restaurar as filas e parar a infraestrutura local. [Configuração e comandos](docs/wan-integration.md) [Roteiros guiados e leitura dos resultados](docs/experiment-lab.md#roteiros-guiados-no-portal-integrado)
+Execute `bash scripts/platform.sh start` no Debian e abra o [portal](http://127.0.0.1:8090). O catálogo e o streaming usam o Origin da VPS por HTTPS. Em **Streaming**, escolha a mídia e clique no play do vídeo. A barra à direita abre os painéis fornecidos para ABR, rede, cache, clientes e roteamento. Durante a reprodução por um Edge, use **Streaming adaptativo** para aplicar e restaurar a banda do enlace. **Preparar aula** oferece recortes reutilizáveis como opção. Os formulários científicos ficam em **Avançado**. Use `bash scripts/platform.sh stop` para cancelar tarefas, restaurar as filas e parar a infraestrutura local. [Configuração e comandos](docs/wan-integration.md) [Roteiros guiados e leitura dos resultados](docs/experiment-lab.md#roteiros-guiados-no-portal-integrado)
 
 ## Instalação da fixture local no Debian WSL2
 
@@ -94,6 +96,8 @@ docker compose -p minicdn-edges --env-file .env.edges -f compose.edges.yml stop
 ~~~
 
 Selecione vídeo, fonte e qualidade, inicie a sessão e exporte o JSON pelo histórico. Para usar somente Origin, inicie só o portal. [Configuração local, métricas e diagnóstico](docs/portal.md)
+
+As séries do player marcam intervenções reais e decisões de rota. Consulte os [campos de exportação](docs/instrumentation.md).
 
 ## Clientes virtuais
 

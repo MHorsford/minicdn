@@ -128,7 +128,7 @@ class Routing:
                     await self.close(route, allocated=False)
                 raise
             self.counts[edge] += 1
-            self.run.event("route_assigned", client_id=plan["client_id"], **route)
+            self.run.event("route_assigned", **plan["asset"], group_id=group.id, client_id=plan["client_id"], **route)
             return route
 
     async def reassign(self, route, group, plan):
@@ -145,7 +145,7 @@ class Routing:
             self.counts[route["edge_id"]] -= 1
             self.counts[edge] += 1
             route.update(new)
-            self.run.event("route_reassigned", client_id=plan["client_id"], **route)
+            self.run.event("route_reassigned", **plan["asset"], group_id=group.id, client_id=plan["client_id"], **route)
 
     async def close(self, route, allocated=True):
         if allocated:

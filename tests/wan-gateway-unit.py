@@ -212,6 +212,12 @@ class Guard(unittest.TestCase):
         quick.restore("all","a"*32,release=True)
         self.assertIsNone(quick.network)
         runner.netem.reset.assert_called_once()
+        events = list(quick.network_events)
+        self.assertEqual([event["type"] for event in events], ["network_applied", "network_restored"])
+        self.assertTrue(all(event["profile"] == profile for event in events))
+        self.assertTrue(all(event["session_id"] == "a"*32 for event in events))
+        self.assertLessEqual(events[0]["utc"], events[1]["utc"])
+        self.assertNotEqual(events[0]["id"], events[1]["id"])
 
     def test_quick_clients_require_accounted_wan_and_share_existing_window(self):
         asset = {"media_id":"a"*32,"version":"b"*32,"profile":"fixed"}

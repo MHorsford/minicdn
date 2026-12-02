@@ -1,4 +1,6 @@
 """Intervenções locais e reversíveis fora do ciclo das campanhas."""
+from collections import deque
+from datetime import datetime, timezone
 import os
 import subprocess
 import time
@@ -31,6 +33,7 @@ class Quick:
         self.owner = None
         self.expires = None
         self.network = None
+        self.network_events = deque(maxlen=64)
         self.engine = None
         self.clients = None
         self.target = 0
@@ -46,8 +49,18 @@ class Quick:
             "attempts_left": max(0, min(wan["attempt_limit"], self.wan_limits["attempts"]) - wan["attempts"]),
             "bytes_left": max(0, min(wan["byte_limit"], self.wan_limits["mib"] * MIB) - wan["bytes"]),
             "window_left_s": wan["seconds_left"]}
-        return {"network":self.network, "clients":self.clients, "last_clients":self.last_clients,
+        return {"network":self.network, "network_events":list(self.network_events),
+                "clients":self.clients, "last_clients":self.last_clients,
                 "target":self.target, "error":self.error, "wan_budget":budget}
+
+    def record_network(self, event, network):
+        epoch = time.time()
+        self.network_events.append({
+            "id": uuid4().hex, "type": event,
+            "utc": datetime.fromtimestamp(epoch, timezone.utc).isoformat(),
+            "profile": network["profile"], "tool": network["tool"], "session_id": network["session"],
+        })
+        return epoch
 
     def restore(self, tool="all", session=None, *, release=False):
         if not self.network or tool not in ("all", self.network["tool"]):
@@ -56,6 +69,7 @@ class Quick:
             return
         if not self.runner.netem.reset(self.owner)["restored"]:
             raise RuntimeError("A fila pertence a outra operação.")
+        self.record_network("network_restored", self.network)
         self.network = self.owner = self.expires = None
 
     def apply(self, data):
@@ -81,13 +95,15 @@ class Quick:
             # change_rate e apply restauram em caso de falha. Se restar um
             # journal, bloqueie novas alterações e deixe o Runner recuperá-lo.
             if not runner.netem.state.exists():
+                if self.network:
+                    self.record_network("network_restored", self.network)
                 self.network = self.owner = self.expires = None
             else:
                 runner.stop_flag.set()
             raise
         self.owner = owner
         self.expires = time.monotonic() + profile.values["duration_s"]
-        self.network = {**data, "confirmed_epoch": time.time(),
+        self.network = {**data, "confirmed_epoch": self.record_network("network_applied", data),
                         "expires_epoch": time.time() + profile.values["duration_s"]}
         return self.network
 

@@ -1,4 +1,4 @@
-import {lineChart} from "./charts.mjs";
+import {interventionMarkers, lineChart} from "./charts.mjs";
 
 const $ = id => document.getElementById(id);
 const fmt = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 2});
@@ -190,8 +190,14 @@ export function observeLive({lesson, run, view, edge, environment, wan}) {
     return button;
   }));
   const charts = [];
+  const generatorStart = Date.parse(run?.live?.started_utc);
+  const markers = [
+    ...interventionMarkers(run?.network_events ?? [], row => (Date.parse(row.utc) - generatorStart)/1000),
+    ...interventionMarkers(run?.live?.activity ?? [], row => row.decision_utc ?
+      (Date.parse(row.decision_utc) - generatorStart)/1000 : row.offset_ms/1000),
+  ];
   const plot = (title, key, unit, rows = recent) => lineChart(title, rows.map(r =>
-    [r.completed_ms/1000, key === "body_bps" ? mbps(r[key]) : r[key]]), unit);
+    [r.completed_ms/1000, key === "body_bps" ? mbps(r[key]) : r[key]]), unit, "s", {markers});
   if (recent.length && ["cache","latency","impairments"].includes(lesson)) charts.push(
     plot("TTFB observado","first_body_ms","ms"), plot("Tempo HTTP por objeto","total_ms","ms"));
   if (recent.length && lesson === "bandwidth") {
@@ -203,7 +209,7 @@ export function observeLive({lesson, run, view, edge, environment, wan}) {
       rateSample = last.completed_ms;
       rates = [...rates.slice(-47), [rateSample/1000, aggregate]];
     }
-    charts.push(lineChart("Vazão agregada ao longo da demanda", rates, "Mb/s"));
+    charts.push(lineChart("Vazão agregada ao longo da demanda", rates, "Mb/s", "s", {markers}));
     const clients = [...new Set(recent.map(r => r.client_id))].slice(0,8);
     charts.push(...clients.map(id => plot("Vazão dos segmentos · " + id,"body_bps","Mb/s",
       recent.filter(r => r.client_id === id && r.kind === "segment"))));

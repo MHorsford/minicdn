@@ -615,3 +615,23 @@ No segundo piloto autorizado, o Chrome mostrou **Edge 01 · Seleção manual**, 
 O NetEm confirmou 1,5 Mb/s no sentido Edge 01 → consumidores, em uma única classe para o ingresso do player e o gerador. A fila entregou 2.725.826 bytes, com zero drops. O buffer do player foi observado em 10,6 s antes do limite, 4,5 s sob o limite e 7,6 s após a retirada dos virtuais e restauração. Trata-se de uma trajetória funcional. A reprodução em 360p fixa permite verificar QoE e concorrência sem depender de trocas de representação. O efeito causal sobre o ABR sob concorrência continua sem comparação controlada. As trocas para 360p, 480p e retorno a 720p foram relatadas pelo operador em teste separado.
 
 Para reproduzir, suba com `./start.sh` e escolha um vídeo da VPS no Edge 01. Use **Clientes virtuais**, selecione **Automático** e **Round Robin**, use **+** duas vezes e confira os ativos. Em **Largura de banda**, aplique 1,5 Mb/s à entrega do player. Observe a fila e as rotas em **Infraestrutura CDN**. Reduza em **−**, encerre o restante em **Restaurar**, retire o limite de banda e finalize com `./stop.sh`. Respeite as cotas exibidas no painel. As evidências do segundo piloto ficam no repositório acadêmico.
+
+
+### Auditoria da instrumentação da 05.4
+
+Em 01/12/2026, no Debian WSL2 com Docker Engine 29.9.3, passaram 37 testes dirigidos. A validação cobriu marcas das séries no DOM de teste, exportação, correlação por UTC, restauração rápida, contratos de rede e políticas do Controller. Um ensaio funcional isolado, em contêiner com `--network none`, usou HTTP de loopback e confirmou entrada, saída normal e saída por cancelamento durante uma requisição ativa. Num reteste, as asserções foram registradas antes de a CLI Docker atingir o limite de encerramento. A inspeção posterior não encontrou o contêiner de teste.
+
+Reprodução dos testes de módulo. Execute `python3 tests/wan-gateway-unit.py`, `python3 tests/network-campaign-unit.py`, `node tests/portal-unit.mjs` e `node tests/lab-guides-unit.mjs`. Para o Controller, disponibilize as dependências do portal e rode `PYTHONPATH=portal python3 tests/controller_unit.py`.
+
+Os checksums históricos da 04.7 local, 04.7-WAN, 05.1 e 05.3 foram conferidos. Os artefatos anteriores permaneceram intactos. O inventário preservou os serviços do operador e encerrou os contêineres isolados. Não houve nova campanha WAN. A reprodução ponta a ponta da revisão instrumentada ficou fora desta validação. Os PDFs da disciplina não foram reabertos nesta revisão porque o Debian não dispõe do extrator. A fundamentação usada está registrada em `ACADEMIC.md`.
+
+[Campos e fontes para as figuras](instrumentation.md)
+
+
+### Conferência final da instrumentação e da exportação
+
+Em 01/12/2026, a verificação isolada contou com Chrome, mídia HLS sintética e um cliente virtual. O ensaio ao vivo verificou a rota Round Robin, a entrada e a saída do cliente e as marcas dos perfis de banda, atraso, jitter, perda e restauração. A conferência de arquivos juntou os oito eventos de rede ao registro do NetEm e vinculou o CSV do gerador à decisão pelo ID. A diferença máxima entre o registro do NetEm e o evento publicado foi de 0,297 ms no host de teste.
+
+A reconstituição em Chrome confirmou os mesmos 11 eventos em cada uma das três séries de validação e no JSON emitido pelo botão existente, com os tempos relativos coerentes com o UTC de origem. Na verificação ao vivo, exportar imediatamente após restaurar deixou a última marca fora do JSON porque a consulta periódica ainda estava pendente. Aguarde a última marca antes de exportar. Uma tentativa de aplicação de perda também terminou a espera da automação antes da confirmação do executor. Os dados brutos e os limites constam no índice acadêmico.
+
+Os contêineres e o Chrome de validação foram encerrados e as duas bridges de teste ficaram sem endpoints. Os serviços do operador estiveram fora do controle do ensaio. A etapa não acrescenta funcionalidades. Em 01/12/2026, o operador autorizou a publicação do manual e a sincronização dos repositórios para encerrar a 05.4 no escopo validado.

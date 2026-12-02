@@ -38,6 +38,7 @@ export class Session {
     this.utc = new Date(performance.timeOrigin + start).toISOString();
     this.fields = fields;
     this.events = [];
+    this.peerEvents = new Set();
     this.requests = [];
     this.series = [];
     this.seriesAt = -Infinity;
@@ -64,12 +65,24 @@ export class Session {
     this.event("start", {}, start, this.utc);
   }
 
-  event(type, values = {}, time = performance.now(), utc = new Date().toISOString()) {
+  event(type, values = {}, time = performance.now(), utc = new Date(performance.timeOrigin + time).toISOString()) {
     if (this.events.length >= CAP) {
       this.droppedEvents++;
       return;
     }
     this.events.push({type, offset_ms: time - this.start, utc, ...values});
+  }
+
+  peerEvent(row) {
+    const epoch = Date.parse(row.utc);
+    const now = epoch - performance.timeOrigin;
+    if (this.finished || !row.id || !Number.isFinite(now) || now < this.start ||
+        this.events.length >= CAP || this.peerEvents.has(row.id)) return false;
+    this.peerEvents.add(row.id);
+    const {id, utc, type, session_id, run_id, offset_ms, timestamp_utc, ...fields} = row;
+    this.event(type, {...fields, actor_session_id:session_id ?? null, actor_run_id:run_id ?? null,
+      instrumentation_id:id, producer:"backend"}, now, utc);
+    return true;
   }
 
   addRequest(row) {
@@ -183,7 +196,7 @@ export class Session {
     this.status = status;
     this.finished = true;
     this.endedAt = now;
-    this.endedUtc = new Date().toISOString();
+    this.endedUtc = new Date(performance.timeOrigin + now).toISOString();
     this.event(status, detail ? {detail} : {}, now, this.endedUtc);
   }
 

@@ -62,6 +62,12 @@ class NetworkRound:
     def event(self, name, **details):
         observation = {"event": name, **stamp(), **details}
         self.events.append(observation)
+        if name in ("applied", "restored"):
+            rows = [{"id": f"{self.job.id}:{self.file.parent.name}:{i}", "type": "network_" + row["event"],
+                      "utc": row.get("confirmed", row)["utc"], "profile": row.get("profile"),
+                      "reason": row.get("reason")}
+                    for i, row in enumerate(self.events) if row["event"] in ("applied", "restored")]
+            self.job.update(network_events=rows)
         self.persist()
         self.job.log("network_" + name, **details)
         return observation

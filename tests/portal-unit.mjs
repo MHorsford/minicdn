@@ -1,6 +1,7 @@
 
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {interventionMarkers, lineChart} from "../portal/static/charts.mjs";
 import {continuousBuffer, deliveryTotals, Session} from "../portal/static/session.mjs";
 import {getCatalog, mediaPath, validateTarget} from "../portal/static/network.mjs";
 
@@ -137,4 +138,44 @@ test("erro de esgotamento HLS confirma espera mesmo com 0,21 s de buffer", () =>
   session.wait(1120, 1.92, {corroborated:true});
   session.sample({now:1600, position:1.92, buffer:0, paused:false, seeking:true, rate:1});
   assert.equal(session.summary(1600).stall_count, 1);
+});
+
+
+test("eventos externos usam o instante da origem e preservam a sessão que os recebeu", () => {
+  const session = new Session({run_id:"browser-run", session_id:"browser-session"}, 1000);
+  const eventUtc = new Date(performance.timeOrigin + 3250).toISOString();
+  const event = {id:"generator:1", type:"client_enter", utc:eventUtc, run_id:"generator",
+    session_id:"virtual", client_id:"cliente-1", edge_id:"edge-02", policy:"round-robin", offset_ms:7};
+  assert.equal(session.peerEvent({...event, utc:"inválido"}), false);
+  assert.equal(session.peerEvent(event), true);
+  assert.equal(session.peerEvent(event), false);
+  const result = session.export().events.at(-1);
+  assert.equal(result.session_id, "browser-session");
+  assert.equal(result.actor_session_id, "virtual");
+  assert.equal(result.actor_run_id, "generator");
+  assert.equal(result.utc, eventUtc);
+  assert.ok(Math.abs(result.offset_ms-2250) < 1);
+  assert.equal(result.policy, "round-robin");
+  assert.match(interventionMarkers([result], r => r.offset_ms/1000)[0][1], /Entrada.*edge-02/u);
+  session.end("stopped", 3500);
+  assert.equal(session.peerEvent({...event, id:"generator:2"}), false);
+});
+
+test("a série existente usa o eixo comum e exibe só intervenções dentro da janela", () => {
+  const make = (tag) => ({tag, children:[], attributes:{},
+    append(...children) { this.children.push(...children); },
+    setAttribute(key,value) { this.attributes[key] = String(value); }});
+  globalThis.document = {createElement:make, createElementNS: (_ns, tag) => make(tag)};
+  try {
+    const chart = lineChart("Buffer", [[4,2],[6,3]], "s", "s", {
+      markers:[[2,"Rede aplicada"], [9,"Rede restaurada"], [14,"Fora da janela"]], domain:[0,10],
+    });
+    const lines = chart.children.find(el => el.tag === "svg").children.filter(el => el.tag === "line");
+    assert.equal(lines.length, 2);
+    assert.equal(Number(lines[0].attributes.x1), 52.8);
+    assert.equal(lines[0].children[0].textContent, "2.00 s · Rede aplicada");
+    assert.match(lines[1].children[0].textContent, /Rede restaurada/u);
+  } finally {
+    delete globalThis.document;
+  }
 });

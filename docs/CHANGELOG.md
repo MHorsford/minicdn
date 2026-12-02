@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2026-12-01 — Instrumentação das intervenções
+
+- Marca mudanças confirmadas de rede, entrada e saída de consumidores virtuais e decisões de rota nas séries já presentes.
+- Preserva os IDs e as âncoras de tempo nos artefatos existentes. A auditoria registra os conjuntos históricos que sustentam figuras científicas.
+- Inclui o manual do integrante para instalar e operar o portal com o Origin HTTPS existente.
+
 ## 2026-12-01 — Clientes rápidos na VPS e servidor conectado
 
 - Habilita os botões de clientes rápidos para mídia da VPS, com cotas nos MISS do gerador e cache compartilhado por Edge.

@@ -2,7 +2,7 @@
 import {browserCachePolicy, getCatalog, mediaPath, observedLoader} from "./network.mjs";
 import {continuousBuffer, Session} from "./session.mjs";
 import {initLab, openQuick, playbackPermission, reportPlayback, setLabCatalogue, setQuickPlayback} from "./lab.mjs";
-import {lineChart} from "./charts.mjs";
+import {interventionLabel, interventionMarkers, lineChart} from "./charts.mjs";
 import {control, leasePath, policies, probeBrowser, renderDashboard, transfer, verifyRoute} from "./controller.mjs";
 
 const $ = id => document.getElementById(id);
@@ -24,7 +24,7 @@ let choosing = false;
 let refreshingEdges = false;
 let eventsRendered = 0;
 let requestsRendered = 0;
-let seriesRendered = -1;
+let seriesRendered = "";
 
 function option(name, value, disabled = false) {
   const result = new Option(name, value);
@@ -135,7 +135,7 @@ function displayCatalog(previous) {
 }
 
 function renderHistory(id, rows, getText) {
-  $(id).replaceChildren(...rows.slice(-40).reverse().map(row => {
+  $(id).replaceChildren(...[...rows].sort((a,b) => b.offset_ms-a.offset_ms).slice(0,40).map(row => {
     const li = document.createElement("li");
     li.textContent = format(row.offset_ms / 1000, " s") + " • " + getText(row);
     return li;
@@ -173,14 +173,19 @@ function render() {
   $("requested").textContent = profileName(s.requested_quality);
   $("downloaded").textContent = profileName(s.downloaded_quality);
   $("presented").textContent = profileName(s.played_quality);
-  if (seriesRendered !== current.series.length) {
-    seriesRendered = current.series.length;
+  const revision = [current.series.length, current.requests.length, current.events.length].join("/");
+  if (seriesRendered !== revision) {
+    seriesRendered = revision;
+    const markers = interventionMarkers(current.events, row => row.offset_ms/1000);
+    const domain = [0, Math.max(0, ...markers.map(([x]) => x),
+      ...current.requests.map(row => row.offset_ms/1000), (current.series.at(-1)?.offset_ms ?? 0)/1000)];
+    const options = {markers, domain};
     $("stream-series").replaceChildren(
-      lineChart("Buffer contínuo", current.series.map(row => [row.offset_ms/1000, row.buffer_s]), "s"),
+      lineChart("Buffer contínuo", current.series.map(row => [row.offset_ms/1000, row.buffer_s]), "s", "s", options),
       lineChart("Vazão do segmento", current.requests.map(row => [row.offset_ms/1000,
-        row.throughput_bps == null ? null : row.throughput_bps/1e6]), "Mb/s"),
+        row.throughput_bps == null ? null : row.throughput_bps/1e6]).sort((a,b) => a[0]-b[0]), "Mb/s", "s", options),
       lineChart("Bitrate reproduzido", current.series.map(row => [row.offset_ms/1000,
-        row.bitrate_bps == null ? null : row.bitrate_bps/1e6]), "Mb/s"));
+        row.bitrate_bps == null ? null : row.bitrate_bps/1e6]), "Mb/s", "s", options));
   }
   const total = s.cache_statistics;
   const amounts = [
@@ -200,8 +205,8 @@ function render() {
   if (eventsRendered !== current.events.length) {
     const filter = $("event-filter").value.toLowerCase();
     renderHistory("events", current.events.filter(row => !filter ||
-      ((eventLabels[row.type] ?? row.type) + " " + (row.detail ?? "")).toLowerCase().includes(filter)), row =>
-      (eventLabels[row.type] ?? row.type) + (row.profile ? " · " + profileName(row.profile) : "") +
+      ((interventionLabel(row) ?? eventLabels[row.type] ?? row.type) + " " + (row.detail ?? "")).toLowerCase().includes(filter)), row =>
+      (interventionLabel(row) ?? eventLabels[row.type] ?? row.type) + (typeof row.profile === "string" ? " · " + profileName(row.profile) : "") +
       (row.detail ? " · " + row.detail : ""));
     eventsRendered = current.events.length;
   }
@@ -342,6 +347,15 @@ function renderServer(player) {
   }
 }
 
+function recordRoute(session, type, route, context) {
+  const fields = {...context, policy:route?.policy ?? "manual",
+    decision_id:route?.decision_id ?? null, decision_utc:route?.decision_utc ?? null,
+    reason:route?.reason ?? null};
+  if (route?.decision_utc && session.peerEvent({...fields, id:route.decision_id,
+    type, session_id:route.session_id, utc:route.decision_utc})) return;
+  session.event(type, fields);
+}
+
 function routeMessage(route) {
   $("route-detail").hidden = !route;
   if (route) $("route-detail").textContent = "Fonte " + sources.find(source => source.id === route.edge_id).label +
@@ -403,14 +417,16 @@ async function start() {
     run_id: run, session_id: route?.session_id ?? crypto.randomUUID(), media_id: selected.id, media_version: asset.version,
     stream_type: selected.stream_type, selection: {policy: route?.policy ?? "manual", source_id: source.id,
       decision_id: route?.decision_id ?? null, reason: route?.reason ?? null},
+    experiment_condition:experiment.condition ?? null,
     quality, clip_seconds:experiment.playback?.play_seconds ?? null, experiment_id: experiment.run, experiment_network_epoch: experiment.network_epoch ?? null, browser_cache_mode_requested: mode, browser_cache_mode: mode, browser_cache_policy: cachePolicy,
     catalog_snapshot_utc: new Date(view.catalogAt).toISOString(),
     catalog_snapshot_stale: view.catalogError !== null, hls_js_version: globalThis.Hls.version,
   }, started);
+  recordRoute(session, "route_assigned", route, {edge_id:source.id});
   current = session;
   eventsRendered = -1;
   requestsRendered = -1;
-  seriesRendered = -1;
+  seriesRendered = "";
   startPlayer(selected, source, session, route, null, cachePolicy);
 }
 
@@ -564,7 +580,8 @@ async function failover(player) {
     if (route.session_id !== player.route.session_id || source.id === player.route.edge_id) throw new Error("Troca inválida.");
     activePlayer = null;
     teardown(player);
-    player.session.event("route_reassigned", {source_id: source.id, decision_id: route.decision_id, position_s: position});
+    recordRoute(player.session, "route_reassigned", route,
+      {source_id:source.id, edge_id:source.id, previous_edge:player.source.id, position_s:position});
     startPlayer(player.item, source, player.session, route, {position, started, previous:player.source.label}, cachePolicy);
   } catch (error) {
     if (activePlayer === player) finish("error", error.message);
@@ -639,6 +656,17 @@ window.addEventListener("quick-use-edge", () => {
   $("source").value = "edge-01";
   void start();
 });
+window.addEventListener("lab-activity", ({detail:{id, events}}) => {
+  if (!activePlayer || activePlayer.session.fields.experiment_id !== id) return;
+  const session = activePlayer.session;
+  let added = false;
+  for (const event of events) {
+    if (event.type.startsWith("network_") && event.session_id && event.session_id !== session.fields.session_id) continue;
+    if (session.peerEvent(event)) added = true;
+  }
+  if (added) render();
+});
+
 window.addEventListener("wan-before-submit", event => {
   if (activePlayer || choosing) event.preventDefault();
 });
