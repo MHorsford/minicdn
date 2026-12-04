@@ -1,5 +1,7 @@
 # Implantação do Origin na VPS
 
+Guia administrativo. Para instalar e usar o portal com o Origin já publicado, consulte o [manual do integrante](manual-operacional.md).
+
 ## Estado atual
 
 Em 27/11/2026, a revisão `40f3ba6fd8272bdc6195d01e5fdfc6843d7dde26` passou a operar como projeto `minicdn-abr`. Origin e Manager estão saudáveis nos binds de loopback originais. O projeto `minicdn` anterior está parado com seus volumes intactos. [Execução do F04-DEPLOY e rollback efetivo](#ativação-do-catálogo-e-do-abr-em-27112026)
@@ -26,7 +28,7 @@ No WSL, compare a revisão pretendida com a origem privada. O pacote inclui some
 ~~~sh
 git archive --format=tar.gz -o release.tar.gz REVISAO
 sha256sum release.tar.gz
-scp release.tar.gz minicdn-deploy@VPS:~/release.tar.gz
+scp release.tar.gz USUARIO@VPS:~/release.tar.gz
 ~~~
 
 Primeira instalação na VPS. Para atualizar uma coleção em uso, faça a cópia verificada antes de trocar `current`. A pasta `releases/REVISAO` recebe somente o arquivo verificado.
@@ -67,7 +69,7 @@ Depois, o operador removeu `allow 127.0.0.1`, `allow ::1` e `deny all` no Admin 
 
 O operador validou `sudo nginx -t` e recarregou o Nginx. Confirmou GET do Admin sem credencial em 401, Origin `/healthz` em 200, login e fluxo de vídeo. Em 40 GETs sem credencial, com até dez tarefas concorrentes, observou 28 respostas 401 e 12 respostas 429. A execução avalia os controles em conjunto. [Matriz de validação](validation.md)
 
-O backup `/root/minicdn-admin-tunnel-only.bak` restaura o proxy funcional restrito ao túnel. A cópia `/root/nginx-minicdn-phase02-preproxy.conf` corresponde ao estágio anterior ao encaminhamento da aplicação. [Rollback e operação por túnel](security.md#rollback-para-acesso-exclusivo-por-túnel)
+O administrador preservou um backup do proxy funcional restrito ao túnel e uma cópia da configuração anterior ao encaminhamento da aplicação. Consulte o inventário privado do host para localizar os arquivos antes do rollback. [Rollback e operação por túnel](security.md#rollback-para-acesso-exclusivo-por-túnel)
 
 ## Backup, recuperação e rollback
 

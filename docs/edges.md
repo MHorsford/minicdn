@@ -1,5 +1,7 @@
 # Operar e estudar os Edges
 
+Para usar os Edges com o portal e o Origin da equipe, siga o [manual do integrante](manual-operacional.md). Os comandos desta página operam o perfil avulso de Edges.
+
 ## Subir os dois Edges no Debian WSL2
 
 O Compose dos Edges tem projeto, rede e dois volumes próprios. O checkout inclui o `.env.edges`, com parâmetros de cache e o endereço público do Origin HTTPS da VPS. O `.env.edges.example` serve para recompor essa configuração. Use o `.env` principal apenas para o Origin e o Media Manager e mantenha nele as credenciais administrativas.

@@ -3,6 +3,10 @@
 
 ## Iniciar e parar
 
+Para o portal integrado atual, execute `./start.sh` e `./stop.sh` no Debian. O [manual do integrante](manual-operacional.md) explica como instalar, selecionar o servidor, usar os painéis rápidos e exportar os resultados.
+
+## Perfil avulso da 04.3
+
 Execute os comandos na raiz do repositório no Debian WSL2. O arquivo compartilhado dos Edges indica o Origin HTTPS autorizado. O portal fica em **http://127.0.0.1:8090**. Essa origem deve coincidir com a política CORS do catálogo e das três fontes.
 
 ~~~bash
@@ -39,12 +43,12 @@ A origem do navegador continua 8090. Antes de testar outro portal, pare o projet
 
 ## Usar o Streaming
 
-1. Selecione um vídeo, uma fonte manual e, para ABR, a qualidade inicial. Automática (ABR) permite ao HLS.js decidir a qualidade do vídeo ao longo da reprodução. No perfil padrão, a seleção automática de servidor fica desabilitada. O overlay local da 04.5 habilita a política de roteamento.
+1. Selecione um vídeo, uma fonte manual e, para ABR, a qualidade inicial. Automática (ABR) permite ao HLS.js decidir a qualidade do vídeo ao longo da reprodução. No perfil integrado, o Controller habilita a seleção automática de servidor. No perfil avulso, essa opção depende do overlay local descrito abaixo.
 2. Inicie a sessão. A primeira requisição HLS só é feita depois da ação. A escolha de vídeo ou fonte vale para a sessão inteira. Encerre para selecionar outro destino. Em ABR, altere a qualidade sem trocar a fonte.
 3. Use os controles do vídeo para pausar e buscar. Observe as três etapas de qualidade e os eventos. Exporte JSON durante a sessão ou depois do encerramento.
 4. Consulte o estado do catálogo. A atualização consulta todas as páginas e substitui a lista após a última página. A cada 60 s com a aba visível, a aplicação tenta atualizar. A falha mantém a última cópia completa em memória e exibe sua idade. Uma página nova começa com a consulta pública.
 
-Infraestrutura CDN usa o Controller no perfil local. Clientes virtuais, Laboratório experimental e Resultados continuam como áreas previstas.
+No perfil avulso original da 04.3, as áreas além do Streaming tinham escopo limitado. A [operação integrada atual](wan-integration.md) inclui Infraestrutura CDN, Clientes virtuais, Laboratório experimental e Resultados.
 
 ## Como interpretar as medições
 

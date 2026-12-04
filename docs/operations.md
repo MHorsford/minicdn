@@ -1,10 +1,39 @@
-# Manual de operação
+# Operação técnica e administrativa
+
+O [manual do integrante](manual-operacional.md) cobre a instalação limpa e o uso cotidiano com a VPS. Este guia reúne procedimentos de desenvolvimento, manutenção e recuperação.
 
 ## Plataforma com Origin na VPS
 
 Use `./start.sh` e abra o portal em `http://127.0.0.1:8090`. O catálogo e as três rotas de reprodução ficam disponíveis no uso cotidiano por HTTPS. Autorize a janela apenas para rodadas WAN do Laboratório. `./stop.sh` cancela, persiste o estado e para os componentes locais. [Manual da operação unificada](wan-integration.md)
 
+## Fixture local para desenvolvimento e regressões
+
+Para atualizar uma coleção existente, faça e confira um backup antes de recriar os serviços. [Operação e reversão](#antes-de-atualizar-uma-coleção-existente)
+
+Abra o Debian e entre na raiz Linux deste projeto. Use o Docker Desktop com a integração WSL habilitada para Debian e o Docker Compose. O build baixa as imagens e as dependências. Python, FFmpeg e Nginx da aplicação executam nos contêineres.
+
+~~~bash
+docker version
+docker compose version
+docker info --format '{{.OSType}} {{.Architecture}}'
+test -f .env || (umask 077; cp .env.example .env)
+nano .env
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+~~~
+
+Em `.env`, preencha `ADMIN_PASSWORD` com uma senha ASCII exclusiva de pelo menos 16 caracteres. Para gerar uma senha aleatória no terminal local, use `openssl rand -hex 24` quando disponível. Mantenha `.env` com permissão `600` e fora do Git. `ADMIN_USER` é `admin` por padrão.
+
+| Serviço | URL local padrão |
+|---|---|
+| Painel e API | [http://127.0.0.1:8083](http://127.0.0.1:8083) |
+| Saúde do painel | [http://127.0.0.1:8083/healthz](http://127.0.0.1:8083/healthz) |
+| Saúde do Origin | [http://127.0.0.1:8080/healthz](http://127.0.0.1:8080/healthz) |
+
 ## Publicar e reproduzir
+
+Na fixture local, gere uma entrada curta com `bash scripts/generate-demo.sh audio demo-com-audio.mp4`. A opção `silent` gera a versão sem áudio. Use o navegador em `http://127.0.0.1:8083`. No Windows, abra `explorer.exe .` a partir do Debian para localizar o arquivo. A configuração inicial de 720p com segmentos de 2 s permite conferir publicação, manifesto e reprodução.
 
 Abra a URL do painel e responda ao desafio HTTP Basic. Escolha um MP4 que contenha vídeo. Um MP4 sem faixa de áudio é válido. Dê um título que ajude a identificar a mídia e selecione o perfil. A interface mostra a transferência primeiro e depois o estado da fila. O vídeo original deve permanecer com o integrante que o enviou.
 

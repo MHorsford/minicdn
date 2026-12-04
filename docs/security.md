@@ -12,14 +12,15 @@ O log de acesso dedicado registra IP, horário, método, URI sem query string, s
 
 ## Rollback para acesso exclusivo por túnel
 
-O operador guardou o virtual host funcional com restrição de loopback em `/root/minicdn-admin-tunnel-only.bak`. O roteiro abaixo é para uso futuro pelo administrador. Em sessão SSH já aberta, preserve a configuração vigente em um novo arquivo e confira se o backup do túnel conserva os demais ajustes que precisam continuar ativos.
+O operador guardou o virtual host funcional com restrição de loopback. Substitua o valor de `backup_tunel` pelo caminho confirmado no inventário privado do host. O roteiro abaixo é para uso futuro pelo administrador. Em sessão SSH já aberta, preserve a configuração vigente em um novo arquivo e confira se o backup do túnel conserva os demais ajustes que precisam continuar ativos.
 
 ~~~sh
 site=/etc/nginx/sites-available/minicdn
+backup_tunel="/CAMINHO/DO/BACKUP-DO-TUNEL"
 save="/root/minicdn-admin-public-$(date -u +%Y%m%dT%H%M%SZ).bak"
 sudo test ! -e "$save" &&
   sudo cp -a -- "$site" "$save" &&
-  sudo cp -a -- /root/minicdn-admin-tunnel-only.bak "$site" &&
+  sudo cp -a -- "$backup_tunel" "$site" &&
   sudo nginx -t &&
   sudo systemctl reload nginx
 ~~~

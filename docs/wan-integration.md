@@ -11,13 +11,7 @@ No Debian, entre na raiz do repositório com Docker Desktop disponível. Para ap
 ./start.sh
 ~~~
 
-Nos checkouts sem os scripts locais do operador, use `bash scripts/platform.sh start` e `bash scripts/platform.sh stop` ou crie os wrappers locais.
-
-~~~bash
-test -e start.sh || printf '%s\n' '#!/usr/bin/env bash' 'exec bash "$(dirname "$0")/scripts/platform.sh" start' > start.sh
-test -e stop.sh || printf '%s\n' '#!/usr/bin/env bash' 'exec bash "$(dirname "$0")/scripts/platform.sh" stop' > stop.sh
-chmod +x start.sh stop.sh
-~~~
+Os atalhos estão versionados e chamam `scripts/platform.sh`. O [manual do integrante](manual-operacional.md#4-iniciar-verificar-e-encerrar) reúne a instalação, os endpoints de prontidão e o diagnóstico de inicialização.
 
 Se o Docker Desktop apontar um erro de montagem de `/etc/nginx/lab-edge/probe.conf` depois de reiniciar uma instalação anterior, atualize a revisão e execute `./start.sh`. O Compose recria os Edges para usar o diretório de configuração e o Nginx gera `probe.conf` dentro de cada contêiner. Os volumes ficam no mesmo projeto.
 

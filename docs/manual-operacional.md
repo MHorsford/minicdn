@@ -65,7 +65,7 @@ Na raiz do clone, rode os scripts versionados. O primeiro build pode levar algun
 
 ~~~bash
 cd ~/projects/minicdn
-bash scripts/platform.sh start
+./start.sh
 ~~~
 
 Abra [http://127.0.0.1:8090](http://127.0.0.1:8090). A mensagem do comando indica que o Runner detectou a plataforma disponível. Confira no navegador se o catálogo lista mídias e inicie por **Edge 01**. Em outra sessão, teste **Edge 02**. Use **Infraestrutura CDN** para verificar processo, entrega, idade das amostras e os servidores em uso.
@@ -82,10 +82,10 @@ O portal usa 8090. Os Edges integrados recebem tráfego local nas portas 47181 e
 Pare a plataforma na raiz do clone. O Runner cancela tarefas locais, restaura tratamentos, encerra seus contêineres e mantém caches e resultados. A VPS continua disponível.
 
 ~~~bash
-bash scripts/platform.sh stop
+./stop.sh
 ~~~
 
-Para atualizar depois que a equipe anunciar uma revisão, encerre, execute `git pull --ff-only` e inicie novamente. Se você já tem atalhos locais `start.sh` e `stop.sh`, eles chamam o mesmo script. Um clone novo já funciona com os comandos versionados acima.
+Para atualizar depois que a equipe anunciar uma revisão, execute `./stop.sh`, `git pull --ff-only` e `./start.sh`. Ambos os atalhos já vêm executáveis no clone Linux e chamam `scripts/platform.sh`. Em uma instalação anterior com atalhos locais, compare-os com os da nova revisão se o Git recusar a atualização. Preserve uma cópia de qualquer personalização antes de liberar os dois caminhos para o Git.
 
 ## 5. Streaming e todos os painéis rápidos
 
@@ -116,7 +116,7 @@ O roteiro guiado também oferece **B · Edge sem cache**, **C · Cache inicialme
 
 | Métrica | Como interpretar |
 |---|---|
-| TTFB e tempo total | Milissegundos até o primeiro byte do corpo e até o final da resposta. Compare o mesmo segmento e representação usando caminho e SHA-256. |
+| TTFB e tempo total | TTFB é a medida até o início da resposta, conforme o instrumento. Tempo total vai até o fim da transferência. Confira a fonte de cada série. Compare o mesmo segmento e representação usando caminho e SHA-256. |
 | HIT, MISS e taxa de acerto | HIT indica entrega pelo cache do Edge. MISS indica que faltava o objeto. A taxa de acerto usa requisições com estado elegível. Consultas ao Origin e bytes precisam de observação separada. |
 | Vazão, banda e bitrate | Vazão é a taxa medida de entrega. Banda NetEm é um teto agregado. Bitrate reproduzido descreve o conteúdo apresentado. |
 | Buffer, startup e interrupções | Buffer é a duração contínua de vídeo já disponível. Startup é o tempo até o início da reprodução. Interrupções e sua duração descrevem esgotamento durante a sessão. |
@@ -132,7 +132,7 @@ O roteiro guiado também oferece **B · Edge sem cache**, **C · Cache inicialme
 |---|---|
 | Docker não responde ou socket ausente | Abra Docker Desktop, confirme Linux containers, backend WSL2 e integração Debian. Abra outro terminal Debian e execute `docker version`. |
 | GitHub retorna 401, 403 ou repositório não encontrado | Confira se o convite foi aceito e se `gh auth status --hostname github.com` mostra a conta autorizada. |
-| O build demora ou falha no download | Confira Internet, espaço em disco e Docker Desktop. Veja o log do Runner. O primeiro build baixa imagens e dependências. |
+| O build demora ou falha no download | Confira Internet, espaço em disco e Docker Desktop. Veja o log do Runner. O primeiro build baixa imagens e dependências. O Runner captura o progresso detalhado do Compose. No terminal, o atalho informa prontidão ou mostra o final do log em caso de falha. |
 | O portal não abre ou uma porta está ocupada | Confira o log. Verifique o serviço que ocupa a porta com `ss -ltn`. Preserve a porta 8090 para o uso com a VPS. Se o Runner estiver ausente e seus contêineres estiverem ativos, use **start** para recuperar e depois **stop** se precisar parar. |
 | Rede em uso ou sub-rede em conflito | Veja `docker network ls` e `docker ps`. Encerre outra instância sua com o script correspondente. Preserve redes e volumes de outros projetos. |
 | Não há vídeos ou o player falha | Confira o Origin de `.env.edges`, o estado da conexão HTTPS e o catálogo. Teste o Origin e os Edges separadamente. Se uma fonte informar que a política de cache experimental não foi confirmada, selecione **Normal** para uso comum. |
