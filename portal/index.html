@@ -7,6 +7,9 @@
   <title>Mini-CDN | Streaming</title>
   <link rel="stylesheet" href="/static/portal.css">
   <link rel="stylesheet" href="/static/quick-controls.css">
+  <link rel="stylesheet" href="/static/architecture.css">
+  <script defer src="/static/architecture-data.js"></script>
+  <script defer src="/static/architecture.js"></script>
   <script defer src="/static/hls.min.js"></script>
   <script defer src="/static/quick-controls.js"></script>
   <script type="module" src="/static/portal.mjs"></script>
@@ -21,6 +24,7 @@
       <a href="#streaming" aria-current="page" title="Streaming"><span data-icon="play"></span>Streaming</a>
       <a href="#infraestrutura" title="Infraestrutura CDN"><span data-icon="network"></span>CDN</a>
       <a href="#resultados" title="Resultados"><span data-icon="chart"></span>Resultados</a>
+      <a href="#arquitetura" title="Arquitetura"><span data-icon="package"></span>Arquitetura</a>
       <button id="advanced-nav" class="quiet bottom" type="button" title="Configurações avançadas"><span data-icon="settings"></span>Avançado</button>
     </nav>
   <main>
@@ -343,6 +347,7 @@
         </details>
       </section>
     </section>
+    <section id="arquitetura" class="area" data-architecture hidden></section>
   </main>
   </div>
 </body>

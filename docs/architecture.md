@@ -1,5 +1,11 @@
 # Arquitetura da Mini-CDN
 
+## Exploração visual no portal
+
+Abra **Arquitetura** no menu lateral ou entre em `http://127.0.0.1:8090/#arquitetura` em uma instalação já iniciada. Para consultar a mesma documentação com a plataforma desligada, abra [architecture-preview.html](../portal/static/architecture-preview.html) diretamente no navegador a partir do checkout.
+
+Os 14 capítulos avançam do Origin remoto até a implantação completa. A vista **Sistema inteiro** reúne entrega, publicação e controle no capítulo **Implantação completa**. Selecione caixas e setas para ver responsabilidades, protocolos e arquivos, use **Anterior** e **Próximo** para percorrer as sequências e **Ampliar** para explorar desenhos maiores. **Exportar SVG** baixa a visualização corrente. Os exemplos de ABR e de playlists são didáticos. Os controles da documentação não executam operações sobre a CDN.
+
 ## Integração operacional 05.4
 
 O uso normal conecta o portal, os Edges e o Runner locais ao Origin da VPS. No uso normal, os Edges e o acesso sem Edge usam HTTPS direto. O gateway aplica o orçamento WAN apenas em experimentos, com os Edges em bridge interna. O Media Manager permanece na VPS. A fixture com Media Manager local continua disponível como ambiente de desenvolvimento, teste e contingência explícita. [Arquitetura e fronteiras do perfil WAN](wan-integration.md)

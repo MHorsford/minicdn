@@ -689,8 +689,8 @@ $("export").addEventListener("click", () => {
 
 function navigate() {
   const target = location.hash.slice(1);
-  const selected = ["infraestrutura", "resultados"].includes(target) ? target : "streaming";
-  for (const area of ["streaming","infraestrutura","resultados"]) $(area).hidden = area !== selected;
+  const selected = ["infraestrutura", "resultados", "arquitetura"].includes(target) ? target : "streaming";
+  for (const area of ["streaming","infraestrutura","resultados","arquitetura"]) $(area).hidden = area !== selected;
   if (selected !== "streaming") $("advanced-drawer").hidden = true;
   if (target === "laboratorio") openQuick("advanced");
   else if (target === "clientes") openQuick("advanced");
@@ -700,7 +700,10 @@ function navigate() {
   }
   if (selected === "infraestrutura") void refreshInfrastructure();
 }
-window.addEventListener("hashchange", navigate);
+window.addEventListener("hashchange", () => {
+  navigate();
+  if (!view.catalogAt && sources.length && !$("streaming").hidden) void refreshCatalog();
+});
 window.addEventListener("pagehide", () => finish("stopped"));
 
 async function refreshInfrastructure() {
@@ -736,14 +739,15 @@ async function init() {
       ([key, label]) => option(label, key)));
     if (!controllerEnabled) $("infra-status").textContent = "Inicie o perfil local do Controller para ver as medições.";
     else void refreshInfrastructure();
-    await refreshCatalog();
+    if ($("arquitetura").hidden) await refreshCatalog();
   } catch {
     view.catalogError = "Configuração do portal indisponível. Confira o serviço e recarregue a página.";
     renderCatalogStatus();
   }
   updateForm();
 }
+if (location.hash === "#arquitetura") navigate();
 init();
-setInterval(() => { if (document.visibilityState === "visible") refreshCatalog(); }, 60000);
+setInterval(() => { if (document.visibilityState === "visible" && $("arquitetura").hidden) refreshCatalog(); }, 60000);
 
 setInterval(refreshInfrastructure, 2000);

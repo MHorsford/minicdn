@@ -6,6 +6,8 @@ Plataforma do Tema 11 de Redes Multimídia (EN05228), FACOMP/UFPA. Permite obser
 
 ## Arquitetura
 
+A aba **Arquitetura** apresenta os fluxos e componentes do sistema. A [prévia estática](portal/static/architecture-preview.html) pode ser aberta em um navegador a partir do checkout, com a plataforma desligada.
+
 O Origin e o Media Manager já estão na VPS da equipe. No computador do integrante, o Docker Compose executa dois Edges Nginx com caches independentes, o portal com CDN Controller e os componentes do laboratório. No uso cotidiano, o navegador consulta o catálogo por HTTPS e reproduz pelo Origin ou por um Edge. Cada Edge também acessa o Origin por HTTPS. O Runner e o NetEm coordenam os experimentos no ambiente local.
 
 O Media Manager usa FastAPI, FFmpeg e SQLite para publicação. O portal usa FastAPI e HLS.js. Nginx entrega os objetos HLS, o gerador Python executa os clientes virtuais e o NetEm aplica as condições locais de rede. [Arquitetura e diagramas](docs/architecture.md#integração-operacional-054)
