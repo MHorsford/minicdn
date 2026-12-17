@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "five",
+  "seed": 44,
+  "groups": [
+    {
+      "id": "edge01",
+      "clients": 5,
+      "destination": "edge-01",
+      "workload": "saturation",
+      "assets": [
+        {
+          "media_id": "00000000000000000000000000000001",
+          "version": "00000000000000000000000000000044",
+          "profile": "fixed"
+        }
+      ]
+    }
+  ]
+}

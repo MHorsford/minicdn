@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "environment": "local",
+  "mode": "scientific",
+  "repetitions": 1,
+  "browser": false,
+  "load": {
+    "schema_version": 1,
+    "name": "piloto-cache",
+    "seed": 46,
+    "retries": 0,
+    "timeout_s": 3,
+    "global_limits": {
+      "clients": 4,
+      "connections": 4,
+      "rps": 20,
+      "mib": 8,
+      "duration_s": 15
+    },
+    "groups": [
+      {
+        "id": "fixo",
+        "clients": 1,
+        "destination": "edge-01",
+        "workload": "paced",
+        "duration_s": 12,
+        "offset_s": 0,
+        "max_requests": 9,
+        "assets": [
+          {
+            "media_id": "00000000000000000000000000000001",
+            "version": "00000000000000000000000000000044",
+            "profile": "fixed"
+          }
+        ]
+      },
+      {
+        "id": "abr",
+        "clients": 1,
+        "destination": "edge-02",
+        "workload": "paced",
+        "duration_s": 12,
+        "offset_s": 0.2,
+        "max_requests": 9,
+        "assets": [
+          {
+            "media_id": "00000000000000000000000000000002",
+            "version": "00000000000000000000000000000044",
+            "profile": "480p"
+          }
+        ]
+      }
+    ]
+  },
+  "condition": "C"
+}

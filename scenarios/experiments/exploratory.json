@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "environment": "local",
+  "mode": "exploratory",
+  "repetitions": 1,
+  "browser": true,
+  "load": {
+    "schema_version": 1,
+    "name": "demonstracao-local",
+    "seed": 46,
+    "retries": 0,
+    "timeout_s": 3,
+    "global_limits": {
+      "clients": 4,
+      "connections": 4,
+      "rps": 20,
+      "mib": 8,
+      "duration_s": 30
+    },
+    "groups": [
+      {
+        "id": "fixo",
+        "clients": 2,
+        "destination": "edge-01",
+        "workload": "paced",
+        "duration_s": 25,
+        "offset_s": 0,
+        "max_requests": 25,
+        "assets": [
+          {
+            "media_id": "00000000000000000000000000000001",
+            "version": "00000000000000000000000000000044",
+            "profile": "fixed"
+          }
+        ],
+        "loop": true
+      },
+      {
+        "id": "abr",
+        "clients": 1,
+        "destination": "automatic",
+        "workload": "paced",
+        "duration_s": 25,
+        "offset_s": 1.0,
+        "max_requests": 25,
+        "assets": [
+          {
+            "media_id": "00000000000000000000000000000002",
+            "version": "00000000000000000000000000000044",
+            "profile": "480p"
+          }
+        ],
+        "policy": "least-load",
+        "loop": true
+      }
+    ]
+  },
+  "condition": "C"
+}

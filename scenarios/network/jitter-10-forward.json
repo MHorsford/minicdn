@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "link": "client-edge-01",
+  "direction": "forward",
+  "delay_ms": 40,
+  "jitter_ms": 10,
+  "distribution": "normal",
+  "loss_pct": 0,
+  "rate_mbps": null,
+  "queue_packets": 1000,
+  "duration_s": 30,
+  "offset_s": 0,
+  "seed": null
+}

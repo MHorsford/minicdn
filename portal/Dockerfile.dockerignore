@@ -1,0 +1,7 @@
+
+**
+!media-manager/
+!media-manager/requirements.txt
+!portal/
+!portal/**
+**/__pycache__

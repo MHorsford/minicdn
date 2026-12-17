@@ -1,0 +1,25 @@
+
+services:
+  origin:
+    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    ports: ["127.0.0.1:47080:80"]
+    environment:
+      PLAYER_ORIGIN: http://127.0.0.1:8090
+      PORTAL_ORIGIN: http://127.0.0.1:8090
+      ORIGIN_MAX_AGE: "3600"
+      NGINX_ENVSUBST_FILTER: '^(PLAYER_ORIGIN|PORTAL_ORIGIN|ORIGIN_MAX_AGE)$'
+    volumes:
+      - ../origin/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ${PORTAL_TEST_FIXTURE:?}/public:/media/public:ro
+  catalog:
+    init: true
+    image: python:3.13.11-slim-trixie@sha256:2b9c9803c6a287cafa0a8c917211dddd23dcd2016f049690ee5219f5d3f1636e
+    ports: ["127.0.0.1:47089:8000"]
+    volumes:
+      - ./portal_fixture.py:/fixture.py:ro
+      - ${PORTAL_TEST_FIXTURE:?}:/fixture:ro
+    command: ["python", "/fixture.py", "serve", "/fixture"]
+networks:
+  default:
+    external: true
+    name: ${PORTAL_TEST_NETWORK:?}

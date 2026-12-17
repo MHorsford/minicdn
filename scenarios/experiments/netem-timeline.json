@@ -1,0 +1,98 @@
+{
+  "schema_version": 2,
+  "environment": "local",
+  "condition": "C",
+  "mode": "exploratory",
+  "browser": true,
+  "network_plan": [
+    {
+      "schema_version": 1,
+      "link": "client-edge-01",
+      "direction": "both",
+      "rate_mbps": null,
+      "delay_ms": 0,
+      "jitter_ms": 0,
+      "loss_pct": 0,
+      "distribution": "uniform",
+      "queue_packets": 1000,
+      "duration_s": 9,
+      "offset_s": 0,
+      "seed": null
+    },
+    {
+      "schema_version": 1,
+      "link": "client-edge-01",
+      "direction": "reverse",
+      "rate_mbps": 1,
+      "delay_ms": 0,
+      "jitter_ms": 0,
+      "loss_pct": 0,
+      "distribution": "uniform",
+      "queue_packets": 1000,
+      "duration_s": 13,
+      "offset_s": 9,
+      "seed": null
+    },
+    {
+      "schema_version": 1,
+      "link": "client-edge-01",
+      "direction": "reverse",
+      "rate_mbps": 2,
+      "delay_ms": 0,
+      "jitter_ms": 0,
+      "loss_pct": 0,
+      "distribution": "uniform",
+      "queue_packets": 1000,
+      "duration_s": 12,
+      "offset_s": 28,
+      "seed": null
+    },
+    {
+      "schema_version": 1,
+      "link": "client-edge-01",
+      "direction": "both",
+      "rate_mbps": null,
+      "delay_ms": 0,
+      "jitter_ms": 0,
+      "loss_pct": 0,
+      "distribution": "uniform",
+      "queue_packets": 1000,
+      "duration_s": 8,
+      "offset_s": 52,
+      "seed": null
+    }
+  ],
+  "load": {
+    "schema_version": 1,
+    "name": "browser-timeline",
+    "seed": 52,
+    "retries": 0,
+    "timeout_s": 6,
+    "global_limits": {
+      "clients": 1,
+      "connections": 1,
+      "rps": 8,
+      "mib": 12,
+      "duration_s": 78
+    },
+    "groups": [
+      {
+        "id": "single",
+        "clients": 1,
+        "workload": "saturation",
+        "offset_s": 17,
+        "duration_s": 10,
+        "destination": "automatic",
+        "policy": "least-latency",
+        "max_requests": 5,
+        "assets": [
+          {
+            "media_id": "00000000000000000000000000000001",
+            "version": "00000000000000000000000000000052",
+            "profile": "fixed"
+          }
+        ]
+      }
+    ]
+  }
+}

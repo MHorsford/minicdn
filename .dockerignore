@@ -1,0 +1,8 @@
+*
+!portal/
+!portal/**
+!media-manager/
+!media-manager/requirements.txt
+**/__pycache__
+**/*.pyc
+**/*:Zone.Identifier

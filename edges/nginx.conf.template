@@ -1,0 +1,268 @@
+# O DNS do Docker atualiza o grupo sem reiniciar o Edge.
+upstream edge_origin_backend {
+    zone edge_origin_backend 64k;
+    resolver 127.0.0.11 valid=30s ipv6=off;
+    resolver_timeout 3s;
+    server ${EDGE_UPSTREAM_ADDRESS} ${EDGE_UPSTREAM_RESOLVE} max_fails=0;
+    keepalive 8 local;
+    keepalive_timeout 15s;
+}
+
+# O IP do gerador pertence à bridge interna. A rota não depende de cabeçalho do cliente.
+upstream quick_wan_gateway {
+    server 10.229.44.2:80;
+}
+map "${EDGE_QUICK_WAN}:$remote_addr" $quick_wan_request {
+    default "";
+    "1:10.229.44.6" 1;
+}
+map $quick_wan_request $media_upstream {
+    "" ${EDGE_UPSTREAM_SCHEME}://edge_origin_backend;
+    1 http://quick_wan_gateway;
+}
+
+proxy_cache_path /var/cache/nginx/hls levels=1:2 keys_zone=hls:10m
+                 max_size=${EDGE_CACHE_SIZE} inactive=${EDGE_CACHE_INACTIVE} use_temp_path=off;
+
+map $http_origin $player_origin {
+    default "";
+    "${EDGE_PLAYER_ORIGIN}" "${EDGE_PLAYER_ORIGIN}";
+}
+
+map $upstream_http_vary $edge_vary {
+    "" "Origin";
+    "*" "*";
+    "~*(^|,\s*)Origin\s*(,|$)" $upstream_http_vary;
+    default "$upstream_http_vary, Origin";
+}
+
+# Accept é safelisted por CORS. Só o perfil completo do portal normaliza no-cache.
+map $http_accept $experimental_accept {
+    default 0;
+    application/vnd.minicdn.browser-experimental 1;
+    application/vnd.minicdn.run-experimental 1;
+    application/vnd.minicdn.live-experimental 1;
+}
+
+map "$experimental_accept|$http_cache_control|$http_pragma" $browser_reload_headers {
+    default 0;
+    "1|no-cache|no-cache" 1;
+}
+
+map "$browser_reload_headers|$player_origin" $browser_cache_policy {
+    default "";
+    "~^1[|].+$" experimental-v1;
+}
+
+map "$experimental_accept|$browser_cache_policy" $invalid_browser_profile {
+    default 0;
+    "1|" 1;
+}
+
+map $edge_vary $browser_vary {
+    "*" "*";
+    "~*(^|,\s*)Accept\s*(,|$)" $edge_vary;
+    default "$edge_vary, Accept";
+}
+
+# A política downstream não altera a decisão de armazenamento do proxy_cache.
+map "$browser_cache_policy:${EDGE_BROWSER_CACHE}:$upstream_http_cache_control" $browser_cache_control {
+    "~^experimental-v1:" "no-store";
+    "~^:no-store:" "no-store";
+    default $upstream_http_cache_control;
+}
+
+map $browser_cache_policy $effective_request_cache_headers {
+    experimental-v1 "";
+    default "$http_cache_control$http_pragma";
+}
+
+# Uma sessão não migra entre os perfis WAN nem altera a chave de cache.
+map "${EDGE_ISOLATED_RUN}:$http_accept" $run_path_closed {
+    default 0;
+    "0:application/vnd.minicdn.run-experimental" 1;
+    "0:application/vnd.minicdn.run-normal" 1;
+    "1:application/vnd.minicdn.live-experimental" 1;
+    "1:application/vnd.minicdn.live-normal" 1;
+}
+
+map "$http_range$http_if_range$http_if_none_match$http_if_modified_since$http_if_match$http_if_unmodified_since$effective_request_cache_headers" $edge_bypass {
+    "" 0;
+    default 1;
+}
+
+map $http_if_none_match $edge_if_none_match {
+    "" $upstream_cache_etag;
+    default $http_if_none_match;
+}
+
+map $http_if_modified_since $edge_if_modified_since {
+    "" $upstream_cache_last_modified;
+    default $http_if_modified_since;
+}
+
+map $upstream_status $edge_no_store {
+    200 0;
+    304 0;
+    default 1;
+}
+
+map $request_method $invalid_method {
+    GET 0;
+    HEAD 0;
+    default 1;
+}
+
+map $invalid_method $allow_methods {
+    0 "";
+    1 "GET, HEAD";
+}
+
+include /etc/nginx/experiment/zones/*.conf;
+map $uri $effective_edge_cache {
+    default "${EDGE_NGINX_CACHE}";
+    include /etc/nginx/experiment/selection/*.conf;
+}
+
+map "$effective_edge_cache:$upstream_cache_status" $media_cache_status {
+    "off:" DISABLED;
+    ~^[^:]+:$ NONE;
+    default $upstream_cache_status;
+}
+
+log_format edge_json escape=json
+    '{"timestamp_utc_epoch":$msec,"edge_id":"${EDGE_ID}","request_id":"$request_id",'
+    '"method":"$request_method","uri":"$uri","status":$status,"body_bytes_sent":$body_bytes_sent,'
+    '"cache_status":"$sent_http_x_cache_status","request_time_s":$request_time,'
+    '"upstream_status":"$upstream_status","upstream_connect_time_s":"$upstream_connect_time",'
+    '"upstream_header_time_s":"$upstream_header_time","upstream_response_time_s":"$upstream_response_time",'
+    '"upstream_bytes_received":"$upstream_bytes_received","upstream_response_length":"$upstream_response_length",'
+    '"browser_cache_policy":"$browser_cache_policy","upstream_addr":"$upstream_addr","client_protocol":"$server_protocol","quick_wan":"$quick_wan_request"}';
+
+include /etc/nginx/lab-status/*.conf;
+
+server {
+    listen 80;
+    server_tokens off;
+    access_log off;
+
+    include /etc/nginx/lab-edge/*.conf;
+
+    location = /healthz {
+        if ($invalid_method) { return 405; }
+        default_type text/plain;
+        add_header Allow $allow_methods always;
+        add_header Cache-Control no-store always;
+        add_header X-Edge-ID ${EDGE_ID} always;
+        return 200 "ok\n";
+    }
+
+    # Sonda local do gerador: verifica o enlace de acesso e não gera tráfego WAN.
+    location = /_diag/quick {
+        if ($quick_wan_request = "") { return 403; }
+        if ($invalid_method) { return 405; }
+        default_type text/plain;
+        return 200 "mini-cdn-diagnostic-v1\n";
+    }
+
+    # Sonda de acesso do navegador para reavaliação adaptativa convencional.
+    location = /_diag/access {
+        if ($invalid_method) { return 405; }
+        default_type text/plain;
+        add_header Cache-Control no-store always;
+        add_header Access-Control-Allow-Origin $player_origin always;
+        return 200 "mini-cdn-access-v1\n";
+    }
+
+    location = /_diag/browser-cache {
+        if ($invalid_method) { return 405; }
+        if ($request_uri != $uri) { return 400; }
+        if ($player_origin = "") { return 403; }
+        if ($http_authorization != "") { return 400; }
+        if ($http_cookie != "") { return 400; }
+        default_type text/plain;
+        add_header Access-Control-Allow-Origin $player_origin always;
+        add_header Cache-Control no-store always;
+        add_header Vary Origin always;
+        return 200 "experimental-v1\n";
+    }
+
+    location ~ "^/videos/[a-f0-9]{32}/[a-f0-9]{32}/(index\.m3u8|master\.m3u8|segment[0-9]{5}\.ts|(360p|480p|720p)/(index\.m3u8|segment[0-9]{5}\.ts))$" {
+        add_header X-Edge-ID ${EDGE_ID} always;
+        add_header X-Request-ID $request_id always;
+        add_header X-Cache-Status $media_cache_status always;
+        add_header Timing-Allow-Origin $player_origin always;
+        add_header Cache-Control $browser_cache_control always;
+        add_header Allow $allow_methods always;
+        add_header Vary $browser_vary always;
+        add_header X-MiniCDN-Browser-Cache $browser_cache_policy always;
+        add_header Access-Control-Allow-Origin $player_origin always;
+        add_header Access-Control-Expose-Headers "X-Cache-Status, X-Edge-ID, X-Request-ID, X-MiniCDN-Browser-Cache, ETag, Content-Range" always;
+        add_header X-Content-Type-Options nosniff always;
+
+        if ($invalid_method) { return 405; }
+        if ($request_uri != $uri) { return 400; }
+        if ($http_authorization != "") { return 400; }
+        if ($http_cookie != "") { return 400; }
+
+        if ($run_path_closed) { return 409; }
+        if ($invalid_browser_profile) { return 400; }
+
+        access_log /dev/stdout edge_json;
+        include /etc/nginx/lab-log/*.conf;
+        set $edge_origin "${EDGE_UPSTREAM}";
+        # A URI original já passou pela igualdade request_uri/uri acima.
+        proxy_pass $media_upstream;
+        proxy_http_version 1.1;
+        proxy_connect_timeout 3s;
+        proxy_send_timeout 15s;
+        proxy_read_timeout 15s;
+        proxy_next_upstream off;
+        proxy_redirect off;
+
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${EDGE_UPSTREAM_HOST};
+        proxy_ssl_session_reuse on;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 4;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Host ${EDGE_UPSTREAM_AUTHORITY};
+        proxy_set_header Connection "";
+        proxy_set_header Content-Length "";
+        proxy_set_header Range $http_range;
+        proxy_set_header If-Range $http_if_range;
+        proxy_set_header If-None-Match $edge_if_none_match;
+        proxy_set_header If-Modified-Since $edge_if_modified_since;
+        proxy_set_header If-Match $http_if_match;
+        proxy_set_header If-Unmodified-Since $http_if_unmodified_since;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_set_header X-MiniCDN-Quick $quick_wan_request;
+        proxy_hide_header X-Request-ID;
+        proxy_hide_header X-Cache-Status;
+        proxy_hide_header X-Edge-ID;
+        proxy_hide_header Vary;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Timing-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_hide_header Access-Control-Expose-Headers;
+
+        proxy_cache $effective_edge_cache;
+        proxy_cache_key "$edge_origin|$uri";
+        proxy_cache_convert_head on;
+        proxy_cache_bypass $edge_bypass;
+        proxy_no_cache $edge_bypass $edge_no_store;
+        proxy_cache_revalidate on;
+        proxy_cache_lock ${EDGE_CACHE_LOCK};
+        proxy_cache_lock_timeout 20s;
+        proxy_cache_lock_age 20s;
+        proxy_cache_use_stale ${EDGE_NGINX_STALE};
+    }
+
+    location / {
+        return 404;
+    }
+}

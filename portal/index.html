@@ -1,0 +1,763 @@
+
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini-CDN | Streaming</title>
+  <link rel="stylesheet" href="/static/portal.css">
+  <link rel="stylesheet" href="/static/lab.css">
+  <link rel="stylesheet" href="/static/clients.css">
+  <link rel="stylesheet" href="/static/technical.css">
+  <link rel="stylesheet" href="/static/advanced.css">
+  <link rel="stylesheet" href="/static/catalog.css">
+  <link rel="stylesheet" href="/static/player.css">
+  <link rel="stylesheet" href="/static/floating-panels.css">
+  <link rel="stylesheet" href="/static/quick-controls.css">
+  <link rel="stylesheet" href="/static/architecture.css">
+  <script defer src="/static/architecture-data.js"></script>
+  <script defer src="/static/architecture.js"></script>
+  <script defer src="/static/hls.min.js"></script>
+  <script defer src="/static/quick-controls.js"></script>
+  <script type="module" src="/static/portal.mjs"></script>
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Ir para o conteúdo</a>
+  <header class="masthead">
+    <a class="brand" href="#streaming" aria-label="Mini-CDN, início">
+      <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i></span><span>Mini<span class="brand-cdn">CDN</span></span>
+    </a>
+    <button id="app-menu-toggle" class="app-menu-toggle quiet" type="button" aria-controls="app-menu" aria-expanded="false">
+      <span data-icon="menu"></span><span>Menu</span>
+    </button>
+    <div id="app-menu" class="app-menu">
+      <nav class="app-nav" aria-label="Navegação principal">
+        <a href="#streaming" aria-current="page">Início</a>
+        <a href="#laboratorio">Laboratório</a>
+        <a href="#clientes">Clientes</a>
+        <a href="#infraestrutura">Infraestrutura</a>
+        <a href="#resultados">Resultados</a>
+        <a href="#arquitetura">Arquitetura</a>
+      </nav>
+      <div class="app-actions">
+        <a class="admin-link quiet" href="https://admin.example.invalid" target="_blank" rel="noopener noreferrer">Admin<span data-icon="external"></span></a>
+        <button id="advanced-nav" class="quiet" type="button" title="Configurações avançadas"><span data-icon="settings"></span>Avançado</button>
+      </div>
+    </div>
+  </header>
+  <main id="conteudo" tabindex="-1">
+    <p id="environment" class="environment" role="status" hidden>Identificando ambiente…</p>
+    <section id="streaming" class="area">
+      <div id="catalog-home">
+        <section class="catalog-feature" data-feature-empty aria-labelledby="featured-title">
+          <div class="catalog-art" id="featured-art" aria-hidden="true"><span class="catalog-art-mark"></span></div>
+          <div class="catalog-feature-copy">
+            <p class="catalog-kicker" id="featured-kicker" hidden>Em destaque</p>
+            <h1 id="featured-title" aria-live="polite">Biblioteca de vídeos</h1>
+            <p id="featured-meta" class="catalog-meta" hidden></p>
+            <p id="featured-state">Aguardando o catálogo de publicações.</p>
+            <div class="catalog-feature-actions" id="featured-actions" hidden>
+              <button id="featured-watch" class="catalog-watch" type="button"><span class="catalog-play" aria-hidden="true"></span>Assistir agora</button>
+              <button id="featured-details" class="quiet" type="button" aria-haspopup="dialog"><span data-icon="info"></span>Ver detalhes</button>
+            </div>
+          </div>
+          <div id="featured-navigation" class="catalog-feature-nav" aria-label="Destaques da biblioteca" role="group" hidden>
+            <button id="featured-previous" class="quiet" type="button" aria-label="Destaque anterior"><span data-icon="chevron-left"></span></button>
+            <span id="featured-position" aria-hidden="true"></span>
+            <button id="featured-next" class="quiet" type="button" aria-label="Próximo destaque"><span data-icon="chevron-right"></span></button>
+          </div>
+        </section>
+        <section class="catalog-library" aria-labelledby="library-title">
+          <header class="catalog-library-header">
+            <div>
+              <h2 id="library-title">Biblioteca</h2>
+              <p id="catalog-home-status" class="status-label" role="status" data-state="loading">Carregando catálogo…</p>
+            </div>
+            <div class="catalog-library-tools">
+              <label id="catalog-search-label" class="catalog-search" hidden><span class="catalog-visually-hidden">Pesquisar vídeos</span>
+                <span data-icon="search"></span><input id="catalog-search" type="search" placeholder="Buscar por título" autocomplete="off" aria-controls="catalog-items">
+              </label>
+              <a class="catalog-player-link" href="#reproducao"><span data-icon="video"></span>Player e controles</a>
+              <button id="catalog-refresh" class="quiet" type="button" aria-label="Atualizar catálogo" title="Atualizar catálogo"><span data-icon="refresh"></span></button>
+            </div>
+          </header>
+          <p id="catalog-results" class="catalog-results" role="status" hidden></p>
+          <ul id="catalog-items" class="catalog-grid"></ul>
+        </section>
+        <dialog id="publication-detail" class="catalog-dialog" aria-labelledby="publication-title">
+          <div class="catalog-dialog-header">
+            <h2 id="publication-title"></h2>
+            <form method="dialog"><button type="submit" class="quiet" autofocus>Fechar</button></form>
+          </div>
+          <div id="publication-art" class="catalog-art" aria-hidden="true"><span class="catalog-art-mark"></span></div>
+          <dl id="publication-metadata" class="catalog-detail-fields"></dl>
+          <ul id="publication-qualities" class="catalog-qualities" aria-label="Qualidades disponíveis"></ul>
+          <button id="publication-watch" class="catalog-watch" type="button"><span class="catalog-play" aria-hidden="true"></span>Assistir agora</button>
+        </dialog>
+      </div>
+      <div id="reproducao" hidden>
+        <div id="player-workspace" class="player-workspace">
+          <div id="player-screen" class="player-screen" role="group" aria-label="Vídeo e controles de reprodução" tabindex="0">
+            <video id="video" controls playsinline preload="none" aria-label="Reprodutor HLS"></video>
+            <div class="player-idle" id="idle">
+              <div id="player-cover" class="catalog-art" aria-hidden="true" hidden><span class="catalog-art-mark"></span></div>
+              <button id="play-overlay" class="player-start-overlay" type="button" aria-label="Iniciar sessão" title="Iniciar sessão" disabled><span data-icon="play"></span></button>
+              <p id="player-idle-label">Selecione uma publicação</p>
+            </div>
+
+            <div id="player-chrome" class="player-chrome">
+              <header class="player-top">
+                <a class="player-icon-button player-back" href="#streaming" aria-label="Voltar à biblioteca" title="Voltar à biblioteca"><span data-icon="back"></span></a>
+                <h1 id="playback-heading" tabindex="-1">Streaming</h1>
+                <div class="player-top-tools" role="group" aria-label="Ferramentas da sessão">
+                  <button type="button" class="player-icon-button" aria-label="Teste rápido" title="Teste rápido" data-player-pane="player-quick" aria-controls="player-quick" aria-expanded="false"><span data-icon="gauge"></span><span class="player-tool-label">Teste rápido</span></button>
+                  <button type="button" class="player-icon-button" aria-label="Estatísticas para nerds" title="Estatísticas para nerds" data-player-pane="player-metrics" aria-controls="player-metrics" aria-expanded="false"><span data-icon="activity"></span><span class="player-tool-label">Estatísticas</span></button>
+                </div>
+              </header>
+              <div class="player-bottom">
+                <div id="player-timeline" class="player-timeline" hidden>
+                  <div class="player-track" aria-hidden="true">
+                    <div id="player-buffer-ranges"></div>
+                    <span id="player-played"></span>
+                  </div>
+                  <input id="player-seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Posição no vídeo" disabled>
+                </div>
+                <div class="player-control-row">
+                  <div id="player-transport" class="player-transport" hidden>
+                    <button id="player-pause" class="player-icon-button" type="button" aria-label="Pausar" title="Pausar">
+                      <span data-icon="pause"></span><span data-icon="play" hidden></span>
+                    </button>
+                    <button id="player-mute" class="player-icon-button" type="button" aria-label="Silenciar" title="Silenciar">
+                      <span data-icon="volume"></span><span data-icon="mute" hidden></span>
+                    </button>
+                    <input id="player-volume" class="player-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+                    <span class="player-clock"><span id="player-elapsed">—</span><span aria-hidden="true"> / </span><span id="player-duration">—</span></span>
+                  </div>
+                  <div class="player-actions" id="player-actions">
+                    <button id="player-quality" class="player-quality" type="button" aria-label="Qualidade HLS" aria-controls="player-config" aria-expanded="true" title="Qualidade HLS"><span id="player-quality-label">Qualidade</span></button>
+                    <button type="button" class="player-icon-button" aria-label="Configurações" title="Configurações" data-player-pane="player-config" aria-controls="player-config" aria-expanded="true"><span data-icon="settings"></span></button>
+                    <button type="button" class="player-icon-button" aria-label="Tela cheia" title="Tela cheia" id="player-fullscreen" hidden><span data-icon="fullscreen"></span><span id="player-fullscreen-label" class="player-sr-only">Tela cheia</span></button>
+                    <button type="button" class="player-icon-button" aria-label="Encerrar sessão" title="Encerrar sessão" id="stop" disabled><span data-icon="stop"></span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="player-notices">
+              <span id="player-status" class="player-notice" role="status">Aguardando seleção.</span>
+              <p id="player-buffering" class="player-notice" role="status" hidden>Carregando mais vídeo…</p>
+              <p id="player-w2-lock" class="player-notice" hidden>Controles manuais bloqueados durante a janela W2.</p>
+              <p id="player-feedback" class="player-notice" role="status" hidden></p>
+            </div>
+
+            <aside id="player-dock" class="player-dock" aria-label="Configuração e acompanhamento">
+              <section id="player-config" class="player-pane" aria-labelledby="player-config-title" tabindex="-1">
+                <header class="player-pane-header">
+                  <h2 id="player-config-title">Configuração da sessão</h2>
+                  <button type="button" class="player-icon-button" aria-label="Fechar Configuração da sessão" title="Fechar Configuração da sessão" data-player-close="player-config"><span data-icon="x"></span></button>
+                </header>
+                <p id="catalog-handoff" class="player-notice" role="status" hidden></p>
+                <div class="settings">
+                  <label>Vídeo<select id="asset" disabled><option value="">Aguardando catálogo</option></select></label>
+                  <label>Fonte do vídeo<select id="source" disabled></select></label>
+                  <label>Modo de reprodução<select id="playback-mode">
+                    <option value="experimental" selected>Experimental</option>
+                    <option value="normal">Normal</option>
+                  </select></label>
+                  <label>Qualidade HLS selecionada<select id="quality" disabled></select></label>
+                  <label id="policy-wrap" hidden>Política do servidor<select id="policy"></select></label>
+                </div>
+                <p id="playback-mode-status" class="annotation" role="status">Experimental selecionado. A fonte será verificada ao iniciar.</p>
+                <p id="route-detail" class="annotation" hidden></p>
+                <p id="stream-network" class="annotation" hidden></p>
+                <p id="media-details" class="annotation" hidden></p>
+                <div class="player-config-actions">
+                  <button id="start" type="button" disabled>Iniciar sessão</button>
+                  <label class="check"><input id="player-native" type="checkbox"> Controles do navegador</label>
+                </div>
+                <details class="player-catalog-status">
+                  <summary>Catálogo</summary>
+                  <div class="catalog-tools">
+                    <span role="status" id="catalog-status" class="status-label" data-state="loading">Carregando catálogo…</span>
+                    <button class="quiet" id="refresh" type="button">Atualizar catálogo</button>
+                  </div>
+                </details>
+              </section>
+              <section id="player-quick" class="player-pane float-panel" aria-labelledby="player-quick-title" tabindex="-1" hidden>
+                <header class="float-panel-head">
+                  <button class="float-icon float-grip" type="button" data-float-move aria-label="Mover Teste rápido com as setas" title="Arraste para mover ou use as setas"><span data-icon="grip"></span></button>
+                  <h2 id="player-quick-title"><span data-icon="gauge" class="float-touch-icon"></span>Teste rápido</h2>
+                  <button class="float-icon" type="button" data-float-collapse aria-label="Minimizar Teste rápido" aria-expanded="true" aria-controls="player-quick-body" title="Minimizar"><span data-icon="minus"></span><span data-icon="plus" hidden></span></button>
+                  <button class="float-icon" type="button" aria-label="Fechar Teste rápido" title="Fechar" data-player-close="player-quick"><span data-icon="x"></span></button>
+                </header>
+                <div id="player-quick-body" class="float-panel-body">
+                  <div id="quick-controls"></div>
+                  <div id="quick-context" hidden><button id="quick-use-edge" class="quiet" type="button">Trocar para Edge 01</button></div>
+                  <div id="quick-consent"></div>
+                </div>
+                <button class="float-resize" type="button" data-float-resize aria-label="Redimensionar Teste rápido com as setas" title="Arraste para redimensionar ou use as setas"><span data-icon="resize"></span></button>
+              </section>
+              <section id="player-metrics" class="player-pane float-panel" data-resize-from="left" aria-labelledby="metrics-title" tabindex="-1" hidden>
+                <header class="float-panel-head">
+                  <button class="float-icon float-grip" type="button" data-float-move aria-label="Mover Estatísticas para nerds com as setas" title="Arraste para mover ou use as setas"><span data-icon="grip"></span></button>
+                  <h2 id="metrics-title"><span data-icon="activity" class="float-touch-icon"></span>Estatísticas para nerds</h2>
+                  <button class="float-icon" type="button" data-float-collapse aria-label="Minimizar Estatísticas para nerds" aria-expanded="true" aria-controls="player-metrics-body" title="Minimizar"><span data-icon="minus"></span><span data-icon="plus" hidden></span></button>
+                  <button class="float-icon" type="button" aria-label="Fechar Estatísticas para nerds" title="Fechar" data-player-close="player-metrics"><span data-icon="x"></span></button>
+                </header>
+                <div id="player-metrics-body" class="float-panel-body">
+                  <div class="nerd-tabs" role="group" aria-label="Visualização das estatísticas">
+                    <button type="button" data-stats-view="compact" aria-pressed="true">Compacto</button>
+                    <button type="button" data-stats-view="detail" aria-pressed="false">Detalhado</button>
+                    <button type="button" id="player-session-history" data-stats-view="history" aria-pressed="false" aria-controls="player-diagnostics">Séries e histórico</button>
+                  </div>
+                  <div class="nerd-content" data-stats-content>
+                    <section aria-labelledby="nerd-priority-title">
+                      <h3 id="nerd-priority-title">QoS e QoE</h3>
+                      <dl class="nerd-rows nerd-priority">
+                        <div><dt title="Tempo entre a requisição e o primeiro byte do último segmento recebido pela rede">Latência (TTFB)</dt><dd id="segment-ttfb">—</dd></div>
+                        <div><dt title="Tempo total da requisição do último segmento recebido pela rede">Tempo de resposta</dt><dd id="segment-response">—</dd></div>
+                        <div><dt title="Vazão medida na transferência do último segmento">Throughput</dt><dd id="throughput">—</dd></div>
+                        <div><dt title="Proporção de HIT entre as requisições elegíveis da sessão">Cache hit ratio</dt><dd id="request-hit-ratio">—</dd></div>
+                        <div><dt>QoE · Tempo para iniciar</dt><dd id="startup">—</dd></div>
+                        <div><dt>QoE · Interrupções</dt><dd id="stalls">—</dd></div>
+                      </dl>
+                    </section>
+                    <section aria-labelledby="nerd-playback-title">
+                      <h3 id="nerd-playback-title">Reprodução</h3>
+                      <dl class="nerd-rows">
+                        <div><dt>Qualidade reproduzida</dt><dd id="presented">—</dd></div>
+                        <div><dt>Resolução reproduzida</dt><dd id="resolution">—</dd></div>
+                        <div><dt>Buffer contínuo</dt><dd id="buffer">—</dd></div>
+                        <div><dt>Bitrate médio reproduzido</dt><dd id="bitrate">—</dd></div>
+                        <div><dt>Trocas de qualidade</dt><dd id="switches">—</dd></div>
+                      </dl>
+                    </section>
+                    <section aria-labelledby="nerd-delivery-title">
+                      <h3 id="nerd-delivery-title">Entrega</h3>
+                      <dl class="nerd-rows">
+                        <div id="player-route" hidden><dt id="server-label">Servidor atual</dt><dd id="server-current">—</dd></div>
+                        <div><dt>Último estado de cache</dt><dd id="cache">—</dd></div>
+                      </dl>
+                      <div class="nerd-route" data-stats-detail hidden>
+                        <p id="server-selection">Aguardando reprodução.</p>
+                        <p id="server-reason" hidden></p>
+                        <p id="server-reassignment" hidden></p>
+                      </div>
+                    </section>
+                    <div data-stats-detail hidden>
+                      <section aria-labelledby="nerd-qoe-title">
+                        <h3 id="nerd-qoe-title">Experiência</h3>
+                        <dl class="nerd-rows">
+                          <div><dt>Primeiro quadro</dt><dd id="first-frame">—</dd></div>
+                          <div><dt>Tempo em interrupção</dt><dd id="stall-time">—</dd></div>
+                          <div><dt>Taxa de interrupção</dt><dd id="ratio">—</dd></div>
+                          <div><dt>Erros de entrega</dt><dd id="errors">—</dd></div>
+                        </dl>
+                      </section>
+                      <section aria-labelledby="nerd-abr-title">
+                        <h3 id="nerd-abr-title">Qualidade e ABR</h3>
+                        <dl class="nerd-rows">
+                          <div><dt>Qualidade solicitada</dt><dd id="requested">—</dd></div>
+                          <div><dt>Qualidade baixada</dt><dd id="downloaded">—</dd></div>
+                          <div><dt>Estimativa do ABR</dt><dd id="abr-estimate">—</dd></div>
+                        </dl>
+                      </section>
+                      <section aria-labelledby="nerd-totals-title">
+                        <h3 id="nerd-totals-title">Entrega acumulada</h3>
+                        <dl id="delivery-totals" class="nerd-rows"></dl>
+                      </section>
+                    </div>
+                    <p class="nerd-legend">— Dado indisponível</p>
+                  </div>
+                  <div id="player-diagnostics" class="nerd-content" aria-labelledby="stream-series-title" hidden>
+                    <h3 id="stream-series-title">Séries da sessão</h3>
+                    <p class="nerd-legend">Marcas tracejadas indicam intervenções e decisões.</p>
+                    <div id="stream-series" class="charts"></div>
+                    <details class="nerd-history" aria-labelledby="history-title" open>
+                      <summary id="history-title">Histórico da sessão</summary>
+                      <header><p id="history-caption">Eventos e respostas HTTP observadas.</p>
+                        <button id="export" class="quiet" type="button" disabled>Exportar JSON</button></header>
+                      <div class="history-grid">
+                        <div><h3>Eventos</h3><label>Filtrar eventos<input id="event-filter" type="search" placeholder="Nome ou detalhe"></label><ol id="events" class="history-items"></ol></div>
+                        <div><h3>Requisições HLS</h3><div class="nerd-filters"><label>Objeto<select id="object-filter"><option value="">Todos os objetos</option><option value="segment">Somente segmentos</option></select></label><label>Entrega<select id="request-filter">
+                          <option value="">Todas</option><option value="network">Rede confirmada</option>
+                          <option value="browser-cache">Cache do navegador</option><option value="unconfirmed">Sem confirmação</option>
+                        </select></label></div><ol id="requests" class="history-items"></ol></div>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+                <button class="float-resize" type="button" data-float-resize aria-label="Redimensionar Estatísticas para nerds com as setas" title="Arraste para redimensionar ou use as setas"><span data-icon="resize"></span></button>
+              </section>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="infraestrutura" class="area technical-area" aria-labelledby="infra-heading" hidden>
+      <header class="technical-heading">
+        <div><h1 id="infra-heading" tabindex="-1">Infraestrutura CDN</h1><p id="infra-status" role="status">Aguardando o Controller local.</p></div>
+        <a class="clients-link" href="#arquitetura"><span data-icon="info"></span>Ver Arquitetura<span data-icon="chevron-right"></span></a>
+      </header>
+      <p id="infra-network" class="technical-notice annotation" hidden></p>
+      <section class="technical-panel infra-topology" aria-labelledby="infra-topology-heading">
+        <header class="technical-section-header">
+          <div><h2 id="infra-topology-heading">Topologia operacional</h2><p>Fluxo de conteúdo na arquitetura principal.</p></div>
+          <ul class="infra-legend" aria-label="Legenda"><li>Conteúdo HLS</li><li>Controle</li></ul>
+        </header>
+        <div class="infra-path" aria-label="Origin na VPS, Edges de distribuição e consumidores">
+          <div class="infra-stage">
+            <h3>Origem</h3>
+            <div class="infra-node"><span data-icon="database"></span><div><strong>Origin na VPS</strong><small>Publicação HLS</small></div></div>
+          </div>
+          <div class="infra-arrow" aria-hidden="true"></div>
+          <div class="infra-stage">
+            <h3>Distribuição</h3>
+            <button type="button" class="quiet infra-node" data-inspect-edge="edge-01"><span data-icon="package"></span><span><strong>Edge 01</strong><small id="infra-edge-01-state">Sem amostra</small></span><span data-icon="chevron-right"></span></button>
+            <button type="button" class="quiet infra-node" data-inspect-edge="edge-02"><span data-icon="package"></span><span><strong>Edge 02</strong><small id="infra-edge-02-state">Sem amostra</small></span><span data-icon="chevron-right"></span></button>
+          </div>
+          <div class="infra-arrow" aria-hidden="true"></div>
+          <div class="infra-stage">
+            <h3>Consumo</h3>
+            <div class="infra-node"><span data-icon="video"></span><div><strong>Cliente real</strong><small>Navegador · Streaming</small></div></div>
+            <div class="infra-node"><span data-icon="users"></span><div><strong>Clientes virtuais</strong><small>Gerador de carga</small></div></div>
+          </div>
+        </div>
+        <p class="infra-direct">Com acesso direto, o consumidor também pode buscar mídia no Origin.</p>
+        <div class="infra-control">
+          <h3>Plano de controle</h3>
+          <div><strong>Controller</strong><span>Seleção de Edge e sessões</span><span id="infra-controller-state" class="infra-signal">Sem amostra</span></div>
+          <div><strong>Runner</strong><span>Coordenação dos ensaios e do gerador</span><span id="infra-runner-state" class="infra-signal">Sem amostra</span></div>
+        </div>
+        <p class="infra-alt" id="infra-lab-upstream" hidden></p>
+      </section>
+      <section class="technical-panel infra-observed" aria-labelledby="consumer-path-title">
+        <header class="technical-section-header"><div><h2 id="consumer-path-title">Consumidores por servidor</h2><p>Player deste navegador e rotas ativas do Teste rápido, quando disponíveis.</p></div><a class="clients-link" href="#clientes">Ver grupos das rodadas<span data-icon="chevron-right"></span></a></header>
+        <div id="consumer-paths" class="consumer-paths"></div>
+        <p id="consumer-link" class="annotation" hidden></p>
+      </section>
+      <div class="infra-inspection">
+        <section class="technical-panel" aria-labelledby="infra-components-heading">
+          <header class="technical-section-header"><div><h2 id="infra-components-heading">Componentes e serviços</h2><p>Endereços configurados e medições disponíveis.</p></div></header>
+          <div class="infra-services">
+            <dl id="infra-endpoints" class="technical-facts">
+              <div><dt>Origin · endereço</dt><dd id="infra-origin-address">Indisponível</dd></div>
+              <div><dt>Origin · disponibilidade</dt><dd>Sem medição direta</dd></div>
+              <div><dt>Runner · inventário local</dt><dd id="infra-runner-inventory">Indisponível</dd></div>
+            </dl>
+            <div id="edge-cards" class="edge-cards">
+              <details class="infra-edge" id="infra-inspect-edge-01"><summary><h2>Edge 01</h2><span class="infra-edge-health">Sem amostra</span></summary><div class="infra-edge-body"><p>Sem medições.</p></div></details>
+              <details class="infra-edge" id="infra-inspect-edge-02"><summary><h2>Edge 02</h2><span class="infra-edge-health">Sem amostra</span></summary><div class="infra-edge-body"><p>Sem medições.</p></div></details>
+            </div>
+          </div>
+        </section>
+        <section class="technical-panel" aria-labelledby="decision-title">
+          <header class="technical-section-header"><div><h2 id="decision-title">Decisões de roteamento</h2><p>Eventos reportados pelo Controller.</p></div></header>
+          <p id="infra-last-move" class="technical-notice">Nenhuma reatribuição reportada na janela disponível.</p>
+          <ol id="decision-history" class="history-items"></ol>
+          <p class="technical-empty" id="infra-decisions-empty">Sem decisões disponíveis nesta amostra.</p>
+        </section>
+      </div>
+    </section>
+    <section id="advanced-drawer" class="area technical-area" aria-labelledby="advanced-heading" hidden>
+      <header class="technical-heading">
+        <div><h1 id="advanced-heading" tabindex="-1">Avançado</h1><p id="advanced-description">Campanhas e configurações experimentais.</p></div>
+        <a class="clients-link" href="#reproducao" id="advanced-back"><span data-icon="back"></span>Voltar ao player</a>
+      </header>
+      <dl id="prepare-context" class="technical-panel prepare-context" aria-label="Condições para preparar o recorte" hidden>
+        <div><dt>Runner</dt><dd id="prepare-runner-state">Aguardando consulta</dd></div>
+        <div><dt>Janela WAN</dt><dd id="prepare-wan-state">Aguardando consulta</dd></div>
+        <div><dt>Andamento do preparo</dt><dd id="prepare-plan-state">Aguardando revisão</dd></div>
+        <div><dt>Recortes no catálogo</dt><dd id="prepare-saved-state">Aguardando consulta</dd></div>
+      </dl>
+      <section id="quick-prepared" class="technical-panel advanced-reuse" aria-labelledby="prepared-heading" hidden>
+        <div><h2 id="prepared-heading">Recortes preparados</h2><p>Selecione um recorte para revalidar os objetos antes de reproduzir.</p></div>
+        <div class="advanced-reuse-fields">
+          <label>Recorte preparado<select id="prepared-choice"></select></label>
+          <label>Qualidade HLS<select id="prepared-quality"></select></label>
+          <button id="prepared-open" type="button">Usar recorte</button>
+        </div>
+      </section>
+      <p id="advanced-feedback" class="advanced-feedback" role="status"></p>
+      <details id="w2-lab" class="technical-panel technical-disclosure" aria-labelledby="w2-title" hidden open>
+        <summary><span data-icon="activity"></span><h2 id="w2-title">W2 · ABR e concorrência</h2></summary>
+        <div class="advanced-w2-workspace">
+          <fieldset class="advanced-w2-phase">
+            <legend>Preparação de cache</legend>
+            <div class="advanced-w2-fields">
+          <label>Publicação <select id="w2-media"></select></label>
+          <label>Edge <select id="w2-edge"><option value="edge-01">Edge 01</option><option value="edge-02">Edge 02</option></select></label>
+          <button id="w2-budget" type="button">Autorizar janela de preparo</button>
+          <button id="w2-warm" type="button">Preparar 72 s</button>
+            </div>
+            <progress id="w2-progress" aria-label="Objetos preparados na zona W2"></progress>
+            <p id="w2-progress-text" class="advanced-feedback" role="status"></p>
+          </fieldset>
+          <fieldset class="advanced-w2-phase">
+            <legend>Execução da condição</legend>
+            <div class="advanced-w2-fields">
+          <label>Recorte verificado <select id="w2-prepared"></select></label>
+          <label>Condição <select id="w2-condition">
+            <option value="A">A · ABR, baseline</option>
+            <option value="B">B · ABR, banda limitada</option>
+            <option value="C">C · ABR, dois virtuais aos 15 s</option>
+            <option value="D">D · ABR, dois virtuais aos 15 s, retirada aos 40 s</option>
+            <option value="E">E · 720p fixa, baseline</option>
+            <option value="F">F · 720p fixa, banda limitada</option>
+            <option value="G">G · ABR, banda variável (72 s)</option>
+            <option value="H">H · ABR, banda variável (120 s)</option>
+            <option value="I">I · 720p fixa, banda variável (120 s)</option>
+          </select></label>
+          <label>Banda (Mb/s) <input id="w2-rate" type="number" value="3.5" min="0.5" max="100" step="0.1"></label>
+          <button id="w2-run" type="button">Iniciar condição</button>
+          <button id="w2-play" type="button" hidden>Reproduzir recorte</button>
+            </div>
+            <p id="w2-readiness" class="advanced-feedback" role="status"></p>
+          </fieldset>
+        </div>
+        <p id="w2-feedback" class="advanced-feedback" role="status"></p>
+      </details>
+    </section>
+    <section id="clientes" class="area technical-area" aria-labelledby="clients-heading" hidden>
+      <header class="clients-header technical-heading">
+        <div>
+          <h1 id="clients-heading" tabindex="-1">Clientes virtuais</h1>
+          <p>Acompanhe os grupos do laboratório, suas rotas e a entrega de conteúdo.</p>
+        </div>
+        <a class="clients-link" href="#laboratorio"><span data-icon="settings"></span>Abrir Laboratório<span data-icon="chevron-right"></span></a>
+      </header>
+
+      <section class="clients-overview" aria-label="Visão geral dos consumidores virtuais">
+        <div class="clients-run">
+          <div class="clients-run-state" role="status">
+            <p id="clients-runner" class="clients-runner" data-state="checking">Consultando Runner</p>
+            <strong id="clients-round">Rodada indisponível</strong>
+          </div>
+          <p id="clients-run-description"></p>
+          <button id="cancel-run" class="quiet clients-danger" type="button" disabled><span data-icon="stop"></span>Cancelar execução</button>
+        </div>
+        <dl class="clients-metrics">
+          <div><dt>No rascunho</dt><dd id="clients-planned">0</dd><small id="clients-group-count">Sem grupos</small></div>
+          <div><dt>Configurados na rodada</dt><dd id="clients-configured" data-missing>Indisponível</dd><small>Meta dos grupos</small></div>
+          <div><dt>Ativos</dt><dd id="clients-active" data-missing>Indisponível</dd><small id="clients-active-note">Consumidores virtuais</small></div>
+          <div><dt>Aguardando entrada</dt><dd id="clients-starting" data-missing>Indisponível</dd><small id="clients-starting-note">Estado do gerador</small></div>
+        </dl>
+      </section>
+
+      <p id="group-status" class="clients-feedback" role="status"></p>
+
+      <section class="clients-distribution" aria-labelledby="clients-distribution-heading">
+        <header class="clients-section-header">
+          <span class="clients-section-icon" data-icon="network"></span>
+          <div><h2 id="clients-distribution-heading">Distribuição de carga</h2><p>Quantidade de consumidores por destino.</p></div>
+        </header>
+        <div class="clients-distribution-grid">
+          <section>
+            <h3>Planejada <span>Rascunho</span></h3>
+            <p>Seleção feita no Laboratório.</p>
+            <div id="clients-planned-routes"></div>
+          </section>
+          <section>
+            <h3>Rotas reportadas <span id="clients-observed-tag">Rodada</span></h3>
+            <p>Destinos dos consumidores ativos no retrato do gerador.</p>
+            <div id="clients-observed"></div>
+          </section>
+        </div>
+      </section>
+
+      <div class="clients-workspace">
+        <section class="clients-groups" aria-labelledby="clients-groups-heading">
+          <header class="clients-section-header">
+            <span class="clients-section-icon" data-icon="users"></span>
+            <div><h2 id="clients-groups-heading">Grupos de consumidores</h2><p>Selecione um grupo para consultar seus dados e ações.</p></div>
+          </header>
+          <div class="clients-sources" id="clients-sources" role="group" aria-label="Origem dos grupos" hidden>
+            <button id="clients-source-round" class="quiet" type="button" aria-pressed="false">Rodada</button>
+            <button id="clients-source-draft" class="quiet" type="button" aria-pressed="true">Rascunho</button>
+          </div>
+          <div class="clients-group-head" id="clients-group-head" aria-hidden="true" hidden><span>Grupo</span><span>Destino configurado</span><span id="clients-group-amount-label">Planejados</span><span></span></div>
+          <ul id="group-list" class="clients-group-list" aria-label="Grupos"></ul>
+          <div id="clients-groups-empty" class="clients-empty">
+            <strong id="clients-empty-title">Nenhum grupo no rascunho</strong>
+            <p id="clients-empty-text">Adicione grupos na configuração avançada do Laboratório para acompanhar o plano aqui.</p>
+          </div>
+        </section>
+        <aside id="clients-inspector" class="clients-inspector" aria-labelledby="clients-inspector-title">
+          <header class="clients-inspector-header">
+            <h3 id="clients-inspector-title" tabindex="-1">Inspeção do grupo</h3>
+            <button id="clients-inspector-close" class="quiet" type="button" aria-label="Fechar inspeção do grupo" hidden><span data-icon="x"></span></button>
+          </header>
+          <p id="clients-inspector-source">Selecione um grupo na lista.</p>
+          <div id="clients-draft-actions" class="clients-inspector-actions" hidden>
+            <a class="lab-link" href="#laboratorio">Configurar no Laboratório</a>
+            <button id="client-group-remove" class="quiet" type="button">Remover do plano</button>
+          </div>
+          <form id="clients-round-actions" class="clients-inspector-actions" hidden>
+            <p id="clients-action-context"></p>
+            <label for="client-group-quantity">Nova quantidade de consumidores</label>
+            <div>
+              <input id="client-group-quantity" type="number" min="0" max="20" step="1" required>
+              <button id="client-group-apply" type="submit">Aplicar quantidade</button>
+            </div>
+            <button id="client-group-stop" class="quiet clients-danger" type="button">Encerrar grupo</button>
+          </form>
+          <p id="clients-inspector-feedback" class="clients-feedback" role="status"></p>
+          <dl id="clients-inspector-facts" class="clients-facts" hidden></dl>
+        </aside>
+      </div>
+
+      <details class="clients-delivery" id="clients-delivery-section">
+        <summary><span data-icon="chart"></span>Entrega HTTP por destino<span id="clients-delivery-tag"></span></summary>
+        <p>Tentativas e bytes de demanda acumulados na rodada, agrupados pelo destino da requisição.</p>
+        <div id="group-delivery"></div>
+        <section id="clients-edge-replies" hidden>
+          <h3>Identificação nas respostas recentes</h3>
+          <p>Amostra de requisições com Edge identificado pelo cabeçalho HTTP.</p>
+          <ul id="clients-edge-reply-counts"></ul>
+        </section>
+      </details>
+      <aside id="clients-quick" class="clients-quick" aria-labelledby="clients-quick-heading" hidden>
+        <div><h2 id="clients-quick-heading">Consumidores do Teste rápido</h2><p id="clients-quick-summary"></p></div>
+        <a class="clients-link" href="#reproducao"><span data-icon="video"></span>Abrir player</a>
+      </aside>
+    </section>
+    <section id="laboratorio" class="area technical-area" aria-labelledby="lab-heading" hidden>
+      <header class="intro lab-intro technical-heading">
+        <div><h1 id="lab-heading" tabindex="-1">Laboratório experimental</h1><p>Configure uma condição e acompanhe a execução.</p></div>
+        <button id="prepare-class" class="quiet" type="button">Preparar aula</button>
+        <p class="lab-runner lab-route-only" id="lab-runner-state" data-state="checking">Consultando Runner</p>
+        <button id="lab-execution-link" class="quiet lab-route-only" type="button">Ver execução</button>
+      </header>
+      <div id="lab-workspace">
+        <aside class="guide-home lab-scenarios" aria-labelledby="guide-choose-title">
+          <h2 id="guide-choose-title">Cenários</h2>
+          <button id="lab-scenario-toggle" class="quiet lab-route-only" type="button" aria-controls="lab-scenario-menu" aria-expanded="false">
+            <span id="lab-scenario-current">Escolher cenário</span><span data-icon="chevron-right"></span>
+          </button>
+          <nav id="lab-scenario-menu" aria-label="Cenários experimentais">
+            <div id="guide-cards" class="guide-grid"></div>
+          </nav>
+      <details class="advanced-lab">
+        <summary>Entender as métricas do laboratório</summary>
+        <dl class="details lab-row">
+          <div><dt>TTFB</dt><dd>Tempo até receber o primeiro byte do corpo HTTP.</dd></div>
+          <div><dt>RTT</dt><dd>Tempo de ida e volta de uma sonda.</dd></div>
+          <div><dt>Throughput</dt><dd>Quantidade de dados efetivamente transferida por unidade de tempo.</dd></div>
+          <div><dt>Jitter</dt><dd>Variação do atraso. A distribuição normal pode ultrapassar a faixa atraso ± jitter.</dd></div>
+          <div><dt>Bitrate</dt><dd>Taxa de bits da representação de vídeo apresentada.</dd></div>
+          <div><dt>Buffer</dt><dd>Trecho já carregado e disponível para reprodução.</dd></div>
+          <div><dt>HIT e MISS</dt><dd>Objeto servido do cache local ou buscado para preencher o cache.</dd></div>
+          <div><dt>Seed</dt><dd>Valor inicial para reproduzir escolhas pseudoaleatórias.</dd></div>
+          <div><dt>Workload</dt><dd>Padrão de chegada e de requisições dos clientes.</dd></div>
+        </dl>
+      </details>
+        </aside>
+        <div class="lab-configuration">
+          <div id="lab-configuration-empty" class="lab-route-only">
+            <h2>Configuração</h2>
+            <p>Escolha um cenário para ver as condições e os parâmetros disponíveis.</p>
+          </div>
+      <section id="guide-setup" class="panel guide-panel" hidden aria-labelledby="guide-title">
+        <h2 id="guide-title" tabindex="-1"></h2>
+        <p id="guide-objective"></p>
+        <p id="guide-reading" class="annotation"></p>
+        <p id="guide-availability" role="status"></p>
+        <div id="guide-health" class="metrics" hidden></div>
+        <a id="guide-infra" class="lab-link" href="#infraestrutura" hidden>Abrir Infraestrutura CDN →</a>
+        <form id="guide-form" hidden>
+          <div id="guide-fields" class="form-grid"></div>
+          <p id="guide-summary" class="guide-summary"></p>
+          <div class="actions">
+            <button id="guide-review" type="submit" class="quiet">Revisar plano</button>
+            <button id="guide-run" type="button" disabled>Executar condição</button>
+          </div>
+          <p id="guide-status" role="status"></p>
+          <div id="guide-preparation" class="live-preparation" hidden></div>
+        </form>
+      </section>
+          <div id="lab-consent-home">
+      <section id="lab-wan-consent" class="panel guide-panel wan-consent" hidden aria-labelledby="wan-title">
+        <h2 id="wan-title">Autorizar acesso experimental à VPS</h2>
+        <p id="wan-budget"></p>
+        <div id="wan-limits">
+          <form id="wan-limits-form" class="form-grid">
+            <label>Tentativas à VPS<input id="wan-attempts" type="number" min="1" required></label>
+            <label>Limite de transferência (MiB)<input id="wan-mib" type="number" min="1" required></label>
+            <label>Duração (min)<input id="wan-minutes" type="number" min="1" required></label>
+          </form>
+          <p id="wan-limits-caption"></p>
+        </div>
+        <button id="wan-open" type="button" class="quiet">Autorizar janela WAN</button>
+        <p id="wan-message" role="status"></p>
+      </section>
+          </div>
+      <details id="lab-advanced" class="advanced-lab">
+        <summary>Configuração avançada e importação de cenários</summary>
+        <div class="lab-layout">
+        <section class="panel">
+          <h2>Configurar grupo</h2>
+          <div class="form-grid">
+            <label>Identificador<input id="group-id" value="grupo-1" maxlength="40"></label>
+            <label>Clientes<input id="group-count" type="number" min="1" max="20" value="1"></label>
+            <label>Destino<select id="group-dest"><option value="edge-01">Edge 01</option><option value="edge-02">Edge 02</option><option value="automatic">Automático</option><option value="origin">Origin direto</option></select></label>
+            <label>Política automática<select id="group-policy"></select></label>
+            <label>Workload<select id="group-work"><option value="paced">Ritmado</option><option value="saturation">Saturação</option><option value="burst">Rajada</option><option value="mixed">Misto</option></select></label>
+            <label>Entrada<select id="group-arrival"><option value="simultaneous">Simultânea</option><option value="gradual">Gradual</option><option value="random">Aleatória</option></select></label>
+            <label>Janela de entrada (s)<input id="group-spread" type="number" min="0" max="60" value="2"></label>
+            <label>Duração (s)<input id="group-duration" type="number" min="1" max="180" value="12"></label>
+            <label>Objetos por consumidor<input id="group-max" type="number" min="3" max="80" value="12"></label>
+            <label>Intervalo da rajada (s)<input id="group-interval" type="number" min=".1" max="20" step=".1" value="1"></label>
+            <label class="span-full">Mídia, versão e qualidade fixa<select id="group-assets" multiple size="5"></select></label>
+          </div>
+          <p class="annotation">Selecione mais de uma representação apenas para o workload misto.</p>
+          <div class="actions"><button id="add-group" type="button">Adicionar ao plano</button>
+            <button id="start-explore" class="quiet" type="button" title="Exploração usa cenários A, B ou C.">Iniciar exploração</button></div>
+          <div id="advanced-group-list" class="lab-list"></div>
+        </section>
+        <section class="panel">
+          <h2>Cenário personalizado</h2>
+          <div class="form-grid">
+            <label>Condição<select id="lab-condition"><option value="A">A · Origin direto</option><option value="B">B · Edge sem cache</option><option value="C" selected>C · Edges frios</option><option value="D">D · Edges aquecidos</option><option value="R">R · Roteamento com caches aquecidos</option></select></label>
+            <label>Modo<select id="lab-mode"><option value="scientific">Científico</option><option value="exploratory">Exploratório</option></select></label>
+            <label>Seed<input id="lab-seed" type="number" min="0" max="9007199254740991" value="46"></label>
+            <label>Repetições<input id="lab-repetitions" type="number" min="1" max="3" value="1"></label>
+            <label>Limite de clientes<input id="lab-clients" type="number" min="1" max="20" value="6"></label>
+            <label>Conexões simultâneas<input id="lab-connections" type="number" min="1" max="12" value="4"></label>
+            <label>Requisições por segundo<input id="lab-rps" type="number" min="1" max="80" value="20"></label>
+            <label>Orçamento (MiB)<input id="lab-mib" type="number" min="1" max="128" value="16"></label>
+            <label>Duração da rodada (s)<input id="lab-duration" type="number" min="1" max="180" value="25"></label>
+            <label class="check"><input id="lab-browser" type="checkbox"> Permitir Streaming durante exploração</label>
+          </div>
+          <label>Importar plano JSON<input id="lab-import" type="file" accept="application/json,.json"></label>
+          <div class="actions">
+            <button id="lab-validate" type="button" class="quiet">Validar orçamento</button>
+            <button id="lab-export" type="button" class="quiet">Exportar cenário</button>
+            <button id="lab-start" type="button">Executar cenário</button>
+          </div>
+        </section>
+        </div>
+      </details>
+          <details class="advanced-lab" id="lab-network-settings">
+            <summary>Condições de rede avançadas</summary>
+          <p id="network-status" class="annotation" role="status">Emulação disponível no Runner local com NetEm.</p>
+          <fieldset id="network-editor" disabled>
+            <legend>Perfil de rede</legend>
+            <div class="form-grid">
+              <label>Predefinição<select id="network-preset"><option value="">Personalizado</option><option value="baseline">Baseline livre</option><option value="delay">Atraso de 25 ms por sentido</option><option value="rate">Entrega a 2 Mb/s</option><option value="jitter">Jitter normal de 10 ms</option><option value="loss">Perda de 1%</option></select></label>
+              <label>Enlace<select id="network-link"><option value="client-edge-01">Cliente–Edge 01</option><option value="client-edge-02">Cliente–Edge 02</option><option value="client-origin">Cliente–Origin direto</option><option value="edge-01-origin">Edge 01–Origin</option><option value="edge-02-origin">Edge 02–Origin</option></select></label>
+              <label>Sentido<select id="network-direction"><option value="both">Ida e volta</option><option value="forward">Do primeiro para o segundo</option><option value="reverse">Do segundo para o primeiro</option></select></label>
+              <label>Atraso adicional por sentido (ms)<input id="network-delay" type="number" min="0" max="1000" step="any" value="0"></label>
+              <label>Jitter (ms)<input id="network-jitter" type="number" min="0" max="300" step="any" value="0"></label>
+              <label>Distribuição<select id="network-distribution"><option value="uniform">Uniforme</option><option value="normal">Normal</option></select></label>
+              <label>Perda (%)<input id="network-loss" type="number" min="0" max="10" step="any" value="0"></label>
+              <label>Banda agregada (Mb/s)<input id="network-rate" type="number" min="1" max="100" placeholder="Livre"></label>
+              <label>Fila (pacotes)<input id="network-queue" type="number" min="20" max="10000" value="1000"></label>
+              <label>Duração (s)<input id="network-duration" type="number" min="1" max="180" step="any" value="10"></label>
+              <label>Offset da demanda (s)<input id="network-offset" type="number" min="0" max="120" step="any" value="0"></label>
+              <label id="network-seed-wrap" hidden>Seed NetEm<input id="network-seed" type="number" min="0" max="4294967295" placeholder="Padrão do kernel"></label>
+            </div>
+            <p id="network-nominal" class="annotation"></p>
+            <div class="actions">
+              <button id="network-add" type="button" class="quiet">Programar evento</button>
+              <button id="network-apply" type="button" class="quiet" disabled>Aplicar durante exploração</button>
+              <button id="network-reset" type="button" class="quiet" disabled>Restaurar baseline</button>
+            </div>
+            <ol id="network-plan" class="history-items"></ol>
+          </fieldset>
+          </details>
+        </div>
+      <section id="lab-execution" class="panel guide-panel" aria-labelledby="lab-execution-title">
+          <header class="lab-execution-head">
+            <h2 id="lab-execution-title" tabindex="-1">Execução</h2>
+          <div class="actions lab-run-actions">
+            <button id="lab-cancel" class="quiet" disabled>Cancelar execução</button>
+            <button id="guide-player" type="button" hidden>Reproduzir recorte</button>
+            <a id="guide-results" class="lab-link" href="#resultados" hidden>Ver resultados →</a>
+            <button id="guide-next" class="quiet" type="button" hidden>Preparar próxima condição</button>
+          </div>
+          </header>
+          <p id="lab-status" role="status"></p>
+          <p id="lab-execution-empty" class="lab-route-only" hidden>Nenhuma execução para acompanhar.</p>
+          <dl id="lab-summary" class="details"></dl>
+          <ol id="live-phases" class="live-phases" aria-label="Etapas da execução"></ol>
+          <div id="live-preparation" class="live-preparation" hidden></div>
+          <section id="live-observation" class="live-observation" hidden>
+            <h3 id="live-title"></h3>
+            <div id="live-topology"></div>
+            <dl id="guide-live" class="metrics"></dl>
+            <div id="live-charts" class="charts"></div>
+            <section id="live-traffic" hidden>
+              <h3>Requisições observadas</h3>
+              <p id="live-request-note" class="annotation"></p>
+              <div id="live-requests" class="live-requests"></div>
+            </section>
+            <div id="live-decisions"></div>
+          </section>
+          <form id="live-network-form" class="live-interventions" hidden>
+            <h3>Intervir na rede</h3>
+            <p id="live-network-status" class="annotation"></p>
+            <div class="form-grid">
+              <label id="live-link-field">Enlace<select id="live-link"><option value="client-edge-01">Cliente–Edge 01</option><option value="client-edge-02">Cliente–Edge 02</option><option value="edge-01-origin">Edge 01–Origin</option><option value="edge-02-origin">Edge 02–Origin</option><option value="client-origin">Cliente–Origin</option></select></label>
+              <label id="live-delay-field">Atraso por sentido (ms)<input id="live-delay" type="number" min="0" max="1000" value="0" required></label>
+              <label id="live-jitter-field">Jitter (ms)<input id="live-jitter" type="number" min="0" max="300" value="0" required></label>
+              <label id="live-loss-field">Perda (%)<input id="live-loss" type="number" min="0" max="10" step="0.1" value="0" required></label>
+              <label>Limite de entrega (Mb/s)<input id="live-rate" type="number" min="0" max="100" placeholder="Sem limite"></label>
+              <label class="range-band">Banda (0 = sem limite)<input id="live-rate-slider" type="range" min="0" max="20" step="1" value="0"></label>
+            </div>
+            <div class="actions"><button id="live-apply" type="submit">Aplicar ao enlace</button><button id="live-reset" class="quiet" type="button">Restaurar baseline</button></div>
+            <p id="live-network-feedback" role="status"></p>
+          </form>
+          <div id="live-groups" class="live-interventions" hidden><h3>Consumidores desta execução</h3><div id="live-group-rows"></div><p id="live-group-feedback" role="status"></p></div>
+          <details class="advanced-lab"><summary>Histórico técnico da execução</summary><ol id="lab-timeline" class="history-items"></ol></details>
+        </section>
+      </div>
+    </section>
+    <section id="resultados" class="area technical-area" aria-labelledby="results-heading" hidden>
+      <header class="technical-heading">
+        <div><h1 id="results-heading" tabindex="-1">Resultados</h1><p>Execuções concluídas, falhas e resultados parciais.</p></div>
+      </header>
+      <section class="technical-panel results-selector" aria-label="Seleção e estado da execução">
+        <div class="results-selectors">
+          <label>Execução<select id="results-run" disabled></select></label>
+          <label>Comparar com<select id="compare-run" disabled><option value="">Sem comparação</option></select></label>
+        </div>
+        <div class="results-selector-footer">
+          <p id="results-status" role="status">Nenhuma execução selecionada.</p>
+          <button id="results-files-jump" class="quiet" type="button" aria-controls="results-exports" hidden><span data-icon="package"></span>Arquivos da execução</button>
+        </div>
+      </section>
+      <div id="results-content" hidden>
+        <div class="results-workspace">
+          <section class="technical-panel" aria-labelledby="results-summary-heading">
+            <header class="technical-section-header"><div><h2 id="results-summary-heading">Rodadas e métricas</h2><p>Resumo publicado pelo Runner.</p></div></header>
+            <div id="results-summary" class="results-summary"></div>
+          </section>
+          <section class="technical-panel" aria-labelledby="results-chart-heading">
+            <header class="technical-section-header"><div><h2 id="results-chart-heading">Gráficos da execução</h2><p>Séries e comparações disponíveis para a seleção.</p></div></header>
+            <div id="results-charts" class="charts"></div>
+            <p class="technical-empty" id="results-charts-empty">Sem séries disponíveis para esta execução.</p>
+          </section>
+        </div>
+        <div class="results-details">
+          <details class="technical-panel technical-disclosure">
+            <summary><span data-icon="info"></span>Plano, motivo e limitações</summary>
+            <div id="results-plan"></div>
+          </details>
+          <details class="technical-panel technical-disclosure">
+            <summary><span data-icon="activity"></span>Recursos e diagnósticos</summary>
+            <div id="results-advanced" class="charts"></div>
+            <p class="technical-empty" id="results-diagnostic-empty">Sem diagnósticos disponíveis para esta execução.</p>
+          </details>
+          <details id="results-exports" class="technical-panel technical-disclosure">
+            <summary><span data-icon="package"></span>Arquivos e exportações</summary>
+            <p>Baixe o arquivo original da execução ou de uma rodada.</p>
+            <div id="results-downloads" class="actions"></div>
+            <p id="results-download-feedback" role="status"></p>
+          </details>
+        </div>
+      </div>
+    </section>
+    <section id="arquitetura" class="area" data-architecture hidden></section>
+  </main>
+</body>
+</html>

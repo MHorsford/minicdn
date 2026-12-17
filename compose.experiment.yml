@@ -1,0 +1,17 @@
+services:
+  portal:
+    environment:
+      EXPERIMENT_LOCAL: "1"
+    volumes:
+      - ${EXPERIMENT_ROOT:?Inicie via scripts/experiment.py}/public:/experiments:ro
+      - ${EXPERIMENT_ROOT:?Inicie via scripts/experiment.py}/inbox:/experiment-inbox
+  edge1:
+    volumes:
+      - ${EXPERIMENT_ROOT:?Inicie via scripts/experiment.py}/edge1/config:/etc/nginx/experiment:ro
+      - ${EXPERIMENT_ROOT:?Inicie via scripts/experiment.py}/edge1/cache:/var/cache/experiment
+      - ./edges/lab/experiment.conf:/etc/nginx/lab-edge/experiment.conf:ro
+  edge2:
+    volumes:
+      - ${EXPERIMENT_ROOT:?Inicie via scripts/experiment.py}/edge2/config:/etc/nginx/experiment:ro
+      - ${EXPERIMENT_ROOT:?Inicie via scripts/experiment.py}/edge2/cache:/var/cache/experiment
+      - ./edges/lab/experiment.conf:/etc/nginx/lab-edge/experiment.conf:ro

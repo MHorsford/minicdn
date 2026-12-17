@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "name": "ten",
+  "seed": 44,
+  "groups": [
+    {
+      "id": "misto",
+      "clients": 7,
+      "destination": "edge-01",
+      "workload": "mixed",
+      "assets": [
+        {
+          "media_id": "00000000000000000000000000000001",
+          "version": "00000000000000000000000000000044",
+          "profile": "fixed"
+        },
+        {
+          "media_id": "00000000000000000000000000000002",
+          "version": "00000000000000000000000000000044",
+          "profile": "480p"
+        }
+      ],
+      "pacing": "burst",
+      "interval_s": 0.4,
+      "popularity": "zipf"
+    },
+    {
+      "id": "dirigido",
+      "clients": 3,
+      "destination": "edge-02",
+      "workload": "directed",
+      "assets": [
+        {
+          "media_id": "00000000000000000000000000000002",
+          "version": "00000000000000000000000000000044",
+          "profile": "480p"
+        }
+      ],
+      "arrival": "gradual",
+      "spread_s": 0.6
+    }
+  ]
+}

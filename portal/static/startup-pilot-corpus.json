@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "evidence": "0df68a5b4cdd4a67b80afbf1/r1/warm.json",
+  "media_id": "98a8e1bd17584de59f6d04570911f65f",
+  "version": "b437a4545aa74185a6589113ec8f3848",
+  "playlist": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/index.m3u8",
+  "objects": [
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/index.m3u8",
+      "bytes": 4833,
+      "sha256": "4764ec944b872fa00859ebb8870c50075239e75164a125b02852f4247acbcd46"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00000.ts",
+      "bytes": 695036,
+      "sha256": "30ee532d1f02549c9b5eb5ad298ddfb42abc1040514fb85fe6bd18b806992ef6"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00001.ts",
+      "bytes": 774560,
+      "sha256": "cae0ab782dd8d987f639b230949fdf04d44ce59c742bfbedd3a66c110de2132f"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00002.ts",
+      "bytes": 611940,
+      "sha256": "460b3d87352e9684cb7378e2cda7f3d9fa86286a3c87624368ae2ccc19788960"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00003.ts",
+      "bytes": 607992,
+      "sha256": "0b3b808c2c51bf654d3997fb0c7b2d1418709f368bfba25f2fb12b682608854c"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00004.ts",
+      "bytes": 638072,
+      "sha256": "f10c1abd7919a809bee24272ccb739500ef79a167658bf4521e643e33938349e"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00005.ts",
+      "bytes": 420368,
+      "sha256": "693c4e038a1f892dc429689e9f904674f904518b00823d8d225c78d04eee49cf"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00006.ts",
+      "bytes": 185744,
+      "sha256": "313d04b4b4ed351eb0d4e9d44300a9f19ac1741168c9cf15bba307a4d9e393bb"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00007.ts",
+      "bytes": 519444,
+      "sha256": "330bfee690bd6ab64d013d1571ef6cbf729ed967e21313bdbe8b6fec5c4c1fe9"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00008.ts",
+      "bytes": 427324,
+      "sha256": "7976d5419d0d2deb465274f1a3432d5b3e3374d88b1d7f0521158b981ae59c29"
+    },
+    {
+      "path": "/videos/98a8e1bd17584de59f6d04570911f65f/b437a4545aa74185a6589113ec8f3848/720p/segment00009.ts",
+      "bytes": 909544,
+      "sha256": "a0e95796d7ed6388b7b71d5a6252ec85c720f69401f2536fe0542d9c9de7ed9a"
+    }
+  ],
+  "max_attempts": 64,
+  "max_reserved_bytes": 41943040,
+  "max_case_demand_attempts": 12,
+  "play_seconds": 8
+}

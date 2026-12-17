@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "controller-failover",
+  "seed": 45,
+  "global_limits": {"clients": 2, "connections": 3, "rps": 10, "mib": 8, "duration_s": 31},
+  "groups": [
+    {"id": "roteado", "clients": 1, "destination": "automatic", "policy": "least-load",
+      "workload": "paced", "loop": true, "prefetch_s": 0, "duration_s": 28, "max_requests": 18,
+      "assets": [{"media_id":"00000000000000000000000000000001",
+                  "version":"00000000000000000000000000000044", "profile":"fixed"}]}
+  ]
+}

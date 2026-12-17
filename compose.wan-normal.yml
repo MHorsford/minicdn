@@ -1,0 +1,20 @@
+# Uso cotidiano. Durante ensaios o Runner recria somente os Edges sem este overlay.
+x-normal-edge: &normal-edge
+  environment:
+    EDGE_UPSTREAM: ${WAN_ORIGIN}
+    EDGE_ISOLATED_RUN: "0"
+    EDGE_QUICK_WAN: "1"
+    EDGE_BROWSER_CACHE: inherit
+services:
+  edge1:
+    <<: *normal-edge
+    networks:
+      outside:
+        gw_priority: 10
+        ipv4_address: 10.229.45.4
+  edge2:
+    <<: *normal-edge
+    networks:
+      outside:
+        gw_priority: 10
+        ipv4_address: 10.229.45.5

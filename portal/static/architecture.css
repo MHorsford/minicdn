@@ -1,0 +1,118 @@
+[data-architecture] {
+  --arch-paper:var(--bg-cinema);
+  --arch-surface:var(--raised);
+  --arch-border:var(--stream-line);
+  --arch-ink:var(--text);
+  --arch-secondary:var(--muted);
+  color:var(--arch-ink);
+  font: 1rem/1.55 var(--font-sans);
+  color-scheme:dark;
+}
+.arch-preview { margin:0; background:var(--bg); }
+main:has(> #arquitetura:not([hidden])), .arch-preview > main { width:calc(100% - 2 * var(--stream-gutter)); }
+main:has(> #arquitetura:not([hidden])) > #environment { margin-bottom:var(--space-3); }
+.arch-heading { margin:0 0 clamp(16px,1.5vw,24px); }
+.arch-heading h1 { margin:0 0 4px; font-size:clamp(28px,2.6vw,38px); line-height:1.1; letter-spacing:-.035em; }
+.arch-layout { display:grid; grid-template-columns:clamp(194px,16vw,248px) minmax(0,1fr); gap:clamp(14px,1.5vw,24px); align-items:start; }
+.arch-nav { position:sticky; top:78px; display:grid; gap:2px; max-height:calc(100dvh - 95px); overflow:auto;
+  padding:8px; background:var(--panel); border:1px solid var(--arch-border); border-radius:var(--radius-panel); }
+.arch-preview .arch-nav { top:12px; max-height:calc(100dvh - 24px); }
+.arch-nav .arch-kicker { margin:5px 8px 8px; }
+.arch-content { min-width:0; }
+.arch-content h2 { font-size:clamp(1.5rem,2.2vw,2.05rem); margin:3px 0 6px; line-height:1.18; letter-spacing:-.03em; }
+.arch-intro { color:var(--arch-secondary); margin:0 0 12px; font-size:15px; }
+.arch-kicker { font-size:.72rem; font-weight:750; letter-spacing:.085em; color:var(--accent-text); }
+[data-architecture] button { color:var(--arch-ink); background:var(--arch-surface); border:1px solid var(--control-border); border-radius:var(--radius-control); padding:.4rem .68rem; min-height:37px; font:inherit; font-size:14px; cursor:pointer; }
+[data-architecture] button:hover:not(:disabled) { border-color:var(--accent); }
+[data-architecture] button[disabled] { opacity:.42; cursor:default; }
+[data-architecture] button[aria-pressed="true"], .arch-nav button[aria-current="step"] { color:var(--accent-text); background:var(--panel); border-color:var(--accent); }
+[data-architecture] .arch-nav button { text-align:left; border-color:transparent; background:transparent; line-height:1.3; }
+[data-architecture] .arch-nav button[aria-current="step"] { background:var(--arch-paper); border-color:var(--arch-border); box-shadow:inset 3px 0 var(--accent); }
+[data-architecture] .arch-nav button:hover { border-color:var(--accent); }
+.arch-tabs,.arch-tools,.arch-related,.arch-step-controls { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
+.arch-tabs { margin:0 0 12px; }
+.arch-stage,.arch-explorer,.arch-policy { border:1px solid var(--arch-border); border-radius:var(--radius-panel); background:var(--arch-paper); overflow:hidden; }
+.arch-tools { padding:8px 12px; justify-content:flex-end; border-bottom:1px solid var(--arch-border); background:var(--panel); }
+.arch-tools [data-arch-expand] { color:var(--accent-text); }
+.arch-presets { margin:10px 12px; }
+.arch-step-controls { justify-content:center; padding:10px 12px; border-top:1px solid var(--arch-border); }
+.arch-step-controls span { padding:0 .55rem; color:var(--arch-secondary); }
+.arch-canvas { overflow:auto; max-height:min(650px,64dvh); overscroll-behavior:contain; scrollbar-color:#50697e #14202d; }
+.arch-canvas > svg { display:block; max-width:none; flex:none; user-select:none; }
+.arch-target { cursor:pointer; }
+.arch-target:hover,.arch-target:focus { opacity:1; filter:brightness(1.17); }
+.arch-target:focus-visible { outline:2px dashed #8ed0ff; outline-offset:3px; }
+.arch-connection:focus-visible { outline:none; }
+.arch-connection:focus-visible > path[marker-end] { stroke-width:3.5; }
+.arch-detail { border-top:1px solid var(--arch-border); background:var(--panel); padding:12px 16px; min-height:94px; }
+.arch-detail :is(p, code), .arch-file p, .arch-policy p { font-size:14px; line-height:1.5; }
+.arch-detail h3,.arch-explorer h3,.arch-facts h3,.arch-policy h3 { margin:.26rem 0 .3rem; line-height:1.24; font-size:1.03rem; }
+.arch-detail p,.arch-explorer p,.arch-facts p,.arch-policy p { margin:.2rem 0; color:var(--arch-secondary); }
+.arch-detail code { display:block; margin-top:.4rem; color:#acd7f7; overflow-wrap:anywhere; }
+.arch-legend { display:flex; flex-wrap:wrap; gap:7px 16px; color:var(--arch-secondary); font-size:13px; margin:10px 0; }
+.arch-legend span::before { content:""; display:inline-block; width:13px; border-top:2px solid currentColor; margin-right:.35rem; vertical-align:middle; }
+.arch-legend [data-kind=infra]::before { color:#76bef8; }
+.arch-legend [data-kind=media]::before { color:#68d9a7; border-top-style:dashed; }
+.arch-legend [data-kind=control]::before { color:#c6afff; }
+.arch-legend [data-kind=network]::before { color:#ffc07c; }
+.arch-legend [data-kind=failure]::before { color:#ff9399; }
+.arch-legend [data-kind=muted]::before { color:#9eafbe; border-top-style:dashed; }
+.arch-related { margin:20px 0; font-size:.85rem; }
+.arch-related span { color:var(--arch-secondary); margin-right:6px; }
+.arch-explorer { display:grid; grid-template-columns:minmax(200px,34%) minmax(0,1fr); }
+.arch-tree { padding:12px; max-height:490px; overflow:auto; border-right:1px solid var(--arch-border); font: .88rem/1.6 var(--font-mono); }
+.arch-tree summary { cursor:pointer; color:#8fe1bc; padding:3px 0; white-space:nowrap; }
+.arch-tree details > :not(summary) { margin-left:14px; }
+[data-architecture] .arch-tree button { display:block; padding:.13rem .38rem; background:transparent; border-color:transparent; font:inherit; white-space:nowrap; }
+[data-architecture] .arch-tree button[aria-pressed="true"] { background:var(--panel); border-color:var(--accent); }
+.arch-tree button::before { content:"▤"; margin-right:.42rem; color:#8eb9dc; }
+.arch-file,.arch-policy { padding:18px; min-width:0; }
+.arch-file pre { overflow:auto; background:var(--bg-cinema); border:1px solid var(--arch-border); padding:12px; border-radius:7px; color:#a7e9c9; }
+.arch-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr)); gap:14px; margin:15px 0; }
+.arch-facts > div { border-top:1px solid var(--arch-border); padding:8px 0; }
+.arch-matrix { overflow:auto; margin:18px 0; }
+.arch-matrix table { font-size:.84rem; }
+.arch-matrix caption { text-align:left; font-weight:700; font-size:1.03rem; margin-bottom:8px; }
+.arch-matrix th,.arch-matrix td { vertical-align:top; }
+.arch-matrix td { color:var(--arch-secondary); }
+.arch-expanded .arch-stage { position:fixed; z-index:100; inset:10px; display:flex; flex-direction:column; box-shadow:0 0 0 20px var(--overlay); }
+.arch-expanded .arch-canvas { flex:1; max-height:none; min-height:0; }
+.arch-expanded .arch-detail { min-height:0; max-height:24vh; overflow:auto; }
+@media (min-width:1680px) {
+  [data-architecture]:not(.arch-expanded) .arch-stage {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(220px,23%);
+    grid-template-rows:auto auto minmax(0,1fr) auto;
+  }
+  .arch-stage .arch-tools { grid-column:1 / -1; }
+  .arch-stage .arch-presets { grid-column:1; grid-row:2; }
+  .arch-stage .arch-canvas { grid-column:1; grid-row:3; }
+  .arch-stage .arch-step-controls { grid-column:1; grid-row:4; }
+  [data-architecture]:not(.arch-expanded) .arch-detail {
+    grid-column:2;
+    grid-row:2 / 5;
+    border-top:0;
+    border-left:1px solid var(--arch-border);
+    min-width:0;
+  }
+}
+@media (max-width:900px) {
+  .arch-layout { grid-template-columns:1fr; gap:15px; }
+  .arch-nav { position:static; display:flex; flex-wrap:nowrap; overflow:auto; max-height:none; padding:6px; }
+  .arch-nav .arch-kicker { display:none; }
+  .arch-nav button { white-space:nowrap; }
+}
+@media (max-width:550px) {
+  .arch-explorer { grid-template-columns:1fr; }
+  .arch-tree { border-right:0; border-bottom:1px solid var(--arch-border); max-height:260px; }
+  .arch-tools { justify-content:flex-start; }
+  .arch-tools button, .arch-nav button { min-height:44px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .arch-target > path { transition:stroke-width .15s; }
+  .arch-target:hover > path:not([stroke="transparent"]) { stroke-width:2.6; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .arch-current-path { animation:arch-message .38s ease-out; }
+  @keyframes arch-message { from { opacity:.27; } to { opacity:1; } }
+}
